@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.8.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.8.3"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -2309,6 +2309,7 @@ function SR.OnRemoteCall(remote, method, args)
 	local f = SR.SpeedFmt()
 	-- your vote for the speed you just picked: the speed step sends that vote itself
 	if f and f.Vote and path == f.Vote.Remote and SR.ChoiceAt and os.clock() - SR.ChoiceAt < 30 and not SR.SpeedArg(args) then return end
+	if path == SR.SPEED_VOTE.Remote then return end
 	if n > 8 or not SR.SpeedOk(remote.Name, args, path) then return end
 	local enc = SR.EncArgs(args)
 	if not enc then return end
@@ -2319,11 +2320,13 @@ function SR.OnRemoteCall(remote, method, args)
 		SR.Add(R, { K = "speed", Remote = path, Method = method, N = n, Args = enc, Vote = vote })
 	end
 end
--- TDX's own speed calls, built in (seen in a solo 1.5x, a solo 0.5x and a party 1.5x), so nothing needs learning:
+-- TDX's own speed calls, built in (seen in solo and party matches at 0.5x and 1.5x), so nothing needs learning:
 --   solo:   Remotes.SoloToggleSpeedControl(true, fast)    fast: true = 1.5x, false = 0.5x
---   party:  Remotes.StartSpeedControlVoteRequest(fast)    asks for the vote
+--   party:  Remotes.StartSpeedControlVoteRequest(fast)    asks for the vote, then
+--           Remotes.SpeedupVoteCast(true)                 your yes vote, about a second later
 SR.SPEED_SOLO = "ReplicatedStorage.Remotes.SoloToggleSpeedControl"
 SR.SPEED_PARTY = "ReplicatedStorage.Remotes.StartSpeedControlVoteRequest"
+SR.SPEED_VOTE = { Remote = "ReplicatedStorage.Remotes.SpeedupVoteCast", Method = "FireServer", N = 1, Args = { { t = "v", v = true } }, Gap = 1 }
 -- 1.5 / 0.5 for one of those calls (false: the speed turned off), else nil
 function SR.BuiltinSpeed(path, args)
 	if path == SR.SPEED_SOLO then
@@ -2464,7 +2467,7 @@ function SR.SpeedStatus()
 		return string.format("Learning (%ds left): press >>>, pick 0.5x or 1.5x, then vote. Press Done when you've voted.", math.max(0, math.ceil(t.Until - os.clock())))
 	end
 	local f = SR.SpeedFmt()
-	if not f then return "Built in for TDX: solo and party 0.5x / 1.5x work with no learning (you need the speed gamepass). Learn only if the game changes its speed button." end
+	if not f then return "Built in for TDX: solo and party 0.5x / 1.5x (and the party vote) work with no learning (you need the speed gamepass). Learn only if the game changes its speed button." end
 	return "Learned " .. tostring(f.Learned) .. ": " .. SR.CallText(f.Choice) .. (f.Vote and ("  then the vote  " .. SR.CallText(f.Vote)) or "  (no vote seen: press Learn again and vote too)")
 end
 -- a tower auto-replace put back gets a new hash: keep it tied to the same step
@@ -2613,7 +2616,7 @@ function SR.Describe(rec, s)
 	if s.K == "speed" then
 		local args = { n = tonumber(s.N) or 0 }
 		for i = 1, args.n do local e = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)]) if type(e) == "table" then args[i] = AR.Dec(e) end end
-		return "Game speed: " .. SR.SpeedText(SR.SpeedValue(args, s.Remote)) .. (type(s.Vote) == "table" and "  (and vote)" or "")
+		return "Game speed: " .. SR.SpeedText(SR.SpeedValue(args, s.Remote)) .. ((type(s.Vote) == "table" or s.Remote == SR.SPEED_PARTY) and "  (and vote)" or "")
 	end
 	return tostring(s.K)
 end
@@ -2929,7 +2932,8 @@ function SR.SendSpeed(s)
 	pcall(SR.OnRemoteCall, inst, method, args)   -- the battle log keeps it (Wspr's own calls skip the hook)
 	-- then vote for it: the vote saved with the step, else the one you taught Wspr for this call
 	local f = SR.SpeedFmt()
-	local vote = (not switched and type(s.Vote) == "table" and s.Vote) or (f and f.Vote and path == f.Choice.Remote and f.Vote) or nil
+	local vote = (not switched and type(s.Vote) == "table" and s.Vote) or (f and f.Vote and path == f.Choice.Remote and f.Vote)
+		or (path == SR.SPEED_PARTY and SR.SPEED_VOTE) or nil
 	if vote then task.delay(math.clamp(tonumber(vote.Gap) or 1.5, 0.5, 5), function() if Live.Alive then pcall(SR.SendVote, vote) end end) end
 	task.spawn(function()
 		Perf.Sent()

@@ -43,6 +43,16 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.8.3
+The party speed vote is built in.
+
+**New**
+- **Party speed now votes for you.** After asking for 0.5x or 1.5x in a party, Wspr casts your yes vote about a second later, the same way you do by hand. This also applies to a solo strategy replayed in a party.
+
+**Changed**
+- 0.5x in a party is confirmed from a real match, so the 0.5x label isn't a guess any more.
+- Your own speed vote is no longer recorded as an extra speed step, because the speed step already sends it.
+
 ### 1.8.2
 The game speed is built in: nothing to learn. Taken from real solo and party matches, but replay not tested in a match yet.
 
