@@ -1,0 +1,385 @@
+# Wspr
+
+A HUD for Tower Defense X: your towers with live stats, auto-replace for towers that die, automatic abilities, auto skip, an upgrade queue, a strategy recorder that plays your matches back, notifications, and a small status card while the window is hidden.
+
+## Load it
+
+Run this in your executor while in TDX:
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/WsprOM/TDXHub/main/Wspr.lua"))()
+```
+
+Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any other game it doesn't load and only shows a notification saying why. In the lobby it opens a smaller window with auto join (see below), and it starts by itself when you join a match, and again in every match after that, even if your executor's auto-execute doesn't run after a teleport. If you'd rather it stays hidden in the lobby, switch off **Open in the lobby** in Settings → Troubleshooting and it only shows a notice there, like before 1.5.0. It always loads the newest version. Right after an update, GitHub can serve the old copy for a few minutes. Press **RightShift** to show or hide the window and **End** to unload Wspr. Your settings are saved in `Wspr.json` in your executor's workspace folder, so updates don't reset them.
+
+## The window
+
+- **Overview**: wave, cash, base health and your towers at a glance, auto-replace and auto-ability with their switches, recent activity, and whether Wspr found the game's tower list and remotes.
+- **Towers**: your towers with level, health and stats. Sort by hash, name, level or stats, search by name or `#hash`, and click a row to open the inspector.
+- **Loadout**: your loadout towers and which ones auto-replace may place.
+- **Auto-replace** and **Abilities**: the switches, this session's numbers and what's waiting and why.
+- **Upgrades**: the upgrade queue. Line up towers and the levels you want, and Wspr buys them as soon as you can afford them.
+- **Strategy** (beta): record a match (every place, upgrade and sell, with its wave and cash), play a saved strategy back in another match, and share strategies with friends as a code.
+- **Match** and **Players**: the match right now, auto skip, your cash goals, and everyone in your server with their loadout as tower pictures.
+- **Settings**: **Back to the lobby**, accent colour, interface size, tower pictures, tags, glow, status card, notifications, keys, troubleshooting and reset.
+- **About**: version, what your executor supports, and **Copy report**.
+
+In the lobby the window only has the pages that make sense there:
+
+- **Auto join** (beta): pick Matchmaking, Party or Solo and a mode, and Wspr joins for you after a short countdown. Teach it once, step by step, or use a join someone shared as a code.
+- **Strategy** (beta): look at, share and import strategies. Recording and playing need a match.
+- **Settings** and **About**.
+
+The yellow dot at the top-left minimises Wspr to a small pill with live numbers, and the green dot makes the window bigger. Drag the window by the sidebar or any page header.
+
+## Changelog
+
+Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stable yet. The number shown next to the name in the sidebar, on the About page and at the top of a Copy Report is the `VERSION` line near the top of `Wspr.lua`.
+
+- **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
+- **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
+- **1.0**: stable.
+
+### 1.7.0
+Tower pictures. Tested in a test copy of a TDX match, not in a live match yet.
+
+**New**
+- **Tower pictures instead of names:** the Players page shows everyone's loadout as tower pictures. Towers that aren't on the map are dimmed, the corner shows how many are placed, and the name appears when you hover. The Loadout and Abilities pages show the pictures in place of the letter tiles.
+- 65 towers have a picture so far. A tower without one keeps its name or letters as before.
+- The pictures live in the `towers` folder of this repo. Wspr downloads each one the first time it's needed and keeps it in `Wspr/towers1` in your executor's workspace, so it's only downloaded once. This needs an executor with `getcustomasset`. Without it, Wspr shows the names as before.
+- **Tower pictures** switch in Settings → Appearance, to go back to names.
+- Copy report has a PICTURES line: on or off, whether your executor can show them, and how many downloaded.
+
+### 1.6.1
+Play Group is taught step by step. Tested in a test copy of the TDX lobby, not in the live game yet.
+
+**Changed**
+- **Teaching Play Group now goes one step at a time:** press **Teach** next to the mode and Wspr shrinks to its small bar, out of the way of the game's menus. The bar tells you what to press next:
+  1. PLAY GROUP
+  2. the MATCHMAKING or PARTY tab
+  3. Change mode
+  4. the mode
+  5. Start Game
+
+  Wspr remembers each button you press and anything the game sends for it, and saves by itself after Start Game. The Auto join page shows each step as it's taught. **Skip step** skips one (if the tab is already picked, you can also just press it again), and **Cancel** keeps what you had before. Clicks on Wspr's own window or bar never count as a step.
+- **Joining presses the same buttons** through the game's own click handlers, so menus that only change things on your screen (the tab, the mode) work too. If a press doesn't make the game send its call (or your executor can't press buttons), Wspr sends the call it learned instead.
+- **One teach covers the other modes and tabs:** Wspr finds the PARTY tab next to MATCHMAKING, and the Elite or Tower Battles Part 2 row next to Easy, by their text. Those are marked "worked out". When the game's calls name the mode, they're changed to match. When they don't, a worked-out join only presses buttons, so it can never send the mode you taught by mistake.
+- Joins taught with 1.6.0 still work. Press **Teach again** to redo them step by step.
+
+### 1.6.0
+Auto join through Play Group, sharing what you taught, and a Back to the lobby button. Tested in a test copy of the TDX lobby, not in the live game yet.
+
+**New**
+- **Play Group is now the main way to join.** The Auto join page has a **Play** choice: **Matchmaking**, **Party** or **Solo**. Matchmaking · Easy is picked by default. The list under it shows the Play Group modes (Easy, Intermediate, Elite, Expert, Tower Battles Part 2), and you can teach any other mode by typing its name as the game shows it, for example "Halloween 2026".
+- **Teaching Play Group:** press **Teach** next to the mode, then do it in the game: Play Group, the Matchmaking or Party tab, Change mode, the mode, then Start Game. Press **Done** once you've pressed Start Game, or let the teleport finish it (you have two minutes).
+  - The game can need a few calls in a row (make a group, set the mode, start), so Wspr keeps every call you made, in order, with the same pauses, and sends them again the same way.
+  - Left out: things the game sends all the time, mouse and chat, double clicks, leaving, and anything that buys, gifts, trades or invites.
+  - If the game hands back an id (a group id), Wspr uses the new one each time instead of the old one. Your own player, name and UserId are saved as "you", so a taught join works for anyone.
+  - As with Solo, teaching one difficulty works out the other three when the game sends the mode by name, and Party from Matchmaking (or the other way round) when it sends that by name too. Anything you teach by hand always wins over one that was worked out.
+  - **Cancel** while teaching keeps what you had before.
+- **Matchmaking waits longer:** finding 3 other players takes a while, so Wspr waits 3 minutes for the teleport before trying again (30 seconds for Party and Solo). The status shows "looking for players (try 1 of 3, next in 2:41)".
+- **Share what you taught:** **Copy code** copies everything you've taught as one code (it starts with `WSPRJOIN1:`). Whoever pastes it in the box and presses **Import** can join without teaching. Every call in a code is checked first, and only game remote calls are allowed.
+- **Joins built into Wspr:** codes added to Wspr itself show as "built into Wspr", so players can use auto join without teaching anything. Teaching your own replaces a built-in one, and Forget brings it back.
+- **Back to the lobby** (Settings → This match): leaves the match and takes you to the TDX lobby, where Wspr starts again. Press it twice, so a stray click doesn't end your match.
+- **Beta tag** on Auto join, in the sidebar and on the page title.
+
+### 1.5.0
+Lobby mode and auto join, the first part of full automation (map voting and the match loop come next). Tested in a test copy of the TDX lobby, not in the live game yet.
+
+**New**
+- **Wspr opens in the lobby** with a smaller window: Auto join, Strategy, Settings and About. Your match page is kept, so the next match still opens on the page you used last. Switch it off with **Open in the lobby** in Settings → Troubleshooting.
+- **Auto join** (lobby only): Wspr starts a match for you.
+  - **Teach it once:** press **Teach** next to what you want (for example "Survival · Easy"), then within a minute do it yourself in the game's menus: Play Solo → Survival → Easy. Wspr watches what the game sends and keeps the call that starts the match (it carries "Survival" and "Easy", or its remote is named like play, start or join). Mouse, camera, chat and other noise are ignored. It's saved in `Wspr.json`, so once is enough.
+  - **The other difficulties are worked out for you:** when the call carries the difficulty as text, teaching Easy also gives you Intermediate, Elite and Expert, marked "worked out from Survival · Easy". If one of those doesn't work, press **Teach again** on it.
+  - **Your own:** type a name under "Teach Wspr" (for example "Group · Hard") and press Teach to save any other way you start a match.
+  - **Pick one and switch on Join automatically.** Wspr counts down (5, 10 or 30 seconds, your pick) and joins. **Cancel** stops the countdown and **Join now** skips it. If the game doesn't teleport within 30 seconds it tries again, and after 3 tries it stops and tells you, so it never spams the game.
+  - **Forget** removes a taught one, and the difficulties worked out from it.
+  - Teaching needs the remote hook (most executors have it). The page says so if yours doesn't.
+- The status pill shows auto join in the lobby ("joining Survival · Easy in 7s", "teleporting...").
+
+### 1.4.0
+Auto skip and sharing strategies. Tested in a test copy of a TDX match, not in a live match yet.
+
+**New**
+- **Auto skip** (Match page, and a row on the status card): votes to skip waves for you. Pick one of three:
+  - **Every wave.**
+  - **Only these waves:** type a list like `1-10, 15, 30+` (`30+` means wave 30 and up) and press Save or Enter. Only those waves are skipped.
+  - **Every wave except these:** the same kind of list, and those waves are never skipped. Handy for boss waves.
+  - A wave is the number on your screen when the skip vote comes up. When the game shows a skip button, Wspr votes the moment it appears, once per wave. With no skip button found on screen, it votes 3 seconds into the wave, and twice more 10 seconds apart in case the vote wasn't open yet.
+  - **How it votes:** press the game's skip button once yourself and Wspr learns the exact vote from it (saved in `Wspr.json`, so once is enough). Until then it tries the game's remote with "skip" in its name. "Skip vote" on the Match page says which one it uses. If you vote yourself on a wave, Wspr doesn't vote again on it.
+  - "Right now" shows what it's doing ("voted to skip wave 12", "not skipping wave 15", "waiting for the skip vote") and how many votes it sent. Off by default.
+- **Share strategies:** **Share** on a saved strategy copies a code (it starts with `WSPR1:`). Your friend pastes it in the box under Saved strategies and presses **Import**. Imported strategies are marked "imported", and importing one whose name you already have keeps both, numbered. Every step in a code is checked before anything is saved, so a damaged or edited code is refused with the reason ("the code is damaged (was all of it copied?)", "step 4 points at a tower that isn't there"). If your executor can't copy, the code goes in the box so you can select it and press Ctrl+C.
+- **Beta tag** on the strategy recorder, in the sidebar and on the page title, until it's been through real matches.
+- Copy report has an AUTO SKIP line: mode, waves, votes and which vote it uses.
+
+### 1.3.1
+Fixes Wspr not starting in a match after you join from the lobby. Tested in a test copy of a TDX match, not in a live match yet.
+
+**Fixed**
+- **Not starting after the teleport into a match:** many executors run auto-execute when you join the game but not again after a teleport, so Wspr ran in the lobby (and showed the lobby notice) but never in the match. Wspr now asks your executor to start it again after each teleport (`queue_on_teleport`). The lobby notice now says "It will start by itself when you join one." In a match it does the same, so going back to the lobby and into the next match works too. It always loads the newest version from GitHub. Executors without `queue_on_teleport` work as before. Turn it off in Settings → Troubleshooting → **Start again after a teleport**.
+- **Two copies at once:** when auto-execute and the copy queued for the teleport both start Wspr in the same server, the second one now stops straight away ("already starting" in the console) instead of starting a second window. In the lobby you get one notice, not two. Running Wspr again by hand later still reloads it as before.
+
+**New**
+- **"Didn't start" notice:** if something goes wrong while Wspr is starting in a match, a notice appears after 30 seconds telling you to look in the F9 console, instead of nothing happening.
+- The console now shows `[Wspr] 1.3.1 · starting` once the 5 second wait is over, so you can tell from F9 whether Wspr ran at all.
+
+### 1.3.0
+The strategy recorder: record a match, then play it back in another. Tested in a test copy of a TDX match, not in a live match yet.
+
+**New: recording**
+- **Strategy page** (new in the sidebar, under Automation): press **Record**, play the match as usual, and press **Stop** when you're done. You can type a name first; otherwise it's named after the map and the time.
+  - **What's saved:** every tower you place (type, exact spot and rotation), every upgrade (which tower and which path, one step per level, so a max-upgrade of 3 levels is 3 steps) and every sell. Each step keeps the wave, your cash and the time when you did it.
+  - **Towers are saved by step, not by hash.** An upgrade is saved as "upgrade the tower from step 12, path 1". Hashes change every match, steps don't, which is what lets replay work in a new match.
+  - **Started mid-match?** The towers you already have become the first steps, with their current levels, so the recording is still complete.
+  - **Left out:** auto-replace putting a dead tower back and re-upgrading it isn't your plan, so it isn't recorded. The tower it puts back keeps its step, so your later upgrades on it still count. Teammates' towers are ignored. Upgrades the upgrade queue buys are kept, since you queued them.
+  - **Saved as it goes:** while recording, Wspr saves an "(auto-saved)" copy every 10 seconds when something changed, so a match that ends while recording isn't lost. Pressing Stop replaces that copy with the finished recording. Unloading Wspr (End) also stops and saves.
+  - Recording needs the remote hook (shown as "Remote hook · armed" in the sidebar). Without it, Record says why and doesn't start.
+
+**New: replay**
+- **Play** on a saved strategy plays it back from its first step. Start it at the beginning of a match, on the map it was recorded on. If Wspr can tell the map is different, it warns you and Play needs a second click.
+  - **In order, one step at a time.** Each step waits for your cash and the game's own checks (cost with discounts, tower limits, whether the spot is free), then is sent once and checked: a placement counts once its tower shows up, an upgrade once the level goes up, a sell once the tower is gone. Nothing is sent while you're short of cash.
+  - **Follow the waves** (switch under Saved strategies, on by default): no step runs before the wave it was recorded in, so the replay keeps the recording's pace. Turn it off to do every step as soon as you can afford it. Towers you already had when the recording started go down right away either way.
+  - **Towers that are already there are used.** If one of your towers of the right type already stands on a step's spot (you placed it, or you restarted the replay), Wspr takes it for that step instead of placing another. An upgrade step the tower already has (you bought it, or the upgrade queue did) is counted as done, so nothing is bought twice.
+  - **When a step can't be done** it's skipped after a while, with a notification, and the later steps for the same tower are skipped too: a spot that stays blocked for 30 seconds, a tower limit that doesn't clear in 30 seconds, a placement the game refuses 3 times, a path the game won't take 4 times in a row (usually maxed), or a tower that died and isn't being replaced.
+  - **Auto-replace goes first.** While a dead tower is being put back or re-upgraded, the replay waits. A tower auto-replace puts back keeps its step, so the replay carries on with the new one. Towers the replay places get their exact spot handed to auto-replace, and towers it sells are never put back.
+  - **Pause**, **Resume** and **Stop replay** sit at the top of the page, with a progress bar and what it's waiting for ("waiting for wave 12", "needs $300 more cash"). The step list shows the last few steps done or skipped, the one it's on, and what's next.
+  - The status card (while the window is hidden) shows "Replaying · step 12 of 40" and what it's waiting for. Click it to pause or resume. It shows "Recording" while you record. The sidebar dot on Strategy is red while recording, green while replaying and yellow when paused.
+  - Replay places towers with the placement call Wspr learned from you (kept in `Wspr.json`), and falls back on TDX's own PlaceTower call if it hasn't seen one yet. Sells use the sell call it learned from your own sells, or the game's sell remote.
+- **Saved strategies** are kept in `Wspr_strategies.json` in your executor's workspace folder, next to `Wspr.json`. Each shows its map, towers, upgrades and sells, and how far it went. **Delete** asks for a second click.
+- **Copy report** has a STRATEGY section: recording and replay state, skipped steps and why, and which placement and sell calls are in use.
+
+**Fixed**
+- **Wspr's own remote calls and the hook:** whether the remote hook sees Wspr's own calls depends on the executor. Wspr now recognises its own call by its exact arguments and skips it in the hook, and records it where it sends it. Before, on executors where the hook doesn't see them, levels the upgrade queue bought were left out of the re-upgrade history. That only mattered when a dead tower's level couldn't be read.
+
+### 1.2.0
+Ability chaining and cash goals. Tested in a test copy of a TDX match, not in a live match yet.
+
+**New**
+- **Ability chaining:** when several of your towers have the same ability (say three Commanders with Call to Arms), auto-ability makes them take turns instead of firing them all at once. They're spread evenly over the cooldown, one every cooldown ÷ towers (3 Commanders on a 20s cooldown: one every ~7s), so the effect never drops. Wspr reads the full cooldown from the ability, or learns it from the countdown right after the first use. On by default. Turn it off in Abilities → **Chain the same ability**. Each chained ability shows "chained, one every Xs" on the Abilities page.
+- **Cash goals** (Match page): type an amount ("5000", "12.5k") or click a tower from your loadout, which shows its cost with the game's price changes. Wspr sends a notification the moment you have enough: "You can afford Railgunner ($2,400)". It works while the window is hidden too, unless you turned off Settings → In the world → **Notifications while hidden**. Each goal shows a progress bar and how much is left, and goes away once announced. Up to 6 at a time. To have Wspr buy an upgrade by itself, use the upgrade queue.
+
+### 1.1.0
+The upgrade queue. Tested in a test copy of a TDX match, not in a live match yet.
+
+**New**
+- **Upgrade queue:** line up upgrades like "Medic to 4 · 1, then Oil Derrick to 3 · 1", and Wspr buys each level the moment you can afford it.
+  - **Adding a tower:** open one of your towers on the Towers page. Under **Upgrade queue**, pick the level you want on each path with − and +, then press **Add to queue**. Open it again to change the levels (**Update**) or **Remove** it.
+  - **Upgrades page** (new in the sidebar, under Automation): the queue in order, with each tower's level now, its target and what it's waiting for. **Up** / **Down** reorder it, **Remove** takes one off and **Clear** empties it. The switch at the top pauses or resumes buying. The sidebar badge shows how many towers are queued.
+  - **How it buys:** top of the list first, one level at a time, path 1 before path 2. Before each level it runs the game's own checks (cash with discounts, rebuilding, ability in use), so nothing is sent until the game would take it. While you're short of cash it shows "waiting for cash ($X more)". It waits for the new level to show before buying the next, so it never buys two by accident.
+  - **Auto-replace goes first:** while a dead tower is being replaced or re-upgraded, the queue waits.
+  - **When it stops:** a tower that reaches its target, is sold or dies leaves the queue with a notification. If the game refuses a level 4 times in a row while its checks pass (usually a maxed path), that tower is taken off the queue.
+  - The queue lasts for the match, since towers get new hashes every match. It's listed in Copy Report.
+
+**Fixed**
+- **Doubled upgrade history:** with the remote hook, each re-upgrade was recorded twice. When a tower's level couldn't be read, re-upgrading a dead tower again could then buy too many levels.
+
+### 1.0.5
+Tower Defense X only. Not tested in a live match yet.
+
+**New**
+- **Only in TDX:** Wspr checks it's in Tower Defense X (Roblox universe 3541611379, which holds both the lobby and the match place) before it starts anything. In any other game it doesn't load. It just shows a notification that it only runs in Tower Defense X, the same way it does in the lobby. Any TDX place other than the lobby loads as before, so new modes still work. The IDs are the `PLACE` line near the top of `Wspr.lua`.
+- The check happens before the 5 second wait, so in the lobby or another game the notification shows straight away.
+
+### 1.0.4
+Removes the stutter every few seconds. Measured in a test copy of a late-game match. Not tested in a live match yet.
+
+**Fixed**
+- **Stutter every 10 seconds:** to find the wave, cash and your loadout, Wspr read every object in ReplicatedStorage, your player and your screen in one go (over 30,000 in a late match): the wave every 10 seconds, cash every 30 and the loadout every 45. Each read froze a frame. These lookups now skip models and parts (tower models, maps and effects, where those numbers never are), skip Wspr's own windows, and run a slice per frame in the background. Once the wave is found on your screen, Wspr only looks again once a minute, and cash every 2 minutes. The loadout only reads the game's tower folders when your loadout slots don't answer. In the test match the slowest frame went from 266 ms to 16 ms, and Wspr's total work dropped by about 60%. That test runs much slower than Roblox, so real numbers are lower.
+- **Tower list while you can't see it:** the Towers table is only filled while the Towers page is on screen, not twice a second in the background.
+- **Searching for the tower list:** when the game's tower list can't be found, Wspr looks less and less often (15 seconds, 30 seconds, 1 minute, then every 2 minutes), since each look reads the whole of the game's memory. It still checks for TDX's tower module every 4 seconds until the game has loaded it.
+
+**New**
+- **Performance on the About page:** how much of each frame Wspr uses, its slowest moment and how many requests it sent the game in the last minute. Requests are only placements, upgrades and abilities. The same numbers are at the top of Copy Report.
+
+### 1.0.3
+Waits for you to load in. Not tested in a live match yet.
+
+**New**
+- **5 second start:** right after you join (from auto-execute, or the moment the match loads), Wspr waits 5 seconds before it starts, so your character and the game's own scripts load first. If you run it in the middle of a match, when you've been in the server more than 30 seconds, it starts straight away.
+
+### 1.0.2
+Lobby detection. Not tested in a live match yet.
+
+**New**
+- **Lobby:** Wspr only loads in a match. Run it in the lobby (place 9503261072) and it doesn't start anything, no remote hook, no tower scan, no window. It just shows a notification that you're in the lobby for 8 seconds. Every other place, including the match place 11739766412, loads as before. The place IDs are the `PLACE` line near the top of `Wspr.lua`.
+
+### 1.0.1
+Fixes the game not loading its data when Wspr runs from auto-execute or the moment you join. Not tested in a live match yet.
+
+**Fixed**
+- **Game data not loading:** in its first seconds Wspr required six of TDX's own modules (TowerClass, GameClass, PlayerClass, ResourceManager, Enums and PlacementHandler) to read the tower list and tower costs. When Wspr ran before the game had loaded them, those modules started up inside Wspr too early, and the game was then handed that half-set-up copy, so the match never picked up its data. Wspr now only uses modules the game has already loaded, and picks them up as soon as it has. On executors that can't tell which modules are loaded, it waits until the game has been running for 30 seconds. Until then the tower list comes from the game's memory or the tower folders, as on executors without the module.
+
+### 1.0.0
+A rebuilt window and a round of fixes from a full read of the code. The engine under it (tower list, auto-replace, abilities) is the same one that was checked in live matches up to 0.7.0. The new window ran without errors in a test copy of a TDX match, but it hasn't been run in a live match yet.
+
+**New**
+- **New look:** a wider window with grouped sidebar pages and icons, cards, a smoother page switch, and Builder Sans text. The sidebar shows how many towers and players there are, and a green dot when auto-replace or abilities are on.
+- **Overview page** (opens first): wave, cash, base health and your towers, both automations with their switches, the last things that happened, and whether Wspr found what it needs.
+- **Towers page:** sort by hash, name, level or stats. Each row shows the tower's level and a health bar. The inspector slides in beside the list, with live stats, info, and the attributes and path folded away until you need them.
+- **Notifications:** pop-ups in the top-right corner for replacements, deaths, upgrades and abilities, up to 4 at a time. They also show while the window is hidden; turn that off in Settings → In the world → **Notifications while hidden**.
+- **Recent activity:** what auto-replace and abilities did this match, on the Overview page and in Copy Report.
+- **Accent colour:** Iris, Ocean, Mint, Sunset or Rose (Settings → Appearance).
+- **Interface size:** 90%, 100%, 110% or 125%. The window always fits your screen.
+- **Minimise and zoom:** the yellow dot shrinks Wspr to a small pill with wave, cash and towers; click it to open again. The green dot makes the window bigger, and Wspr remembers which size you used.
+- **Players page:** each player now shows their avatar.
+- **Status card:** cleaner, with wave, cash and towers as three numbers. The Auto-replace and Abilities rows have their own small switches.
+- **Settings → Reset:** **Centre the window** brings the window and status card back. **Reset all settings** (click twice) resets everything except the learned placement format.
+- **Log tower remotes** switch in Settings → Troubleshooting (it only existed in `Wspr.json` before).
+
+**Fixed**
+- **Broken settings file:** a hand-edited or damaged `Wspr.json` can't stop Wspr from loading any more. Values of the wrong type are skipped and the rest are kept.
+- **Window off screen:** the window and status card are kept on screen when Wspr loads, after you drag them, and when the game window changes size. Before, a window saved on a bigger screen could load where you couldn't reach it.
+- **Clicks through the status card:** clicking a row on the status card could also click the game behind it.
+- **Endless re-upgrade:** when the game kept refusing an upgrade that passed every check, Wspr sent it again forever. It now stops after 6 refusals. While it waits for cash it checks less and less often (up to every 10 seconds) instead of every frame.
+- **Stuck loadout scan:** an error while reading your loadout could stop it from ever updating again.
+- **Stuck tower-list search:** an error during **Find tower list** could leave it "searching" for a minute.
+- **Clear waiting list:** a tower being placed when you cleared the list still spent your cash re-upgrading afterwards.
+- **Reading itself:** when the executor puts Wspr's window in PlayerGui, Wspr could read its own labels as the wave, cash or loadout.
+- **Inspector jumping:** when the tower you were looking at died, the inspector could switch to the tower next to it in the list. It now closes.
+- **Key change stuck:** clicking somewhere else while Wspr was waiting for a new key left it waiting. It now cancels.
+- **Old wave on the status card:** the card kept showing the last wave after a match ended.
+- **Placements through RemoteEvents** were judged refused too early.
+- "1 towers" and similar wording.
+
+**Faster**
+- **Remote hook:** Wspr started a new thread for every remote call in the whole game (hundreds a second in late waves) just to see if it was a tower remote. It now checks against a short cached list inside the hook and only does more work for tower remotes.
+- **Settings saves:** changing several settings at once writes `Wspr.json` once instead of once per change.
+
+### 0.7.0-alpha
+Auto-replace that places every tower it should, re-upgrades to exactly the old level, and costs far less to run. Checked in a live match on wave 80.
+
+**Fixed**
+- **Replacements refused as "spot blocked":** Wspr worked out where to place a tower from the bottom of the dead tower's model, which often sat 0.2–0.5 studs under the ground, so the game refused it. It now uses the game's own ground height, and the exact spot you clicked when it saw you place it. After the fix, 8 waiting towers were placed within a second.
+- **Forgotten replacements:** a refused spot no longer drops the tower from the waiting list. Before anything is sent, Wspr runs the same placement check the game does. A spot that's taken (say, you put another tower there) waits as "spot taken - waiting for it to clear" without sending anything to the game. Only a live tower of yours on that exact spot ends the entry.
+- **Death animation:** a replacement now waits until the dead tower's model has finished its death animation and is gone (up to 10s) before it's placed.
+- **Re-upgrade overshooting:** Wspr copied your last upgrade call, including how many levels it bought. After a max-upgrade it bought 2 levels per step, so a 1 | 1 EDJ came back as 2 | 2. It now always buys exactly one level. Upgrades bought several at a time with max are also counted level by level.
+- **Re-upgrade spending blind:** before each upgrade Wspr runs the game's own checks (rebuilding, reviving, ability in use, exact cost with discounts), and shows "waiting for cash ($X more)" instead of sending requests the game would refuse. It waits for the new level to show before it sends the next one.
+- **Lost targets:** a replacement keeps its old tower's target level even after an upgrade swaps its model, so if it dies again mid-re-upgrade it still climbs all the way back.
+
+**Faster**
+- **Rebuild trigger:** the tower list was rebuilt about 4 times a second, because every model added anywhere in the match (about 170 a second: enemies, shots, effects) marked it as changed. It now refreshes twice a second.
+- **Folder reading:** while the game's own tower list works, Wspr no longer also reads the tower folders, which only added copies and pieces of models (90 entries for 30 towers). Each rebuild went from 5.3 ms to 1.7 ms, so about 4 times less work overall.
+- **Learned folders:** Wspr learns TDX's shared tower folder once, instead of one folder per tower, which also stops the "tower folder" spam in the Console.
+
+### 0.6.2-alpha
+Auto-replace watched in a live match for 8 minutes:
+- An EDJ died 4 times; each time it was queued about 2.7s after the game removed it and placed again within half a second, with no doubles.
+- Towers you sold weren't replaced.
+- A Shield Tower that rebuilds itself was left alone.
+- Upgrades were never mistaken for deaths.
+
+Re-upgrading a replaced tower that had upgrades hasn't been watched yet.
+
+**Fixed**
+- **Slow re-upgrade start:** re-upgrade waited an extra second after every replacement, because the placement still counted as running when the re-upgrade began.
+
+### 0.6.1-alpha
+Fixes auto-replace losing the tower hash and trying to place towers that don't exist. Checked in a live match: all your towers get their hash and nothing phantom is queued. A real death and replacement hasn't been watched yet.
+
+**Fixed**
+- **Started too early:** Wspr now waits for the game and your player before it starts. When it ran from auto-execute or right after a teleport, your player didn't exist yet, so:
+  - the search for the game's tower list crashed and never ran again, leaving every tower without a hash;
+  - leftover parts of tower models (like "Stationary", "Ring", "AnimatedParts") counted as your towers, and auto-replace tried to place them over and over.
+- **Stuck tower-list search:** a game module that never finishes loading can no longer freeze the search for the whole session. Each call gives up after a few seconds, TDX's own tower list is tried first, and a stuck search starts over after a minute.
+- **Upgrades read as deaths:** an old model left over after an upgrade, or a dying tower fading out, is no longer tracked as a live tower without its hash. A tower's hash and name are never overwritten by a rougher read.
+- **Phantom replacements:** if one of your towers already stands on the spot, auto-replace doesn't treat it as a death and drops any waiting entry for that spot. It also gives up on a spot the game refuses 5 times in a row while its own checks pass.
+- **Rebuilt towers:** a tower written off as gone that the game lists alive again is tracked again.
+
+### 0.6.0-alpha
+Quality-of-life update. Not tested in a live match yet.
+
+**New**
+- **Status HUD you can use:**
+  - Click the Auto-replace or Abilities row to turn that feature on or off without opening the window.
+  - Drag the card anywhere; Wspr remembers where you put it.
+  - The waiting list shows at most 4 lines ("+3 more"), so it can't cover your screen.
+- **Change your keys:** Settings → Keyboard → click the show/hide or quit key, then press the new key. Esc keeps the old one.
+- **Auto-replace page:** **Retry now** tries every waiting tower straight away. **Clear waiting list** forgets them.
+- **Exact cash:** cash in the status bar, the Match page and the HUD now comes from the game's own numbers, not the text on your screen.
+- **Copy Report** now includes auto-replace's state (what's waiting and why, totals, placement format), which makes problems much easier to track down.
+
+**Fixed**
+- **Re-upgrade skipping a step:** re-upgrading could skip a step of your upgrade path when your cash dropped for another reason at the same moment (for example a replacement being placed). When the tower's level can be read, only a real level change counts now.
+- **Replacements before upgrades:** re-upgrades now wait while a tower is being placed or is waiting for cash, so a missing tower always comes first.
+- **Placing after switch-off:** a replacement that was about to be sent is no longer placed after you unload Wspr or turn auto-replace off.
+- **Ability count:** abilities the game uses without replying are now counted.
+- **Switches in step:** switches stay in step everywhere. Turning a feature on from the HUD flips its switch in the window too.
+- **Late game setup:** if Wspr loads before the match has finished setting up, it keeps looking for the game's cash and tower-limit data instead of giving up.
+
+### 0.5.1-alpha
+Auto-replace rebuilt so it doesn't lose towers. Not tested in a live match yet.
+- **One at a time:** replacements go one at a time, oldest first. Before, every waiting tower was placed at once, so when two dead towers stood next to each other, the first new tower could be counted as both and the second was forgotten.
+- **Neighbours don't count:** a fresh tower placed next to a dead one, such as another tower's replacement, is no longer mistaken for that tower being upgraded. Only the tower's own ID counts, and that never changes when it's upgraded.
+- **The real reason it's waiting:** Wspr now runs the same checks the game runs before you place a tower, so it shows the real reason it's waiting, such as "needs $350 more cash", "you're at the game's tower limit" or "the game's air tower limit is reached". It only sends the placement once those pass, instead of guessing "needs cash" whenever the game said no.
+- **No stuck queue:** a placement the game never answers can't freeze the queue any more. After 10 seconds Wspr moves on and tries again. If the game said yes but the tower is slow to appear, Wspr waits 20 seconds before trying again, so you never get two of the same tower.
+- **Towers that keep dying:** each time, it's put back and upgraded to the *original* tower's level, not just the level it had reached since being replaced.
+- **When everything dies at once:** if all your towers die at the same moment, they're replaced. Wspr only treats it as the match ending when your towers disappear *without* dying.
+- The status HUD shows each waiting tower with the reason, for example "to place: Commander (needs $120 more cash)".
+
+### 0.5.0-alpha
+Not tested in a live match yet.
+- **Players page** (new in the sidebar): everyone in your server, you first. Each player shows:
+  - their display name and @username;
+  - their loadout, read from the same slots the game uses for yours;
+  - how many of each tower they have on the map right now (for example "Commander ×2"). Loadout towers they haven't placed are dimmed.
+  If a player's loadout can't be read, the page shows the towers they've placed instead. The sidebar badge shows how many players are in the server.
+
+### 0.4.1-alpha
+Fixes auto-replace sometimes not noticing a tower had died at all. Not tested in a live match yet.
+- When a tower dies, TDX takes it off its tower list straight away but leaves the model on the map while it plays its death animation or fades out. Wspr used to forget the tower at that moment and never count it as dead. Towers that fade out slowly were the ones being missed. Wspr now keeps watching the tower until the model is gone or the game marks the tower as destroyed, then replaces it as usual.
+- Wspr also reads the game's own "alive" flag on each of your towers. A tower the game shows as dead is replaced even on executors that can't see sells. It isn't mistaken for a sold tower just because you sold something else at the same moment.
+- Towers that are dead but rebuilding on their own (the game's rebuild) are left alone until the game gives up on them.
+- Fixed a rare case where Wspr could lose track of a tower it was watching before deciding why it disappeared.
+
+### 0.4.0-alpha
+Not tested in a live match yet.
+- **Status HUD**: a small card at the top-left that appears while the Wspr window is hidden (RightShift) or minimised. It shows:
+  - **Match**: wave, cash and how many towers you have.
+  - **Auto-replace**: what it's doing right now ("placing Oil Derrick (needs cash)", "upgrading Commander"), or totals when idle.
+  - **Abilities**: how many it has used and when the next one is ready.
+  Each row has a coloured dot: green when on and idle, yellow while working, grey when off. Turn it off in Settings → In the world → Status HUD.
+
+### 0.3.1-alpha
+Fixes auto-replace sometimes replacing one tower and forgetting the rest. Not tested in a live match yet.
+- A neighbouring tower near a dead tower's spot no longer makes Wspr think the dead tower was upgraded, that its spot is taken, or that the replacement worked. Only a *new* tower of yours on that spot counts.
+- A replacement only counts once the game accepts the placement and the new tower actually appears, and re-upgrade now always targets that new tower (never a neighbour).
+- Selling one tower no longer marks other towers that died around the same time as "sold".
+- Several towers dying at once are all replaced. It only treats it as the match ending if *all* your towers are gone.
+- No more time limits: a replacement keeps retrying, and a re-upgrade keeps waiting for cash, as long as it takes. They stop only if you place your own tower on that spot, the tower is gone, or you switch the option off.
+- Auto-replace page: new **Waiting** row listing towers still to be replaced or upgraded and why (for example "waiting for cash").
+
+### 0.3.0-alpha
+Not tested in a live match yet.
+- **Tower stats**: the Towers list has a Stats column (damage dealt, cash earned for farms, healing for healers), and the tower inspector has a live Stats section with damage, cash, healing and each ability's cooldown. Read straight from TDX's own tower data.
+- **Abilities page** (new in the sidebar): one switch, **Use abilities automatically** (off by default), then every ability on your towers with its own switch and a live "ready / ready in 12s" status. Only abilities that need no aiming are fired; ones you aim yourself are listed as "needs aiming". It only fires abilities you can afford, using the game's own ability code.
+
+### 0.2.1-alpha
+- Auto-replace remembers the placement format between loads (saved in `Wspr.json`). Place one tower by hand once, ever, and from then on the Auto-replace page says "Remembered from last time" as soon as Wspr loads. Tested live: saved, reloaded, restored.
+
+### 0.2.0-alpha
+A simpler window. Tested live in TDX.
+- The tower list only shows your own towers. The All / Mine switch and the Owner column are gone, and tags and glow only go on your towers.
+- New pages in the sidebar, so things aren't all crammed into Settings:
+  - **Loadout**: your towers and their auto-replace switches.
+  - **Auto-replace**: the replace, sold-tower and re-upgrade switches, plus this session's counts.
+  - **Match**: wave, cash and base health right now, and the wave source picker.
+  - **Settings**: tags, glow, keys, and troubleshooting buttons.
+  - **About**: version, executor and **Copy Report**.
+- Removed the Blacklist page and every Hide button. The blacklist is now only an internal list in the code. Towers you hid in older versions show again.
+- Removed the Console page. Wspr still prints to Roblox's own console (F9), and Copy Report still includes the log.
+- The button that appears when you hover a tower row is now **View**: it opens the tower and moves the camera to it.
+
+### 0.1.2-alpha
+- Loadout is read straight from the game's own loadout slots (`LoadoutSlot1`–`LoadoutSlot6` on your player) the moment Wspr loads, before you place anything, and updates instantly if the game changes them. Tested live in TDX.
+- The "N placed" count next to each loadout tower now stays current.
+
+### 0.1.1-alpha
+- New switch in Settings → Auto-replace: **Replace towers I sell** (off by default). When on, a tower you sell is placed again too. It still isn't replaced if you put another tower on that spot, or if it's turned off in your Loadout list.
+
+### 0.1.0-alpha
+Wspr's first numbered release (formerly PRISM). Earlier builds briefly called themselves 1.0.0 and 1.0.1; they are this same code.
+- Placements, sells and upgrade paths are learned from the moment Wspr loads, not only after Auto-replace is switched on.
+- Version number shown in Settings → About, in the Console on load and in Copy Report.
+- Wave is read from the counter on your screen, with Settings → Wave to pin a source.
+- Settings → Loadout: your towers, each with its own auto-replace switch.
+- Old `PrismHolo.json` settings are renamed to `Wspr.json` on first load.
