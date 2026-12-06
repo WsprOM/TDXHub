@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.8.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.8.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -87,13 +87,13 @@ local Cfg = {
 	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, UpgradeQueue = true, ChainAbilities = true, ReplayWaves = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
 	ReplaySkips = true, ReplaySpeed = true, ReplaySkipMissing = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
-	BattleLog = true, BattleKeep = 20, LastJoin = false,
+	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false,
 	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join",
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
-local FLEX = { AutoPlay = "string", LastJoin = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", Pinned = "table", WinPos = "table" }
+local FLEX = { AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", Pinned = "table", WinPos = "table" }
 local LISTS = { AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
@@ -1159,7 +1159,7 @@ function Hash.InstallSpy()
 	-- match makes (chat, effects, input) pass straight through instead of each starting a thread
 	local watch = setmetatable({}, { __mode = "k" })
 	G.WsprWatch = function(remote)
-		if G.WsprTeach or G.WsprJoinWatch then return true end   -- teaching / joining: every call counts
+		if G.WsprTeach or G.WsprJoinWatch or G.WsprSpeedTeach then return true end   -- teaching / joining / learning the speed: every call counts
 		local w = watch[remote]
 		if w == nil then
 			local ok, res = pcall(Hash.Watched, remote)
@@ -1174,6 +1174,7 @@ function Hash.InstallSpy()
 			pcall(AR.OnRemote, remote, method, args)   -- sell / place / upgrade bookkeeping for auto-replace
 			pcall(VS.OnRemote, remote, method, args)   -- your skip vote: auto skip learns it
 			pcall(SR.OnRemoteCall, remote, method, args)   -- skip votes and game speed changes, for recordings
+			if G.WsprSpeedTeach then pcall(SR.OnTeachCall, remote, method, args) end
 			if G.WsprTeach then pcall(AJ.OnCall, remote, method, args, res) end
 			if G.WsprJoinWatch and AJ.Seen then AJ.Seen[remote] = { T = os.clock(), Res = res } end
 		end
@@ -2255,9 +2256,12 @@ end
 SR.SPEED_WORDS = { "speed", "timescale", "fastforward" }
 SR.NEVER_WORDS = { "buy", "purchase", "trade", "gift", "robux", "shop", "product", "redeem", "code", "spin", "crate", "reward",
 	"tower", "place", "upgrade", "sell", "ability", "target", "chat", "report", "kick", "ban", "admin", "teleport" }
-function SR.SpeedOk(name, args)
+-- path: the remote's full name. The call you taught Wspr (Learn game speed) is always a speed call
+function SR.SpeedOk(name, args, path)
 	local l = string.lower(tostring(name or ""))
 	for _, w in ipairs(SR.NEVER_WORDS) do if string.find(l, w, 1, true) then return false end end
+	local f = SR.SpeedFmt()
+	if f and path and path == f.Choice.Remote then return true end
 	local function has(str)
 		str = string.lower(str)
 		for _, w in ipairs(SR.SPEED_WORDS) do if string.find(str, w, 1, true) then return true end end
@@ -2267,6 +2271,33 @@ function SR.SpeedOk(name, args)
 	for i = 1, (args.n or #args) do if type(args[i]) == "string" and has(args[i]) then return true end end
 	return false
 end
+-- the vote that follows a speed change: never a buy / trade / tower call, and either the vote you taught Wspr or
+-- a call with "vote" (or "speed") in its name
+function SR.VoteOk(path, name, args)
+	local l = string.lower(tostring(name or ""))
+	for _, w in ipairs(SR.NEVER_WORDS) do if string.find(l, w, 1, true) then return false end end
+	local f = SR.SpeedFmt()
+	if f and f.Vote and path == f.Vote.Remote then return true end
+	return string.find(l, "vote", 1, true) ~= nil or SR.SpeedOk(name, args)
+end
+function SR.EncArgs(args)
+	local enc = {}
+	for i = 1, (args.n or #args) do
+		local e = AR.Enc(args[i])
+		if not e then return nil end   -- something that can't be saved (an Instance)
+		enc[i] = e
+	end
+	return enc
+end
+-- the argument that is the speed you picked (0.5 / 1.5, or text like "1.5x"): its index and the number
+function SR.SpeedArg(args)
+	for i = 1, (args.n or #args) do
+		local v = args[i]
+		local n = type(v) == "number" and v or (type(v) == "string" and tonumber(string.match(v, "^%s*(%d*%.?%d+)%s*[xX]?%s*$")) or nil)
+		if n and n > 0 and n < 4 and n % 1 ~= 0 then return i, n end   -- 0.5, 1.5 (whole numbers are usually ids)
+	end
+	return nil
+end
 -- from the remote hook: skip votes and game speed changes
 function SR.OnRemoteCall(remote, method, args)
 	local l = string.lower(remote.Name)
@@ -2274,20 +2305,24 @@ function SR.OnRemoteCall(remote, method, args)
 	local skip = string.find(l, "skip", 1, true) ~= nil
 	for i = 1, n do if type(args[i]) == "string" and string.find(string.lower(args[i]), "skip", 1, true) then skip = true end end
 	if skip then SR.OnSkip() return end
-	if n > 8 or not SR.SpeedOk(remote.Name, args) then return end
-	local enc = {}
-	for i = 1, n do
-		local e = AR.Enc(args[i])
-		if not e then return end   -- something that can't be saved (an Instance)
-		enc[i] = e
-	end
+	local path = remote:GetFullName()
+	local f = SR.SpeedFmt()
+	-- your vote for the speed you just picked: the speed step sends that vote itself
+	if f and f.Vote and path == f.Vote.Remote and SR.ChoiceAt and os.clock() - SR.ChoiceAt < 30 and not SR.SpeedArg(args) then return end
+	if n > 8 or not SR.SpeedOk(remote.Name, args, path) then return end
+	local enc = SR.EncArgs(args)
+	if not enc then return end
+	SR.ChoiceAt = os.clock()
 	pcall(BL.OnSpeed, args)
+	local vote = (f and f.Vote) and { Remote = f.Vote.Remote, Method = f.Vote.Method, N = f.Vote.N, Args = f.Vote.Args, Gap = f.Vote.Gap } or nil
 	for _, R in ipairs(SR.Recorders()) do
-		SR.Add(R, { K = "speed", Remote = remote:GetFullName(), Method = method, N = n, Args = enc })
+		SR.Add(R, { K = "speed", Remote = path, Method = method, N = n, Args = enc, Vote = vote })
 	end
 end
--- the value a speed call sets: its first number or true / false
+-- the value a speed call sets: the speed picked (0.5 / 1.5), else its first number or true / false
 function SR.SpeedValue(args)
+	local _, picked = SR.SpeedArg(args)
+	if picked then return picked end
 	for i = 1, (args.n or #args) do
 		local v = args[i]
 		if type(v) == "number" or type(v) == "boolean" then return v end
@@ -2298,6 +2333,118 @@ function SR.SpeedText(v)
 	if type(v) == "number" then return (string.gsub(string.format("%.2f", v), "%.?0+$", "")) .. "x" end
 	if type(v) == "boolean" then return v and "on" or "off" end
 	return v == nil and "changed" or tostring(v)
+end
+
+--// game speed, learned from you once. TDX: the >>> button (a gamepass), then 0.5x or 1.5x, then everyone votes.
+-- While learning, the hook sees every call. Calls sent again and again on their own (camera, ping...) and anything
+-- about buying, trading or towers are left out. What's kept: the call that carries 0.5 / 1.5 (the choice), and the
+-- call after it (the vote: one named "vote" first, then one that says true / yes, then the next one). Saved in
+-- Wspr.json. A speed change you record afterwards sends the vote too, after the same short wait you took.
+SR.SpeedTeach = nil
+SR.TEACH_NOISE = { "mouse", "camera", "ping", "heartbeat", "replicat", "input", "analytics", "sound", "anim", "render", "character", "jump", "walk", "music", "cursor", "hover", "skip" }
+function SR.SpeedFmt()
+	local f = Cfg.SpeedFormat
+	if type(f) == "table" and type(f.Choice) == "table" and type(f.Choice.Remote) == "string" then return f end
+	return nil
+end
+function SR.StartSpeedTeach()
+	if Live.Lobby then return false, "join a match first: the speed button is in matches" end
+	if not AR.Hooked() then return false, "learning needs the remote hook, and this executor doesn't have one" end
+	SR.SpeedTeach = { Since = os.clock(), Until = os.clock() + 60, Calls = {}, Count = {} }
+	G.WsprSpeedTeach = true
+	Con.Log("INFO", "learn game speed: watching every call for up to 60s")
+	return true
+end
+function SR.OnTeachCall(remote, method, args)
+	local t = SR.SpeedTeach
+	if not t then return end
+	local path = remote:GetFullName()
+	t.Count[path] = (t.Count[path] or 0) + 1
+	if #t.Calls >= 80 then return end
+	local copy = { n = args.n or #args }
+	for i = 1, copy.n do copy[i] = args[i] end
+	table.insert(t.Calls, { Remote = remote, Path = path, Method = method, Args = copy, T = os.clock() })
+end
+-- "ChangeSpeed(1.5)"
+function SR.CallText(c)
+	local parts = {}
+	for i = 1, math.min(tonumber(c.N) or 0, 4) do
+		local e = type(c.Args) == "table" and (c.Args[i] or c.Args[tostring(i)])
+		parts[i] = type(e) == "table" and U.Fmt(AR.Dec(e)) or "nil"
+	end
+	return tostring(c.Name or string.match(tostring(c.Remote), "([^%.]+)$") or "?") .. "(" .. table.concat(parts, ", ") .. ")"
+end
+-- stop learning and work out the choice and the vote. true + the format, or false + why
+function SR.FinishSpeedTeach()
+	local t = SR.SpeedTeach
+	SR.SpeedTeach, G.WsprSpeedTeach = nil, nil
+	if not t then return false, "not learning" end
+	local calls = {}
+	for _, c in ipairs(t.Calls) do
+		local l = string.lower(c.Remote.Name)
+		local bad = (t.Count[c.Path] or 0) >= 4 or (c.Args.n or 0) > 8 or not SR.EncArgs(c.Args)
+		for _, w in ipairs(SR.NEVER_WORDS) do if string.find(l, w, 1, true) then bad = true end end
+		for _, w in ipairs(SR.TEACH_NOISE) do if string.find(l, w, 1, true) then bad = true end end
+		if not bad then table.insert(calls, c) end
+	end
+	local choice, ci, value
+	for i, c in ipairs(calls) do
+		local idx, v = SR.SpeedArg(c.Args)
+		if idx then choice, ci, value = c, i, v break end
+	end
+	if not choice then
+		for i, c in ipairs(calls) do if SR.SpeedOk(c.Remote.Name, c.Args) then choice, ci = c, i break end end
+	end
+	if not choice then
+		Con.Log("INFO", "learn game speed: saw " .. #t.Calls .. " calls, none of them picking a speed")
+		if #t.Calls == 0 then return false, "no call was sent. While it's learning: press >>>, pick 0.5x or 1.5x, then vote." end
+		return false, "none of the calls picked 0.5x or 1.5x (do you have the speed gamepass?)"
+	end
+	local vote
+	for pass = 1, 3 do
+		for i = ci + 1, #calls do
+			local c = calls[i]
+			if not vote and not (c.Path == choice.Path and SR.SpeedArg(c.Args)) then
+				local yes = false
+				for j = 1, (c.Args.n or 0) do
+					local v = c.Args[j]
+					if v == true or (type(v) == "string" and string.lower(v) == "yes") then yes = true end
+				end
+				if (pass == 1 and string.find(string.lower(c.Remote.Name), "vote", 1, true)) or (pass == 2 and yes) or pass == 3 then vote = c end
+			end
+		end
+		if vote then break end
+	end
+	local fmt = {
+		Learned = os.date("%Y-%m-%d %H:%M"),
+		Choice = { Remote = choice.Path, Name = choice.Remote.Name, Method = choice.Method, N = choice.Args.n or 0, Args = SR.EncArgs(choice.Args), Value = value },
+	}
+	if vote then
+		fmt.Vote = { Remote = vote.Path, Name = vote.Remote.Name, Method = vote.Method, N = vote.Args.n or 0, Args = SR.EncArgs(vote.Args),
+			Gap = math.floor(math.clamp(vote.T - choice.T, 0.5, 5) * 10 + 0.5) / 10 }
+	end
+	Cfg.SpeedFormat = fmt
+	Store.Save()
+	Con.Log("INFO", "learned game speed: " .. SR.CallText(fmt.Choice) .. (vote and ("  then the vote  " .. SR.CallText(fmt.Vote)) or "  (no vote seen)"))
+	Con.Event("info", "Learned the game speed" .. (vote and " and its vote" or ""))
+	return true, fmt
+end
+-- twice a second: learning stops by itself after 60 seconds
+function SR.TeachTick()
+	local t = SR.SpeedTeach
+	if t and os.clock() > t.Until then
+		local ok, res = SR.FinishSpeedTeach()
+		App.Flash(ok and ("Learned the game speed" .. (res.Vote and " and the vote" or " (no vote seen - press Learn again and vote too)")) or ("Didn't learn the game speed: " .. tostring(res)), ok and T.Good or T.Warn)
+	end
+end
+function SR.SpeedStatus()
+	local t = SR.SpeedTeach
+	if t then
+		return string.format("Learning (%ds left): press >>>, pick 0.5x or 1.5x, then vote. Press Done when you've voted.", math.max(0, math.ceil(t.Until - os.clock())))
+	end
+	local f = SR.SpeedFmt()
+	if not f then return "Not learned yet. Press Learn in a match, then change the speed by hand once (you need the speed gamepass)." end
+	return "Learned " .. tostring(f.Learned) .. ": " .. SR.CallText(f.Choice) .. (f.Vote and ("  then the vote  " .. SR.CallText(f.Vote)) or "  (no vote seen: press Learn again and vote too)")
 end
 -- a tower auto-replace put back gets a new hash: keep it tied to the same step
 function SR.Remap(old, new)
@@ -2445,7 +2592,7 @@ function SR.Describe(rec, s)
 	if s.K == "speed" then
 		local args = { n = tonumber(s.N) or 0 }
 		for i = 1, args.n do local e = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)]) if type(e) == "table" then args[i] = AR.Dec(e) end end
-		return "Game speed: " .. SR.SpeedText(SR.SpeedValue(args))
+		return "Game speed: " .. SR.SpeedText(SR.SpeedValue(args)) .. (type(s.Vote) == "table" and "  (and vote)" or "")
 	end
 	return tostring(s.K)
 end
@@ -2728,7 +2875,6 @@ function SR.DoSell(P, s, cur)
 	P.Why = "the game didn't sell it yet - trying again"
 	return 2
 end
--- a recorded skip vote: once the game's skip vote is open (when it shows one), unless auto skip already votes
 -- vote to skip this wave, unless auto skip does the voting or you / Wspr already voted
 function SR.SendSkip(w)
 	if not Cfg.ReplaySkips or Cfg.AutoSkip then return end
@@ -2747,9 +2893,13 @@ function SR.SendSpeed(s)
 		local e = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)])
 		if type(e) == "table" then args[i] = AR.Dec(e) end
 	end
-	if not SR.SpeedOk(inst.Name, args) then return false, "that isn't a game speed call" end
+	if not SR.SpeedOk(inst.Name, args, inst:GetFullName()) then return false, "that isn't a game speed call" end
 	local method = inst:IsA("RemoteFunction") and "InvokeServer" or "FireServer"
 	pcall(SR.OnRemoteCall, inst, method, args)   -- the battle log keeps it (Wspr's own calls skip the hook)
+	-- then vote for it: the vote saved with the step, else the one you taught Wspr for this call
+	local f = SR.SpeedFmt()
+	local vote = (type(s.Vote) == "table" and s.Vote) or (f and f.Vote and s.Remote == f.Choice.Remote and f.Vote) or nil
+	if vote then task.delay(math.clamp(tonumber(vote.Gap) or 1.5, 0.5, 5), function() if Live.Alive then pcall(SR.SendVote, vote) end end) end
 	task.spawn(function()
 		Perf.Sent()
 		AR.MarkOwn(inst, args, "replay")
@@ -2758,6 +2908,25 @@ function SR.SendSpeed(s)
 		if not ok then Con.Log("WARN", "replay: game speed: " .. tostring(err)) end
 	end)
 	return true, SR.SpeedText(SR.SpeedValue(args))
+end
+-- vote for a speed change (the call saved with it)
+function SR.SendVote(v)
+	local inst = game
+	for part in string.gmatch(tostring(v.Remote or ""), "[^%.]+") do inst = inst and inst:FindFirstChild(part) end
+	if not (inst and inst ~= game and (inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction"))) then return false end
+	local args = { n = math.clamp(tonumber(v.N) or 0, 0, 8) }
+	for i = 1, args.n do
+		local e = type(v.Args) == "table" and (v.Args[i] or v.Args[tostring(i)])
+		if type(e) == "table" then args[i] = AR.Dec(e) end
+	end
+	if not SR.VoteOk(inst:GetFullName(), inst.Name, args) then return false end
+	local method = inst:IsA("RemoteFunction") and "InvokeServer" or "FireServer"
+	Perf.Sent()
+	AR.MarkOwn(inst, args, "replay")
+	local ok, err = pcall(inst[method], inst, table.unpack(args, 1, args.n))
+	AR.Own = nil
+	if not ok then Con.Log("WARN", "replay: speed vote: " .. tostring(err)) end
+	return ok
 end
 -- a recorded skip vote: once the game's skip vote is open (when it shows one)
 function SR.DoSkip(P, s, cur)
@@ -2958,7 +3127,13 @@ function SR.Export(rec)
 		elseif s.K == "speed" then
 			local args = {}
 			for i = 1, tonumber(s.N) or 0 do args[i] = (type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)])) or { t = "nil" } end
-			table.insert(steps, { "x", s.Remote, s.Method, tonumber(s.N) or 0, args, w })
+			local vote = false
+			if type(s.Vote) == "table" then
+				local va = {}
+				for i = 1, tonumber(s.Vote.N) or 0 do va[i] = (type(s.Vote.Args) == "table" and (s.Vote.Args[i] or s.Vote.Args[tostring(i)])) or { t = "nil" } end
+				vote = { s.Vote.Remote, s.Vote.Method, tonumber(s.Vote.N) or 0, va, tonumber(s.Vote.Gap) or 1.5 }
+			end
+			table.insert(steps, { "x", s.Remote, s.Method, tonumber(s.N) or 0, args, w, vote })
 		end
 	end
 	local data = { v = 1, n = rec.Name, m = rec.Map, o = rec.Mode, w = rec.Waves or 0, c = rec.Created or "", s = steps }
@@ -3021,25 +3196,36 @@ function SR.Decode(code)
 			s = { K = "skip" }
 		elseif k == "x" then
 			-- a game speed call: only plain values, and only a call that's clearly about the game speed
-			local remote, method, n, args = text(a[2], 200), a[3], a[4], a[5]
-			if not remote or (method ~= "FireServer" and method ~= "InvokeServer") or not (num(n) and n % 1 == 0 and n >= 0 and n <= 8) or type(args) ~= "table" then
-				return nil, "step " .. i .. " is damaged"
-			end
-			local clean, raw = {}, { n = n }
-			for j = 1, n do
-				local e = args[j]
-				if type(e) ~= "table" then return nil, "step " .. i .. " is damaged" end
-				if e.t == "nil" then
-					clean[j] = { t = "nil" }
-				elseif e.t == "v" and ((type(e.v) == "number" and num(e.v)) or type(e.v) == "boolean" or (type(e.v) == "string" and #e.v <= 60)) then
-					clean[j] = { t = "v", v = e.v }
-					raw[j] = e.v
-				else
-					return nil, "step " .. i .. " is damaged"
+			-- a call: its remote, method and plain-value arguments, or nil
+			local function call(remote, method, n, args)
+				remote = text(remote, 200)
+				if not remote or (method ~= "FireServer" and method ~= "InvokeServer") or not (num(n) and n % 1 == 0 and n >= 0 and n <= 8) or type(args) ~= "table" then return nil end
+				local clean, raw = {}, { n = n }
+				for j = 1, n do
+					local e = args[j]
+					if type(e) ~= "table" then return nil end
+					if e.t == "nil" then
+						clean[j] = { t = "nil" }
+					elseif e.t == "v" and ((type(e.v) == "number" and num(e.v)) or type(e.v) == "boolean" or (type(e.v) == "string" and #e.v <= 60)) then
+						clean[j] = { t = "v", v = e.v }
+						raw[j] = e.v
+					else
+						return nil
+					end
 				end
+				return remote, method, n, clean, raw
 			end
-			if not SR.SpeedOk(string.match(remote, "([^%.]+)$") or remote, raw) then return nil, "step " .. i .. " isn't a game speed change" end
+			local remote, method, n, clean, raw = call(a[2], a[3], a[4], a[5])
+			if not remote then return nil, "step " .. i .. " is damaged" end
+			if not SR.SpeedOk(string.match(remote, "([^%.]+)$") or remote, raw, remote) then return nil, "step " .. i .. " isn't a game speed change" end
 			s = { K = "speed", Remote = remote, Method = method, N = n, Args = clean }
+			local v = a[7]
+			if type(v) == "table" then
+				local vr, vm, vn, vc, vraw = call(v[1], v[2], v[3], v[4])
+				if not vr then return nil, "step " .. i .. " is damaged" end
+				if not SR.VoteOk(vr, string.match(vr, "([^%.]+)$") or vr, vraw) then return nil, "step " .. i .. " has a vote that isn't a vote" end
+				s.Vote = { Remote = vr, Method = vm, N = vn, Args = vc, Gap = (num(v[5]) and math.clamp(v[5], 0.5, 5)) or 1.5 }
+			end
 		else
 			return nil, "step " .. i .. " is damaged"
 		end
@@ -7827,19 +8013,31 @@ do
 	U.Section(rs, "Replay settings", 0)
 	App.OptionSwitch(rs, "Follow the waves", "On: no step before the wave it was recorded in. Off: every step as soon as you can afford it.", "ReplayWaves", 1)
 	App.OptionSwitch(rs, "Repeat skip votes", "Votes to skip the same waves the recording skipped. Off while auto skip is on (it does the voting).", "ReplaySkips", 2)
-	App.OptionSwitch(rs, "Repeat game speed", "Sets the game speed (1.5x...) when the recording did.", "ReplaySpeed", 3)
-	App.OptionSwitch(rs, "Skip towers you don't have", "A tower that isn't in your loadout is skipped straight away, with its upgrades.", "ReplaySkipMissing", 4)
-	local _, gslot = U.OptionRow(rs, "Give up on a step after", "A step that keeps failing (not cash: that always waits) is skipped after this long.", 5, 240)
+	App.OptionSwitch(rs, "Repeat game speed", "Picks the same speed (0.5x / 1.5x) when the recording did, then votes for it. Needs the speed gamepass.", "ReplaySpeed", 3)
+	local _, lslot = U.OptionRow(rs, "Learn game speed", "Change the speed by hand once (>>>, 0.5x or 1.5x, vote) so Wspr knows the calls and the vote.", 4, 120)
+	App.SRLearn = U.Button(lslot, "Learn", nil, function()
+		if SR.SpeedTeach then
+			local ok, res = SR.FinishSpeedTeach()
+			App.Flash(ok and ("Learned the game speed" .. (res.Vote and " and the vote" or " (no vote seen - press Learn again and vote too)")) or ("Didn't learn the game speed: " .. tostring(res)), ok and T.Good or T.Warn)
+		else
+			local ok, why = SR.StartSpeedTeach()
+			App.Flash(ok and "Learning: press >>>, pick 0.5x or 1.5x, then vote. Then press Done." or ("Can't learn: " .. tostring(why)), ok and T.Accent or T.Warn)
+		end
+		pcall(App.PageUpdate.Strategy)
+	end, 110)
+	App.SRSpeedStatus = U.Text({ Parent = rs, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 5 })
+	App.OptionSwitch(rs, "Skip towers you don't have", "A tower that isn't in your loadout is skipped straight away, with its upgrades.", "ReplaySkipMissing", 6)
+	local _, gslot = U.OptionRow(rs, "Give up on a step after", "A step that keeps failing (not cash: that always waits) is skipped after this long.", 7, 240)
 	local GIVE = { ["15s"] = 15, ["30s"] = 30, ["60s"] = 60, ["Never"] = 0 }
 	local gcur = "30s"
 	for k, v in pairs(GIVE) do if v == (tonumber(Cfg.ReplayGiveUp) or 30) then gcur = k end end
 	U.Segmented(gslot, { "15s", "30s", "60s", "Never" }, gcur, function(v) Cfg.ReplayGiveUp = GIVE[v] or 30 Store.Save() end, 240)
-	local _, pslot = U.OptionRow(rs, "Pause between steps", "Slows the replay down: a short wait after every step.", 6, 240)
+	local _, pslot = U.OptionRow(rs, "Pause between steps", "Slows the replay down: a short wait after every step.", 8, 240)
 	local GAP = { ["Off"] = 0, ["0.5s"] = 0.5, ["1s"] = 1, ["2s"] = 2 }
 	local pcur = "Off"
 	for k, v in pairs(GAP) do if v == (tonumber(Cfg.ReplayGap) or 0) then pcur = k end end
 	U.Segmented(pslot, { "Off", "0.5s", "1s", "2s" }, pcur, function(v) Cfg.ReplayGap = GAP[v] or 0 Store.Save() end, 240)
-	App.OptionSwitch(rs, "Auto-play only on its own map", "With a strategy set to Auto: on another map, it doesn't start.", "AutoPlayMap", 7)
+	App.OptionSwitch(rs, "Auto-play only on its own map", "With a strategy set to Auto: on another map, it doesn't start.", "AutoPlayMap", 9)
 	App.SRSaved = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.SRSaved
 	-- import a friend's code
@@ -7957,6 +8155,8 @@ App.PageUpdate.Strategy = function()
 		App.SRRenderSteps()
 		if P and App.SRNowLbl then App.SRNowLbl.Text = tostring(P.Why or "") end
 	end
+	App.SRSpeedStatus.Text = SR.SpeedStatus()
+	App.SRLearn.Text = SR.SpeedTeach and "Done" or (SR.SpeedFmt() and "Learn again" or "Learn")
 	SR.Load()
 	App.SRAutoText.Text = Cfg.AutoPlay and ("Auto-play: " .. Cfg.AutoPlay .. " starts by itself at the start of every match" .. (Cfg.AutoPlayMap and " on its own map." or ".") .. " Press Auto again to stop.")
 		or "Auto-play is off. Press Auto on a strategy to play it by itself at the start of every match."
@@ -9804,6 +10004,7 @@ function App.Report()
 	if SR.Rec then table.insert(out, string.format("  recording %s: %d steps, %d waiting to match", tostring(SR.Rec.Map), #SR.Rec.Steps, #SR.Pending)) end
 	table.insert(out, string.format("  replay: skips=%s  speed=%s  skip-missing=%s  give-up=%ss  gap=%ss  auto-play=%s  own-map=%s", tostring(Cfg.ReplaySkips), tostring(Cfg.ReplaySpeed),
 		tostring(Cfg.ReplaySkipMissing), tostring(Cfg.ReplayGiveUp), tostring(Cfg.ReplayGap), tostring(Cfg.AutoPlay), tostring(Cfg.AutoPlayMap)))
+	table.insert(out, "  speed: " .. SR.SpeedStatus())
 	local blr = BL.R and BL.R.Rec
 	table.insert(out, string.format("BATTLE LOG  on=%s  saved=%d  keep=%s%s", tostring(Cfg.BattleLog), #BL.List, tostring(Cfg.BattleKeep),
 		blr and string.format("  now: %s, mode %s, wave %s, %d steps, %d speed changes", tostring(blr.Map), tostring(blr.Mode), tostring(blr.Waves), #blr.Steps, #blr.SpeedLog) or ""))
@@ -9972,6 +10173,7 @@ function App.Tick()
 	App.NavDot("Battle log", BL.R and T.Bad or nil)   -- red: this match is being recorded
 	pcall(SR.Autosave)
 	pcall(BL.Tick)
+	pcall(SR.TeachTick)
 	local okVS, errVS = pcall(VS.Step)
 	if not okVS then Con.Log("WARN", "auto skip: " .. tostring(errVS)) end
 	local nC = AR.Count(D.Containers)
@@ -10071,6 +10273,7 @@ G.Wspr = {
 		for _, c in ipairs(Live.Conns) do pcall(function() c:Disconnect() end) end
 		G.WsprSpy = nil
 		G.WsprCapture = nil
+		G.WsprSpeedTeach = nil
 		G.WsprWatch = nil
 		for _, q in ipairs(AR.Queue) do q.Cancelled = true end
 		if SR.Recording then pcall(SR.Stop) end

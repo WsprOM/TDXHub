@@ -43,6 +43,20 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.8.1
+Learning the game speed. Not tested in a match yet.
+
+**New**
+- **Learn game speed** (Strategy page, Replay settings). In Tower Defense X, changing the speed takes three clicks: **>>>** (the speed gamepass), **0.5x** or **1.5x**, then a vote everyone answers. Press **Learn** in a match, do those three clicks by hand once, then press **Done** (it also stops by itself after 60 seconds).
+  - While learning, Wspr looks at every call the game is sent. It leaves out ones sent over and over on their own (camera, ping...) and anything about buying, trading or towers.
+  - It keeps the call that carries 0.5 or 1.5 (your choice), and the vote right after it, plus how long you took to vote.
+  - The row shows what it learned, e.g. `ChangeSpeed(1.5)  then the vote  Vote(true)`. It's saved in `Wspr.json`, so it's a one-time thing.
+- A speed change you record afterwards (Record, or the battle log) keeps its vote. A replay picks the same speed, waits the same moment, then votes for it.
+- Strategies recorded before you learned it use the learned vote too, when the speed call matches.
+- Strategy codes carry the vote. When importing, a vote is only accepted if its call has "vote" (or "speed") in its name or is the one you taught Wspr. The same safety rule as in 1.8.0 applies: never anything that sounds like buying, trading or towers.
+- Speeds read as 0.5x / 1.5x everywhere (battle log, steps), including when the game sends them as text like "1.5x".
+- Copy report shows what was learned.
+
 ### 1.8.0
 A new look, a Theme tab, a battle log and more replay settings. Not tested in a match yet.
 
