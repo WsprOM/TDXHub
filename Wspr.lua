@@ -8218,7 +8218,7 @@ end
 do
 	local p = U.Panel(App.PB.Scroll, 3, 8)
 	U.Section(p, "Ability rules", 0)
-	U.Text({ Parent = p, Text = "For an ability you aim at a tower, like a Medic's Uber. Press Learn and use it once by hand on any tower. Then pick the towers it goes on, first pick first (1 Phaser, 2 Refractor), and switch the rule on: it's used the moment it's ready, from the wave you set, on the nearest tower of the first kind you have. Its key aims by the rule too.",
+	U.Text({ Parent = p, Text = "For an ability you aim at a tower, like a Medic's Uber. Press Learn and use it once by hand on any tower. Then pick the towers it goes on, first pick first (1 Phaser, 2 Refractor), and switch the rule on: it's used the moment it's ready, from the wave you set, on the nearest tower of the first kind you have. Its key works once it's learned: it goes on the rule's towers in your order; with none picked or none free, point your mouse at a tower and press it.",
 		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 	App.ARuleList = U.Frame({ Parent = p, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 6).Parent = App.ARuleList
@@ -11872,7 +11872,13 @@ function AB.Fire(key, fromKey)
 		if not AB.Busy[ab] and AB.Ready(ab) then table.insert(ready, ab) readyAt[ab] = ai else soonest = math.min(soonest, AB.Cooldown(ab)) end
 	end
 	if #ready == 0 then
-		App.Flash(label .. (soonest < math.huge and soonest > 0 and (" ready in " .. math.ceil(soonest) .. "s") or " isn't ready"), T.Sub)
+		local rec = AB.AimRecent[key]
+		if rec and os.clock() - rec.T < 4 then
+			-- the rule got there first (it checks twice a second): say so, not "isn't ready"
+			App.Flash(label .. " just went on " .. rec.Name .. " (rule)", T.Violet)
+		else
+			App.Flash(label .. (soonest < math.huge and soonest > 0 and (" ready in " .. math.ceil(soonest) .. "s") or " isn't ready"), T.Sub)
+		end
 		App.ABarPop(key, false)
 		return false
 	end
@@ -11880,17 +11886,31 @@ function AB.Fire(key, fromKey)
 	-- a learned aimed ability with targets picked: the key aims by the rule (switched on or not), so Uber lands
 	-- on your Phaser at once. No target of those kinds: the game's own aiming starts, you click the tower
 	local rule, call = AB.AimRules()[key], AB.AimCalls()[key]
-	if call and rule and #(rule.Targets or {}) > 0 then
-		local aimed = 0
+	if call then
+		-- learned: the rule's towers first (1 Phaser, 2 Refractor), else the tower under your mouse. Never the
+		-- game's own aiming (the icon can't be found for these, so it would do nothing)
+		local names, aimed = {}, 0
 		for _, ab in ipairs(list) do
-			if AB.AimOne(g, readyAt[ab], rule, true) then aimed += 1 end
+			local ai = readyAt[ab]
+			local okA = rule and #(rule.Targets or {}) > 0 and AB.AimOne(g, ai, rule, true)
+			if not okA then
+				local pointed = AB.TowerAtMouse(g.Hashes[ai])
+				if pointed then okA = AB.AimOne(g, ai, nil, true, pointed) end
+			end
+			if okA then
+				aimed += 1
+				table.insert(names, (AB.AimRecent[key] or {}).Name or "?")
+			end
 		end
 		if aimed > 0 then
-			App.Flash(label .. (aimed > 1 and (" x" .. aimed) or "") .. "  →  " .. table.concat(rule.Targets, " / "), T.Violet)
+			App.Flash(label .. "  →  " .. table.concat(names, ", "), T.Violet)
 			App.ABarPop(key, true)
 			return true
 		end
-		App.Flash("No " .. table.concat(rule.Targets, " / ") .. " to aim at - click the tower", T.Sub)
+		local want = (rule and #(rule.Targets or {}) > 0) and ("no " .. table.concat(rule.Targets, " / ") .. " free") or "no target picked"
+		App.Flash(label .. ": point at a tower and press again (" .. want .. ")", T.Warn)
+		App.ABarPop(key, false)
+		return false
 	end
 	for _, ab in ipairs(list) do
 		AB.Busy[ab] = true
@@ -11911,7 +11931,28 @@ end
 --// "Phaser, then Refractor". With the rule on, it goes as soon as it's ready (from the wave you set); the
 --// ability's key also aims by the rule instead of starting the game's aiming.
 --// ==========================================================
-AB.AimLast, AB.AimBad, AB.AimTurn, AB.AimDone = {}, {}, {}, {}
+AB.AimLast, AB.AimBad, AB.AimTurn, AB.AimDone, AB.AimRecent = {}, {}, {}, {}, {}
+-- the tower your mouse is pointing at (yours or a teammate's): the one whose middle is nearest the cursor on
+-- screen, within 50 pixels. Not the tower using the ability
+function AB.TowerAtMouse(notHash)
+	local cam = workspace.CurrentCamera
+	if not cam then return nil end
+	local mp = S.UserInputService:GetMouseLocation()
+	local best, bd = nil, 50
+	for _, e in ipairs(Reg.List) do
+		if e.Hash ~= nil and e.M and not e.Blocked and not Hash.Same(e.Hash, notHash) then
+			local p = D.Pivot(e.M)
+			if p then
+				local v, on = cam:WorldToViewportPoint(p)
+				if on then
+					local d = (Vector2.new(v.X, v.Y) - mp).Magnitude
+					if d < bd then best, bd = e, d end
+				end
+			end
+		end
+	end
+	return best
+end
 AB.AIM_HOLD = 10   -- seconds a tower that just got one isn't picked again
 function AB.AimCalls()
 	if type(Cfg.AimCalls) ~= "table" then Cfg.AimCalls = {} end
@@ -12042,13 +12083,13 @@ function AB.PickTarget(rule, selfE, selfHash)
 	return nil
 end
 -- use one tower's aimed ability on the rule's best target. true if it went
-function AB.AimOne(g, ai, rule, quiet)
+function AB.AimOne(g, ai, rule, quiet, chosen)
 	local call = AB.AimCalls()[g.Key]
 	local ab = g.Items[ai]
 	local selfHash = g.Hashes and g.Hashes[ai]
 	if not (call and ab and selfHash ~= nil) then return false end
 	local selfE = AR.FindByHash(selfHash)
-	local target = AB.PickTarget(rule, selfE, selfHash)
+	local target = chosen or (rule and AB.PickTarget(rule, selfE, selfHash))
 	if not target then return false, "no target" end
 	if not AB.SendAim(call, selfE, selfHash, target) then return false end
 	local th = tostring(target.Hash)
@@ -12058,6 +12099,7 @@ function AB.AimOne(g, ai, rule, quiet)
 	AB.Used += 1
 	AB.LastUsed = os.clock()
 	AB.AimDone[g.Key] = (AB.AimDone[g.Key] or 0) + 1
+	AB.AimRecent[g.Key] = { T = os.clock(), Name = tostring(target.Name) }
 	local label = string.match(g.Key, "·%s*(.+)$") or g.Key
 	if not quiet then App.Flash(label .. "  →  " .. tostring(target.Name), T.Violet) end
 	Con.Event("ability", label .. " on " .. tostring(target.Name))

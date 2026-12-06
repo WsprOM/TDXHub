@@ -55,7 +55,8 @@ Ability rules: auto-Uber. Not tested in a match yet. Everything else is unchange
   - **Switch it on** and it's used the moment it's ready, on your best target. **From wave** holds it until that wave (for a boss wave).
   - Several Medics take turns, so two never Uber the same tower. A tower that just got Uber isn't picked again for 10s.
   - If the game refuses it (out of range?), that Medic tries the next tower instead.
-  - **The ability's key aims by the rule too**, rule switched on or not: press it and Uber lands on your Phaser. With no tower of those kinds, the key starts the game's own aiming as before.
+  - **The ability's key aims by the rule too**, rule switched on or not: press it and Uber lands on your priority tower at once, no clicking. With no picked tower free, point your mouse at any tower (yours or a teammate's) and press the key. Neither: "point at a tower and press again".
+  - If the rule used it a moment before your key press, the key says "UBER just went on Refractor (rule)".
   - Auto-ability leaves an ability alone while its rule is on. Uses by a rule aren't recorded in Record or the battle log.
   - Only your own towers are targets. Tower health isn't read.
 
