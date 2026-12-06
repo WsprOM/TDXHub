@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.10.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.11.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -88,7 +88,7 @@ local Cfg = {
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
 	ReplaySkips = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
-	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false,
+	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {},
 	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join",
 }
 local DEFAULTS = {}
@@ -131,6 +131,26 @@ function Store.Accept(k, v)
 		if type(v) ~= "table" then return false end
 		for name, b in pairs(v) do
 			if type(name) ~= "string" or type(b) ~= "table" or type(b.K) ~= "string" or (b.All ~= nil and type(b.All) ~= "boolean") then return false end
+		end
+		return true
+	end
+	if k == "AimCalls" then
+		-- "Medic · Uber" -> { Remote = "ReplicatedStorage.Remotes.X", Method, N, Args = { {t="self"}, {t="target"}, {t="v",v=1} }, Self, Target }
+		if type(v) ~= "table" then return false end
+		for name, c in pairs(v) do
+			if type(name) ~= "string" or type(c) ~= "table" or type(c.Remote) ~= "string" or type(c.N) ~= "number" or type(c.Args) ~= "table"
+				or type(c.Target) ~= "number" then return false end
+			for _, x in pairs(c.Args) do if type(x) ~= "table" or type(x.t) ~= "string" then return false end end
+		end
+		return true
+	end
+	if k == "AimRules" then
+		-- "Medic · Uber" -> { On = true, Targets = { "Phaser", "Refractor" } (first one first), Wave = 0 (from this wave on) }
+		if type(v) ~= "table" then return false end
+		for name, r in pairs(v) do
+			if type(name) ~= "string" or type(r) ~= "table" or type(r.On) ~= "boolean" or type(r.Targets) ~= "table"
+				or (r.Wave ~= nil and type(r.Wave) ~= "number") then return false end
+			for i, x in pairs(r.Targets) do if type(i) ~= "number" or type(x) ~= "string" then return false end end
 		end
 		return true
 	end
@@ -1178,7 +1198,7 @@ function Hash.InstallSpy()
 	-- match makes (chat, effects, input) pass straight through instead of each starting a thread
 	local watch = setmetatable({}, { __mode = "k" })
 	G.WsprWatch = function(remote)
-		if G.WsprTeach or G.WsprJoinWatch or G.WsprSpeedTeach then return true end   -- teaching / joining / learning the speed: every call counts
+		if G.WsprTeach or G.WsprJoinWatch or G.WsprSpeedTeach or G.WsprAimTeach then return true end   -- teaching / joining / learning the speed: every call counts
 		local w = watch[remote]
 		if w == nil then
 			local ok, res = pcall(Hash.Watched, remote)
@@ -1194,6 +1214,7 @@ function Hash.InstallSpy()
 			pcall(VS.OnRemote, remote, method, args)   -- your skip vote: auto skip learns it
 			pcall(SR.OnRemoteCall, remote, method, args)   -- skip votes and game speed changes, for recordings
 			if G.WsprSpeedTeach then pcall(SR.OnTeachCall, remote, method, args) end
+			if G.WsprAimTeach then pcall(AB.OnAimTeachCall, remote, method, args) end   -- learning an aimed ability (Uber)
 			if G.WsprTeach then pcall(AJ.OnCall, remote, method, args, res) end
 			if G.WsprJoinWatch and AJ.Seen then AJ.Seen[remote] = { T = os.clock(), Res = res } end
 		end
@@ -6303,7 +6324,7 @@ function AB.Step()
 		local gap = g.Auto and AB.ChainGap(g)
 		local last = AB.ChainLast[g.Key]
 		local wait = gap and last and os.clock() - last < gap
-		if g.Auto and AB.Allowed(g.Key) and not wait then
+		if g.Auto and AB.Allowed(g.Key) and not wait and not AB.RuleOwns(g.Key) then
 			local fired = false
 			for ai, ab in ipairs(g.Items) do
 				if not fired and not AB.Busy[ab] and AB.Ready(ab) then
@@ -8190,6 +8211,173 @@ App.PageUpdate.Abilities = function()
 	local any, ready, soon = App.NextAbility()
 	local nextTxt = (any and soon < math.huge and soon > 0 and ready == 0) and ("  ·  next ready in " .. math.ceil(soon) .. "s") or (ready > 0 and ("  ·  " .. ready .. " ready now") or "")
 	App.ABCount.Text = AB.Used .. " used this session" .. (Cfg.AutoAbility and nextTxt or "")
+	App.ARuleUpdate(groups)
+end
+
+-- ---------- ability rules (an ability you aim at a tower: a Medic's Uber) ----------
+do
+	local p = U.Panel(App.PB.Scroll, 3, 8)
+	U.Section(p, "Ability rules", 0)
+	U.Text({ Parent = p, Text = "For an ability you aim at a tower, like a Medic's Uber. Press Learn and use it once by hand on any tower. Then pick the towers it goes on, first pick first (1 Phaser, 2 Refractor), and switch the rule on: it's used the moment it's ready, from the wave you set, on the nearest tower of the first kind you have. Its key aims by the rule too.",
+		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
+	App.ARuleList = U.Frame({ Parent = p, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
+	U.List(Enum.FillDirection.Vertical, 6).Parent = App.ARuleList
+	App.ARuleRows, App.ARuleSig = {}, nil
+end
+-- the abilities to show: ones you aim at a tower, and any with a rule or a learned call saved
+function App.AimGroups(groups)
+	local out, seen = {}, {}
+	local aimed = {}
+	for _, g in ipairs(groups) do
+		if not g.Auto then
+			table.insert(aimed, g)
+			local ab = g.Items[1]
+			if ab and rawget(ab, "IsManualAimAtTower") then seen[g.Key] = true table.insert(out, { Key = g.Key, Tower = g.Tower, Name = g.Name, G = g }) end
+		end
+	end
+	-- the game didn't say which ones aim at a tower: show every aimed one
+	if #out == 0 then
+		for _, g in ipairs(aimed) do seen[g.Key] = true table.insert(out, { Key = g.Key, Tower = g.Tower, Name = g.Name, G = g }) end
+	end
+	local saved = {}
+	for k, r in pairs(AB.AimRules()) do if r.On or #(r.Targets or {}) > 0 then saved[k] = true end end
+	for k in pairs(AB.AimCalls()) do saved[k] = true end
+	for k in pairs(saved) do
+		if not seen[k] then
+			seen[k] = true
+			table.insert(out, { Key = k, Tower = string.match(k, "^(.-)%s*·") or k, Name = string.match(k, "·%s*(.+)$") or k })
+		end
+	end
+	table.sort(out, function(a, b) return a.Key < b.Key end)
+	return out
+end
+function App.ARuleRender(list)
+	for _, x in ipairs(App.ARuleRows) do x.Row:Destroy() end
+	App.ARuleRows = {}
+	if #list == 0 then
+		local f = U.Empty(App.ARuleList, "No aimed abilities yet", "Place a tower with an ability you aim at a tower (a Medic) and it shows here.", 1, 92)
+		table.insert(App.ARuleRows, { Row = f })
+		return
+	end
+	local types = App.UQGroupTypes()
+	for i, a in ipairs(list) do
+		local key = a.Key
+		local rule = AB.Rule(key)
+		local call = AB.AimCalls()[key]
+		local teaching = AB.AimTeach and AB.AimTeach.Key == key
+		local r = U.Frame({ Parent = App.ARuleList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = i })
+		U.Corner(10).Parent = r
+		U.Pad(10).Parent = r
+		U.List(Enum.FillDirection.Vertical, 8).Parent = r
+		U.Stroke((rule.On and call) and 0.55 or 1, T.Violet).Parent = r
+		-- top: icon, name, what it knows; Learn and the switch on the right
+		local top = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = 1 })
+		App.TowerIcon(top, a.Tower, 30, { Position = UDim2.new(0, 0, 0.5, -15) })
+		U.Text({ Parent = top, Text = a.Name .. "  ·  " .. a.Tower, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(40, 0), Size = UDim2.new(1, -230, 0, 17) })
+		local status, scol
+		if teaching then status, scol = "Watching: use it by hand on any tower now", T.Accent
+		elseif call then status, scol = "Learned" .. (call.Learned and (" " .. call.Learned) or "") .. "  ·  " .. (string.match(call.Remote, "([^%.]+)$") or call.Remote), T.Good
+		else status, scol = "Not learned yet: press Learn, then use it once by hand", T.Warn end
+		U.Text({ Parent = top, Text = status, Font = T.Regular, TextSize = 12, TextColor3 = scol, Position = UDim2.fromOffset(40, 17), Size = UDim2.new(1, -230, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })
+		local right = U.Frame({ Parent = top, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(180, 30) })
+		U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+		U.Button(right, teaching and "Cancel" or (call and "Relearn" or "Learn"), (teaching or call) and "ghost" or "primary", function()
+			if teaching then
+				AB.StopAimTeach()
+				App.Flash("Stopped learning", T.Sub)
+			else
+				local g = a.G or { Key = key, Tower = a.Tower }
+				local ok, why = AB.StartAimTeach(g)
+				if not ok then App.Flash("Can't learn now: " .. tostring(why), T.Warn) return end
+				App.Flash("Use " .. a.Name .. " by hand on any tower now (60s)", T.Accent)
+			end
+			App.ARuleSig = nil
+		end, 78, 1)
+		local _, sw = U.Switch(right, rule.On, function(v)
+			if v and not call then App.Flash("Learn it first: press Learn and use it once by hand", T.Warn) end
+			if v and #rule.Targets == 0 then App.Flash("Pick the towers it goes on", T.Warn) end
+			rule.On = v
+			Store.Save()
+			App.ARuleSig = nil
+			if v and call and #rule.Targets > 0 then App.Flash(a.Name .. " goes on " .. table.concat(rule.Targets, ", then ") .. " when it's ready", T.Good) end
+		end)
+		sw.LayoutOrder = 2
+		-- the towers it goes on: click to add (it gets the next number) or take off
+		local chips = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
+		local cl = U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+		pcall(function() cl.Wraps = true end)
+		cl.Parent = chips
+		U.Text({ Parent = chips, Text = "Goes on", Font = T.Bold, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(58, 30), LayoutOrder = 0 })
+		local shown = {}
+		local all = {}
+		for _, n in ipairs(rule.Targets) do table.insert(all, n) end
+		for _, n in ipairs(types) do table.insert(all, n) end
+		for _, n in ipairs(all) do
+			local k = AR.Key(n)
+			if not shown[k] then
+				shown[k] = true
+				local at
+				for j, t in ipairs(rule.Targets) do if AR.Key(t) == k then at = j break end end
+				U.Button(chips, at and (at .. "   " .. n) or n, at and "primary" or "ghost", function()
+					local cur
+					for j, t in ipairs(rule.Targets) do if AR.Key(t) == k then cur = j break end end
+					if cur then table.remove(rule.Targets, cur) else table.insert(rule.Targets, n) end
+					Store.Save()
+					App.ARuleSig = nil
+				end, nil, at or (100 + #shown))
+			end
+		end
+		-- from wave
+		local wrow = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
+		U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = wrow
+		U.Text({ Parent = wrow, Text = "From wave", Font = T.Bold, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(70, 30), LayoutOrder = 0 })
+		local function setWave(d)
+			rule.Wave = math.clamp((tonumber(rule.Wave) or 0) + d, 0, 200)
+			Store.Save()
+			App.ARuleSig = nil
+		end
+		U.Button(wrow, "-", "ghost", function() setWave(-1) end, 30, 1)
+		U.Text({ Parent = wrow, Text = (tonumber(rule.Wave) or 0) > 0 and tostring(rule.Wave) or "any", Font = T.Bold, TextSize = 13, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(40, 30), LayoutOrder = 2 })
+		U.Button(wrow, "+", "ghost", function() setWave(1) end, 30, 3)
+		U.Button(wrow, "+10", "ghost", function() setWave(10) end, 44, 4)
+		local note = U.Text({ Parent = wrow, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(260, 30), LayoutOrder = 5 })
+		table.insert(App.ARuleRows, { Row = r, Key = key, Note = note })
+	end
+end
+function App.ARuleUpdate(groups)
+	local list = App.AimGroups(groups)
+	local parts = { tostring(AB.AimTeach and AB.AimTeach.Key), table.concat(App.UQGroupTypes(), ",") }
+	for _, a in ipairs(list) do
+		local rule = AB.AimRules()[a.Key] or {}
+		local call = AB.AimCalls()[a.Key]
+		table.insert(parts, a.Key .. ":" .. tostring(rule.On) .. ":" .. table.concat(rule.Targets or {}, ",") .. ":" .. tostring(rule.Wave)
+			.. ":" .. tostring(call and call.Learned or call ~= nil))
+	end
+	local sig = table.concat(parts, "|")
+	if sig ~= App.ARuleSig then
+		App.ARuleSig = sig
+		App.ARuleRender(list)
+	end
+	-- the live line: how many it has been used on, who's next
+	local byKey = {}
+	for _, g in ipairs(groups) do byKey[g.Key] = g end
+	for _, x in ipairs(App.ARuleRows) do
+		if x.Note then
+			local g, rule = byKey[x.Key], AB.AimRules()[x.Key]
+			local txt = ""
+			if rule and rule.On and AB.AimCalls()[x.Key] then
+				local ready = 0
+				if g then for _, ab in ipairs(g.Items) do if AB.Ready(ab) then ready += 1 end end end
+				local wv = tonumber((App.Data or {}).Wave) or 0
+				if (tonumber(rule.Wave) or 0) > wv then txt = "waiting for wave " .. rule.Wave
+				elseif not g then txt = "no " .. (string.match(x.Key, "^(.-)%s*·") or "tower") .. " placed"
+				elseif ready > 0 then txt = ready .. " ready  ·  looking for a target"
+				else txt = "on cooldown" end
+				txt = txt .. ((AB.AimDone[x.Key] or 0) > 0 and ("  ·  used " .. AB.AimDone[x.Key] .. "x") or "")
+			end
+			x.Note.Text = txt
+		end
+	end
 end
 
 --// ==========================================================
@@ -10697,6 +10885,8 @@ function App.Tick()
 		.. state(Cfg.AutoAbility, "Auto-ability") .. sep .. Cfg.ToggleKey .. " hides"
 	local okAB, errAB = pcall(AB.Step)
 	if not okAB then Con.Log("WARN", "auto-ability: " .. tostring(errAB)) end
+	local okAim, errAim = pcall(AB.AimStep)
+	if not okAim then Con.Log("WARN", "ability rules: " .. tostring(errAim)) end
 	-- the page you're looking at
 	if App.Visible and not App.Minimized then
 		local fn = App.PageUpdate[Cfg.Page]
@@ -11677,9 +11867,9 @@ function AB.Fire(key, fromKey)
 	local b = AB.BindOf(key) or {}
 	local label = string.match(key, "·%s*(.+)$") or key
 	if not g then App.Flash("No " .. (string.match(key, "^(.-)%s*·") or "tower") .. " with " .. label .. " placed", T.Sub) return false end
-	local ready, soonest = {}, math.huge
-	for _, ab in ipairs(g.Items) do
-		if not AB.Busy[ab] and AB.Ready(ab) then table.insert(ready, ab) else soonest = math.min(soonest, AB.Cooldown(ab)) end
+	local ready, readyAt, soonest = {}, {}, math.huge
+	for ai, ab in ipairs(g.Items) do
+		if not AB.Busy[ab] and AB.Ready(ab) then table.insert(ready, ab) readyAt[ab] = ai else soonest = math.min(soonest, AB.Cooldown(ab)) end
 	end
 	if #ready == 0 then
 		App.Flash(label .. (soonest < math.huge and soonest > 0 and (" ready in " .. math.ceil(soonest) .. "s") or " isn't ready"), T.Sub)
@@ -11687,6 +11877,21 @@ function AB.Fire(key, fromKey)
 		return false
 	end
 	local list = b.All and ready or { ready[1] }
+	-- a learned aimed ability with targets picked: the key aims by the rule (switched on or not), so Uber lands
+	-- on your Phaser at once. No target of those kinds: the game's own aiming starts, you click the tower
+	local rule, call = AB.AimRules()[key], AB.AimCalls()[key]
+	if call and rule and #(rule.Targets or {}) > 0 then
+		local aimed = 0
+		for _, ab in ipairs(list) do
+			if AB.AimOne(g, readyAt[ab], rule, true) then aimed += 1 end
+		end
+		if aimed > 0 then
+			App.Flash(label .. (aimed > 1 and (" x" .. aimed) or "") .. "  →  " .. table.concat(rule.Targets, " / "), T.Violet)
+			App.ABarPop(key, true)
+			return true
+		end
+		App.Flash("No " .. table.concat(rule.Targets, " / ") .. " to aim at - click the tower", T.Sub)
+	end
 	for _, ab in ipairs(list) do
 		AB.Busy[ab] = true
 		task.spawn(function()
@@ -11698,6 +11903,195 @@ function AB.Fire(key, fromKey)
 	end
 	App.ABarPop(key, true)
 	return true
+end
+
+--// ==========================================================
+--// ABILITY RULES: abilities you aim at a tower (a Medic's Uber). Wspr learns the call once from you (use it by
+--// hand on any tower while Learn is on), then a rule uses it on the towers you picked, first in your order:
+--// "Phaser, then Refractor". With the rule on, it goes as soon as it's ready (from the wave you set); the
+--// ability's key also aims by the rule instead of starting the game's aiming.
+--// ==========================================================
+AB.AimLast, AB.AimBad, AB.AimTurn, AB.AimDone = {}, {}, {}, {}
+AB.AIM_HOLD = 10   -- seconds a tower that just got one isn't picked again
+function AB.AimCalls()
+	if type(Cfg.AimCalls) ~= "table" then Cfg.AimCalls = {} end
+	return Cfg.AimCalls
+end
+-- an ability a rule that's on looks after: auto-ability leaves it alone
+function AB.RuleOwns(key)
+	local r = type(Cfg.AimRules) == "table" and Cfg.AimRules[key]
+	return r and r.On and type(Cfg.AimCalls) == "table" and Cfg.AimCalls[key] ~= nil or false
+end
+function AB.AimRules()
+	if type(Cfg.AimRules) ~= "table" then Cfg.AimRules = {} end
+	return Cfg.AimRules
+end
+function AB.Rule(key)
+	local r = AB.AimRules()[key]
+	if not r then
+		r = { On = false, Targets = {}, Wave = 0 }
+		AB.AimRules()[key] = r
+	end
+	return r
+end
+-- one of your towers or a teammate's, by hash or model: its entry
+function AB.TowerEntry(v)
+	if typeof(v) == "Instance" then
+		for _, e in ipairs(Reg.List) do if e.M == v and e.Hash ~= nil then return e, true end end
+		return nil
+	end
+	if type(v) == "string" or (type(v) == "number" and math.abs(v) >= 100) then
+		local e = AR.FindByHash(v)
+		if e then return e, false end
+	end
+	return nil
+end
+-- learning: the next call that carries one of your towers of this kind and another tower
+function AB.StartAimTeach(g)
+	if Live.Lobby then return false, "join a match first" end
+	AB.AimTeach = { Key = g.Key, Tower = g.Tower, Until = os.clock() + 60 }
+	G.WsprAimTeach = true
+	return true
+end
+function AB.StopAimTeach()
+	AB.AimTeach, G.WsprAimTeach = nil, nil
+end
+function AB.OnAimTeachCall(remote, method, args)
+	local t = AB.AimTeach
+	if not t then return end
+	if os.clock() > t.Until then AB.StopAimTeach() App.Flash("Didn't see the ability used in 60s - press Learn again", T.Warn) return end
+	if not SR.ActOk(remote.Name) then return end
+	local n = args.n or #args
+	if n == 0 or n > 8 then return end
+	local selfIdx, targetIdx, selfModel, targetModel
+	local key = AR.Key(t.Tower)
+	for i = 1, n do
+		local e, model = AB.TowerEntry(args[i])
+		if e then
+			if not selfIdx and e.Mine and AR.Key(e.Name) == key then
+				selfIdx, selfModel = i, model
+			elseif not targetIdx then
+				targetIdx, targetModel = i, model
+			end
+		end
+	end
+	-- the ability's own tower may not be in the call (the game knows it): the other tower is the target then
+	if not targetIdx then return end
+	local enc = {}
+	for i = 1, n do
+		if i == selfIdx then enc[i] = { t = "self" }
+		elseif i == targetIdx then enc[i] = { t = "target" }
+		else
+			local x = AR.Enc(args[i])
+			if not x then return end
+			enc[i] = x
+		end
+	end
+	AB.AimCalls()[t.Key] = { Remote = remote:GetFullName(), Method = method, N = n, Args = enc, Self = selfIdx, Target = targetIdx,
+		SelfModel = selfModel or nil, TargetModel = targetModel or nil, Learned = os.date("%Y-%m-%d %H:%M") }
+	Store.Save()
+	AB.StopAimTeach()
+	Con.Log("INFO", "learned how to aim " .. t.Key .. ": " .. remote.Name)
+	App.Flash("Learned " .. (string.match(t.Key, "·%s*(.+)$") or t.Key) .. ". Pick its targets and switch the rule on.", T.Good)
+	App.ARuleSig = nil
+end
+-- send a learned aimed ability: from this tower (hash), at that tower (entry)
+function AB.SendAim(call, selfE, selfHash, target)
+	local inst = game
+	for part in string.gmatch(tostring(call.Remote or ""), "[^%.]+") do inst = inst and inst:FindFirstChild(part) end
+	if not (inst and inst ~= game and (inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction"))) then return false end
+	if not SR.ActOk(inst.Name) then return false end
+	local n = math.clamp(tonumber(call.N) or 0, 0, 8)
+	local args = { n = n }
+	for i = 1, n do
+		local x = type(call.Args) == "table" and (call.Args[i] or call.Args[tostring(i)])
+		if type(x) == "table" then
+			if x.t == "self" then args[i] = call.SelfModel and (selfE and selfE.M) or selfHash
+			elseif x.t == "target" then args[i] = call.TargetModel and target.M or target.Hash
+			else args[i] = AR.Dec(x) end
+		end
+	end
+	local method = inst:IsA("RemoteFunction") and "InvokeServer" or "FireServer"
+	task.spawn(function()
+		Perf.Sent()
+		AR.MarkOwn(inst, args, "aim")
+		local ok, err = pcall(inst[method], inst, table.unpack(args, 1, n))
+		AR.Own = nil
+		if not ok then Con.Log("WARN", "ability rule: " .. tostring(err)) end
+	end)
+	return true
+end
+-- the best target for one tower's aimed ability: your towers of the rule's kinds, first kind first, nearest first,
+-- not one that just got it, not one the game refused from this tower a moment ago
+function AB.PickTarget(rule, selfE, selfHash)
+	local from = selfE and selfE.M and D.Pivot(selfE.M)
+	for _, name in ipairs(rule.Targets or {}) do
+		local key, best, bd = AR.Key(name), nil, math.huge
+		for _, e in ipairs(Reg.List) do
+			local h = e.Hash ~= nil and tostring(e.Hash)
+			if h and e.Mine and e.Name and AR.Key(e.Name) == key and h ~= tostring(selfHash) and not e.Blocked
+				and not (AB.AimLast[h] and os.clock() - AB.AimLast[h] < AB.AIM_HOLD)
+				and not (AB.AimBad[tostring(selfHash) .. ">" .. h] and os.clock() - AB.AimBad[tostring(selfHash) .. ">" .. h] < 20) then
+				local p = e.M and D.Pivot(e.M)
+				local d = (from and p) and (p - from).Magnitude or 0
+				if d < bd then best, bd = e, d end
+			end
+		end
+		if best then return best end
+	end
+	return nil
+end
+-- use one tower's aimed ability on the rule's best target. true if it went
+function AB.AimOne(g, ai, rule, quiet)
+	local call = AB.AimCalls()[g.Key]
+	local ab = g.Items[ai]
+	local selfHash = g.Hashes and g.Hashes[ai]
+	if not (call and ab and selfHash ~= nil) then return false end
+	local selfE = AR.FindByHash(selfHash)
+	local target = AB.PickTarget(rule, selfE, selfHash)
+	if not target then return false, "no target" end
+	if not AB.SendAim(call, selfE, selfHash, target) then return false end
+	local th = tostring(target.Hash)
+	AB.AimLast[th] = os.clock()
+	AB.AutoFired[tostring(selfHash)] = os.clock()   -- recordings leave Wspr's own uses out
+	AB.Busy[ab] = true
+	AB.Used += 1
+	AB.LastUsed = os.clock()
+	AB.AimDone[g.Key] = (AB.AimDone[g.Key] or 0) + 1
+	local label = string.match(g.Key, "·%s*(.+)$") or g.Key
+	if not quiet then App.Flash(label .. "  →  " .. tostring(target.Name), T.Violet) end
+	Con.Event("ability", label .. " on " .. tostring(target.Name))
+	-- the game said no (out of range?) when it's still ready a moment later: try another target next time
+	task.delay(1.2, function()
+		if AB.Ready(ab) then AB.AimBad[tostring(selfHash) .. ">" .. th] = os.clock() AB.AimLast[th] = nil end
+		AB.Busy[ab] = nil
+	end)
+	return true
+end
+-- twice a second: every rule that's on
+function AB.AimStep()
+	if AB.AimTeach and os.clock() > AB.AimTeach.Until then
+		AB.StopAimTeach()
+		App.ARuleSig = nil
+		App.Flash("Didn't see the ability used in 60s - press Learn again", T.Warn)
+	end
+	if Live.Lobby then return end
+	local rules = AB.AimRules()
+	if not next(rules) then return end
+	local w = tonumber((App.Data or {}).Wave)
+	for _, g in ipairs(AB.Collect()) do
+		local rule = rules[g.Key]
+		if rule and rule.On and #(rule.Targets or {}) > 0 and AB.AimCalls()[g.Key] and (tonumber(rule.Wave) or 0) <= (w or 0) then
+			-- several towers with it take turns: one every 1.5s, so two never pick the same target at once
+			if os.clock() - (AB.AimTurn[g.Key] or 0) > 1.5 then
+				for ai, ab in ipairs(g.Items) do
+					if not AB.Busy[ab] and AB.Ready(ab) then
+						if AB.AimOne(g, ai, rule) then AB.AimTurn[g.Key] = os.clock() break end
+					end
+				end
+			end
+		end
+	end
 end
 
 -- ---------- the hotbar: your bound abilities at the bottom of the screen ----------
@@ -11871,6 +12265,7 @@ G.Wspr = {
 		G.WsprSpy = nil
 		G.WsprCapture = nil
 		G.WsprSpeedTeach = nil
+		G.WsprAimTeach = nil
 		G.WsprWatch = nil
 		for _, q in ipairs(AR.Queue) do q.Cancelled = true end
 		if SR.Recording then pcall(SR.Stop) end

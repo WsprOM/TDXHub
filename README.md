@@ -45,6 +45,20 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.11.0
+Ability rules: auto-Uber. Not tested in a match yet. Everything else is unchanged.
+
+**New**
+- **Ability rules** (Abilities page, new panel) for abilities you aim at a tower, like a Medic's Uber.
+  - **Learn:** press **Learn**, then use the ability once by hand on any tower (within 60s). Wspr remembers the call the game was sent, with "this Medic" and "that tower" swapped out. It's saved, so you only learn it once.
+  - **Goes on:** click the tower types it should go on. The number shows the order: **1 Phaser, 2 Refractor** means the nearest Phaser first, and a Refractor only if you have no Phaser.
+  - **Switch it on** and it's used the moment it's ready, on your best target. **From wave** holds it until that wave (for a boss wave).
+  - Several Medics take turns, so two never Uber the same tower. A tower that just got Uber isn't picked again for 10s.
+  - If the game refuses it (out of range?), that Medic tries the next tower instead.
+  - **The ability's key aims by the rule too**, rule switched on or not: press it and Uber lands on your Phaser. With no tower of those kinds, the key starts the game's own aiming as before.
+  - Auto-ability leaves an ability alone while its rule is on. Uses by a rule aren't recorded in Record or the battle log.
+  - Only your own towers are targets. Tower health isn't read.
+
 ### 1.10.0
 Ability keys: one key per ability, like TDS. Not tested in a match yet. Everything else is unchanged.
 
