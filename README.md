@@ -45,6 +45,18 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.8.6
+Abilities and tower options are recorded and replayed. Not tested in a match yet.
+
+**New**
+- **Abilities and tower options are steps now.** Record and the battle log save the abilities you click and the options you change on your towers, like an Aviator's flight path (circle or figure 8) or targeting. A replay does the same thing to the same tower at the same point.
+  - They show in the step list and battle log, e.g. `Aviator (step 4): <call> Figure8`. The battle log summary counts them.
+  - If an ability is still on cooldown, the replay waits for it (up to 20 seconds).
+  - **Repeat abilities and tower options** (Replay settings, on by default) turns this off.
+  - Wspr's own auto-ability uses aren't saved. Auto ability does them again during the replay.
+  - Strategy codes carry these steps. When importing, a step is only accepted if it's aimed at one of the strategy's own towers and isn't about buying, trading, chat or moderation.
+- Wspr now watches calls with option, setting, mode, pattern, flight, action, toggle or switch in their name, so tower options are noticed.
+
 ### 1.8.5
 A new logo and smoother animations. Not tested in a match yet.
 

@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.8.5"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.8.6"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -86,7 +86,7 @@ local Cfg = {
 	ARSkip = {}, ARMinCash = {}, UQGroups = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
 	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, UpgradeQueue = true, ChainAbilities = true, ReplayWaves = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
-	ReplaySkips = true, ReplaySpeed = true, ReplaySkipMissing = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
+	ReplaySkips = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false,
 	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join",
 }
@@ -774,7 +774,8 @@ Hash.FIELD_KEYS = { "Hash", "hash", "TowerHash", "TowerId", "Id", "ID", "id", "U
 Hash.MODEL_KEYS = { "Character", "Model", "TowerModel", "CharacterModel", "Instance", "Object", "Rig", "Visual", "Tower", "Body" }
 Hash.TOWER_WORDS = { "level", "upgrade", "owner", "range", "tower", "target", "ability", "sell", "spawncframe", "placed" }
 Hash.ENEMY_WORDS = { "progress", "waypoint", "node", "walk", "reward", "bounty", "enemy", "mob", "pathindex" }
-Hash.WATCH = { "tower", "sell", "upgrade", "ability", "target", "query", "place", "skip", "vote", "speed", "timescale", "fastforward" }
+Hash.WATCH = { "tower", "sell", "upgrade", "ability", "target", "query", "place", "skip", "vote", "speed", "timescale", "fastforward",
+	"option", "setting", "mode", "pattern", "flight", "action", "toggle", "switch" }
 
 function Hash.KeyLike(name)
 	local l = string.lower(name)
@@ -2460,6 +2461,7 @@ function SR.OnRemoteCall(remote, method, args)
 	local skip = string.find(l, "skip", 1, true) ~= nil
 	for i = 1, n do if type(args[i]) == "string" and string.find(string.lower(args[i]), "skip", 1, true) then skip = true end end
 	if skip then SR.OnSkip() return end
+	if SR.OnAct(remote, method, args) then return end   -- an ability / tower option on one of your towers
 	local path = remote:GetFullName()
 	local f = SR.SpeedFmt()
 	-- your vote for the speed you just picked: the speed step sends that vote itself
@@ -2761,6 +2763,146 @@ function SR.Delete(rec)
 	local i = table.find(SR.Saved, rec)
 	if i then table.remove(SR.Saved, i) SR.Write() end
 end
+-- TOWER ACTIONS: abilities and tower options you click (an Aviator's flight path, targeting, an ability) are
+-- recorded as "act" steps: the call the game was sent, with the tower swapped for "this step's tower". A
+-- replay sends the same call to the tower that step placed. Only calls that carry one of your towers count,
+-- never anything about buying, trading, chat or moderation, and never place / upgrade / sell (steps of their own)
+SR.ACT_NEVER = { "buy", "purchase", "trade", "gift", "robux", "shop", "product", "redeem", "code", "spin", "crate", "reward",
+	"chat", "report", "kick", "ban", "admin", "teleport", "place", "upgrade", "sell", "skip", "speed", "timescale", "vote" }
+function SR.ActOk(name)
+	local l = string.lower(tostring(name or ""))
+	for _, w in ipairs(SR.ACT_NEVER) do if string.find(l, w, 1, true) then return false end end
+	return true
+end
+-- the argument that is one of your towers: its index, the tower's hash, and whether it's the model itself.
+-- A small whole number only counts as the first argument (it could be a choice like "2" otherwise)
+function SR.TowerArg(args)
+	for i = 1, math.min(args.n or #args, 8) do
+		local v = args[i]
+		if typeof(v) == "Instance" then
+			for _, e in ipairs(Reg.List) do
+				if e.Mine and e.Hash ~= nil and e.M and (e.M == v) then return i, tostring(e.Hash), true end
+			end
+		elseif (type(v) == "string" or type(v) == "number") and (type(v) == "string" or i == 1 or math.abs(v) >= 100) then
+			local e = AR.FindByHash(v)
+			if e and e.Mine then return i, tostring(e.Hash), false end
+		end
+	end
+	return nil
+end
+-- "FlightPattern Figure8" from the call's plain values (the tower left out)
+function SR.ActLabel(name, args, idx)
+	local parts = {}
+	for i = 1, math.min(args.n or #args, 8) do
+		local v = args[i]
+		if i ~= idx then
+			if type(v) == "string" and #v <= 30 then table.insert(parts, v)
+			elseif type(v) == "number" or type(v) == "boolean" then table.insert(parts, tostring(v))
+			elseif typeof(v) == "Vector3" or typeof(v) == "CFrame" then table.insert(parts, "(a spot)") end
+		end
+	end
+	return string.sub(tostring(name) .. (#parts > 0 and ("  " .. table.concat(parts, " ")) or ""), 1, 80)
+end
+-- a call from the hook (or a replay): true when it was a tower action, so nothing else looks at it
+function SR.OnAct(remote, method, args, fromReplay)
+	if not SR.ActOk(remote.Name) then return false end
+	local n = args.n or #args
+	if n == 0 or n > 8 then return false end
+	local idx, h, model = SR.TowerArg(args)
+	if not idx then return false end
+	-- Wspr's own auto abilities aren't part of your plan (auto ability does them again on replay)
+	local at = not fromReplay and AB.AutoFired[h]
+	if at and os.clock() - at < 1.5 then return true end
+	local enc = {}
+	for i = 1, n do
+		if i == idx then
+			enc[i] = { t = "tower" }
+		else
+			local x = AR.Enc(args[i])
+			if not x then
+				Con.Log("INFO", "not recorded: " .. remote.Name .. " (argument " .. i .. " can't be saved)")
+				return true
+			end
+			enc[i] = x
+		end
+	end
+	local label = SR.ActLabel(remote.Name, args, idx)
+	local any = false
+	for _, R in ipairs(SR.Recorders()) do
+		local ref = R.ByHash[h]
+		if ref then
+			SR.Add(R, { K = "act", Ref = ref, Remote = remote:GetFullName(), Method = method, N = n, Args = enc, Idx = idx, Model = model or nil, Label = label })
+			any = true
+		end
+	end
+	if any and not fromReplay then Con.Log("INFO", "recorded tower action: " .. label) end
+	return true
+end
+-- the ability of a step's tower that the call names (by one of its text values), so a replay can wait for it
+function SR.ActAbility(e, s)
+	local hnd = type(e.Obj) == "table" and rawget(e.Obj, "AbilityHandler")
+	local abs = type(hnd) == "table" and rawget(hnd, "Abilities")
+	if type(abs) ~= "table" then return nil end
+	local want = {}
+	for i = 1, math.min(tonumber(s.N) or 0, 8) do
+		local x = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)])
+		if type(x) == "table" and x.t == "v" and type(x.v) == "string" then want[AR.Key(x.v)] = true end
+	end
+	for key, ab in pairs(abs) do
+		if type(ab) == "table" then
+			for _, nm in ipairs({ key, rawget(ab, "Name"), rawget(ab, "DisplayName") }) do
+				if type(nm) == "string" and want[AR.Key(nm)] then return ab, tostring(rawget(ab, "DisplayName") or nm) end
+			end
+		end
+	end
+	return nil
+end
+function SR.SendAct(s, e, h)
+	local inst = game
+	for part in string.gmatch(tostring(s.Remote or ""), "[^%.]+") do inst = inst and inst:FindFirstChild(part) end
+	if not (inst and inst ~= game and (inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction"))) then return false, "that call isn't in this game" end
+	if not SR.ActOk(inst.Name) then return false, "that isn't a tower action" end
+	local n, idx = math.clamp(tonumber(s.N) or 0, 0, 8), tonumber(s.Idx)
+	local args = { n = n }
+	for i = 1, n do
+		if i == idx then
+			args[i] = s.Model and e.M or h
+		else
+			local x = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)])
+			if type(x) == "table" then args[i] = AR.Dec(x) end
+		end
+	end
+	if not idx or args[idx] == nil then return false, "its tower can't be found" end
+	local method = inst:IsA("RemoteFunction") and "InvokeServer" or "FireServer"
+	pcall(SR.OnAct, inst, method, args, true)   -- the battle log keeps it (Wspr's own calls skip the hook)
+	task.spawn(function()
+		Perf.Sent()
+		AR.MarkOwn(inst, args, "replay")
+		local ok, err = pcall(inst[method], inst, table.unpack(args, 1, n))
+		AR.Own = nil
+		if not ok then Con.Log("WARN", "replay: " .. tostring(s.Label or inst.Name) .. ": " .. tostring(err)) end
+	end)
+	return true
+end
+function SR.DoAct(P, s, cur)
+	if not Cfg.ReplayActs then return SR.SkipStep(P, "repeating abilities and tower options is off", true) end
+	local e, h = SR.StepTower(P, s, cur)
+	if not e then
+		if h == "wait" then P.Why = "waiting for its tower to be put back" return 1 end
+		P.Gone[s.Ref] = true
+		return SR.SkipStep(P, "its tower (step " .. s.Ref .. ") is gone")
+	end
+	-- an ability on cooldown: wait for it (up to 20 seconds, then send it anyway)
+	local ab, abName = SR.ActAbility(e, s)
+	if ab and not AB.Ready(ab) and os.clock() - cur.Since < 20 then
+		P.Why = "waiting for " .. tostring(abName) .. " to be ready"
+		return 0.5
+	end
+	local ok, why = SR.SendAct(s, e, h)
+	if not ok then return SR.SkipStep(P, why, true) end
+	P.Why = tostring(e.Name) .. ": " .. tostring(s.Label or "tower action")
+	return SR.NextStep(P)
+end
 -- "Place Farm", "Upgrade Farm (step 3) path 1", "Sell Farm (step 3)", "Vote to skip the wave", "Game speed: 1.5x"
 function SR.Describe(rec, s)
 	local function towerOf(ref) local p = rec.Steps[ref] return p and p.Tower or "?" end
@@ -2768,6 +2910,7 @@ function SR.Describe(rec, s)
 	if s.K == "upgrade" then return "Upgrade " .. towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. ")  path " .. tostring(s.Path) end
 	if s.K == "sell" then return "Sell " .. towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. ")" end
 	if s.K == "skip" then return "Vote to skip the wave" end
+	if s.K == "act" then return towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. "): " .. tostring(s.Label or "tower action") end
 	if s.K == "speed" then
 		local args = { n = tonumber(s.N) or 0 }
 		for i = 1, args.n do local e = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)]) if type(e) == "table" then args[i] = AR.Dec(e) end end
@@ -3180,7 +3323,7 @@ function SR.PlayStep()
 		cur = { I = P.I, Since = os.clock(), Tries = 0, Refused = 0, Misses = 0 }
 		P.Cur = cur
 	end
-	if s.K == "upgrade" or s.K == "sell" then
+	if s.K == "upgrade" or s.K == "sell" or s.K == "act" then
 		if type(s.Ref) ~= "number" or P.Skipped[s.Ref] or P.Gone[s.Ref] then return SR.SkipStep(P, "its tower (step " .. tostring(s.Ref) .. ") isn't there", true) end
 	end
 	-- skip votes and game speed always wait for their own wave (even when not following the waves), and a skip
@@ -3220,6 +3363,7 @@ function SR.PlayStep()
 	if s.K == "place" then return SR.DoPlace(P, s, cur) end
 	if s.K == "upgrade" then return SR.DoUpgrade(P, s, cur) end
 	if s.K == "sell" then return SR.DoSell(P, s, cur) end
+	if s.K == "act" then return SR.DoAct(P, s, cur) end
 	return SR.SkipStep(P, "unknown step type " .. tostring(s.K), true)
 end
 -- AUTO-PLAY: the strategy you marked Auto starts by itself when a match starts (only on its own map, if set)
@@ -3324,6 +3468,10 @@ function SR.Export(rec)
 				vote = { s.Vote.Remote, s.Vote.Method, tonumber(s.Vote.N) or 0, va, tonumber(s.Vote.Gap) or 1.5 }
 			end
 			table.insert(steps, { "x", s.Remote, s.Method, tonumber(s.N) or 0, args, w, vote })
+		elseif s.K == "act" then
+			local args = {}
+			for i = 1, tonumber(s.N) or 0 do args[i] = (type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)])) or { t = "nil" } end
+			table.insert(steps, { "a", s.Ref, s.Remote, s.Method, tonumber(s.N) or 0, args, tonumber(s.Idx) or 1, w, s.Model and 1 or 0, s.Label or "" })
 		end
 	end
 	local data = { v = 1, n = rec.Name, m = rec.Map, o = rec.Mode, w = rec.Waves or 0, c = rec.Created or "", s = steps }
@@ -3356,7 +3504,7 @@ function SR.Decode(code)
 	for i, a in ipairs(data.s) do
 		if type(a) ~= "table" then return nil, "step " .. i .. " is damaged" end
 		local k = a[1]
-		local wv = a[(k == "s" and 3) or (k == "p" and 5) or (k == "k" and 2) or (k == "x" and 6) or 4]
+		local wv = a[(k == "s" and 3) or (k == "p" and 5) or (k == "k" and 2) or (k == "x" and 6) or (k == "a" and 8) or 4]
 		local wave = (num(wv) and wv >= 0) and wv or nil
 		local s
 		if k == "p" then
@@ -3384,6 +3532,34 @@ function SR.Decode(code)
 			end
 		elseif k == "k" then
 			s = { K = "skip" }
+		elseif k == "a" then
+			-- a tower action: plain values, spots, and "the tower" in one place; never a buying or chat call
+			local ref, remote, method, n, args, idx = a[2], text(a[3], 200), a[4], a[5], a[6], a[7]
+			if not (num(ref) and ref % 1 == 0 and ref >= 1 and ref < i and rec.Steps[ref] and rec.Steps[ref].K == "place") then return nil, "step " .. i .. " points at a tower that isn't there" end
+			if not remote or (method ~= "FireServer" and method ~= "InvokeServer") or not (num(n) and n % 1 == 0 and n >= 1 and n <= 8)
+				or type(args) ~= "table" or not (num(idx) and idx % 1 == 0 and idx >= 1 and idx <= n) then return nil, "step " .. i .. " is damaged" end
+			if not SR.ActOk(string.match(remote, "([^%.]+)$") or remote) then return nil, "step " .. i .. " isn't a tower action" end
+			local clean = {}
+			for j = 1, n do
+				local e = args[j]
+				if type(e) ~= "table" then return nil, "step " .. i .. " is damaged" end
+				if j == idx then
+					if e.t ~= "tower" then return nil, "step " .. i .. " is damaged" end
+					clean[j] = { t = "tower" }
+				elseif e.t == "nil" then
+					clean[j] = { t = "nil" }
+				elseif e.t == "v" and ((type(e.v) == "number" and num(e.v)) or type(e.v) == "boolean" or (type(e.v) == "string" and #e.v <= 60)) then
+					clean[j] = { t = "v", v = e.v }
+				elseif e.t == "v3" and num(e.x) and num(e.y) and num(e.z) then
+					clean[j] = { t = "v3", x = e.x, y = e.y, z = e.z }
+				elseif e.t == "cf" and type(e.c) == "table" and #e.c == 12 then
+					for q = 1, 12 do if not num(e.c[q]) then return nil, "step " .. i .. " is damaged" end end
+					clean[j] = { t = "cf", c = { table.unpack(e.c, 1, 12) } }
+				else
+					return nil, "step " .. i .. " is damaged"
+				end
+			end
+			s = { K = "act", Ref = ref, Remote = remote, Method = method, N = n, Args = clean, Idx = idx, Model = a[9] == 1 or nil, Label = text(a[10], 80) }
 		elseif k == "x" then
 			-- a game speed call: only plain values, and only a call that's clearly about the game speed
 			-- a call: its remote, method and plain-value arguments, or nil
@@ -3660,7 +3836,7 @@ function BL.Clock(secs)
 	return string.format("%d:%02d", secs // 60, secs % 60)
 end
 function BL.Counts(b)
-	local c = { place = 0, upgrade = 0, sell = 0, skip = 0, speed = 0 }
+	local c = { place = 0, upgrade = 0, sell = 0, skip = 0, speed = 0, act = 0 }
 	for _, st in ipairs(b.Steps or {}) do if c[st.K] then c[st.K] += 1 end end
 	return c
 end
@@ -3668,7 +3844,7 @@ function BL.Summary(b)
 	local c = BL.Counts(b)
 	local parts = { tostring(b.Created or "?"), BL.Clock(b.Duration), "wave " .. tostring(b.Waves or "?") }
 	if b.Result then table.insert(parts, b.Result) end
-	table.insert(parts, string.format("%s, %s, %s", U.Plural(c.place, "tower"), U.Plural(c.upgrade, "upgrade"), U.Plural(c.sell, "sell")))
+	table.insert(parts, string.format("%s, %s, %s", U.Plural(c.place, "tower"), U.Plural(c.upgrade, "upgrade"), U.Plural(c.sell, "sell")) .. (c.act > 0 and (", " .. U.Plural(c.act, "ability", "abilities")) or ""))
 	local sp = type(b.SpeedLog) == "table" and b.SpeedLog[#b.SpeedLog]
 	if sp then table.insert(parts, "speed " .. SR.SpeedText(sp.V)) end
 	return table.concat(parts, "  ·  ")
@@ -6008,6 +6184,7 @@ end
 --// ----------------------------------------------------------
 AB.Used = 0
 AB.Busy = setmetatable({}, { __mode = "k" })
+AB.AutoFired = {}   -- [hash] = when auto ability last used one of this tower's abilities (recordings leave those out)
 AB.AIM_KEYS = {
 	"IsManualAimRetargeting", "IsManualAimAtPath", "IsManualAimAtGround", "IsManualAimAtGroundDirectional",
 	"IsManualRelocation", "IsManualAimAtTower", "IsManualAimAtEnemy", "IsManualRotation", "IsDirectControl",
@@ -6068,11 +6245,12 @@ function AB.Collect()
 				local key = AB.Key(e.Name, a.Name)
 				local g = groups[key]
 				if not g then
-					g = { Key = key, Tower = e.Name, Name = a.Name, Auto = a.Auto, Items = {} }
+					g = { Key = key, Tower = e.Name, Name = a.Name, Auto = a.Auto, Items = {}, Hashes = {} }
 					groups[key] = g
 					table.insert(order, g)
 				end
 				table.insert(g.Items, a.Ab)
+				table.insert(g.Hashes, e.Hash)
 			end
 		end
 	end
@@ -6114,7 +6292,7 @@ function AB.Step()
 		local wait = gap and last and os.clock() - last < gap
 		if g.Auto and AB.Allowed(g.Key) and not wait then
 			local fired = false
-			for _, ab in ipairs(g.Items) do
+			for ai, ab in ipairs(g.Items) do
 				if not fired and not AB.Busy[ab] and AB.Ready(ab) then
 					local okA, afford = pcall(function() return ab:CanAfford() end)
 					if not okA and not AB.AffordErr then
@@ -6123,6 +6301,7 @@ function AB.Step()
 					end
 					if okA and afford then
 						AB.Busy[ab] = true
+						if g.Hashes[ai] ~= nil then AB.AutoFired[tostring(g.Hashes[ai])] = os.clock() end
 						if gap then
 							fired = true   -- chained: one per turn
 							AB.ChainLast[g.Key] = os.clock()
@@ -8338,6 +8517,7 @@ do
 	for k, v in pairs(GAP) do if v == (tonumber(Cfg.ReplayGap) or 0) then pcur = k end end
 	U.Segmented(pslot, { "Off", "0.5s", "1s", "2s" }, pcur, function(v) Cfg.ReplayGap = GAP[v] or 0 Store.Save() end, 240)
 	App.OptionSwitch(rs, "Auto-play only on its own map", "With a strategy set to Auto: on another map, it doesn't start.", "AutoPlayMap", 9)
+	App.OptionSwitch(rs, "Repeat abilities and tower options", "Uses the abilities you clicked and sets the tower options you picked (an Aviator's flight path, targeting), on the same towers. Waits for an ability's cooldown.", "ReplayActs", 10)
 	App.SRSaved = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.SRSaved
 	-- import a friend's code
@@ -10303,7 +10483,7 @@ function App.Report()
 	table.insert(out, string.format("STRATEGY  recording=%s  saved=%d  follow-waves=%s  place-call=%s  sell-call=%s", tostring(SR.Recording), #SR.Saved, tostring(Cfg.ReplayWaves),
 		AR.Tpl and "learned" or (AR.DefaultTpl() and "default" or "none"), AR.SellTpl and "learned" or (AR.SellCall() and "default" or "none")))
 	if SR.Rec then table.insert(out, string.format("  recording %s: %d steps, %d waiting to match", tostring(SR.Rec.Map), #SR.Rec.Steps, #SR.Pending)) end
-	table.insert(out, string.format("  replay: skips=%s  speed=%s  skip-missing=%s  give-up=%ss  gap=%ss  auto-play=%s  own-map=%s", tostring(Cfg.ReplaySkips), tostring(Cfg.ReplaySpeed),
+	table.insert(out, string.format("  replay: acts=%s  skips=%s  speed=%s  skip-missing=%s  give-up=%ss  gap=%ss  auto-play=%s  own-map=%s", tostring(Cfg.ReplayActs), tostring(Cfg.ReplaySkips), tostring(Cfg.ReplaySpeed),
 		tostring(Cfg.ReplaySkipMissing), tostring(Cfg.ReplayGiveUp), tostring(Cfg.ReplayGap), tostring(Cfg.AutoPlay), tostring(Cfg.AutoPlayMap)))
 	table.insert(out, "  speed: " .. SR.SpeedStatus())
 	local blr = BL.R and BL.R.Rec
