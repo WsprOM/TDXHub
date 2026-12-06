@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.8.4"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.8.5"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -391,6 +391,13 @@ function U.Tween(o, t, p, style, dir)
 	if not ok then for k, v in pairs(p) do pcall(function() o[k] = v end) end end
 	return ok and tw or nil
 end
+-- hover and press looks: ease there when animate is set (a short Quad, no overshoot), else set them at once
+-- (building a window or repainting a theme). A tween always replaces a running one on the same property
+U.HOVER_T = 0.14
+function U.Look(o, props, animate)
+	if animate then return U.Tween(o, U.HOVER_T, props, Enum.EasingStyle.Quad) end
+	for k, v in pairs(props) do o[k] = v end
+end
 function U.Short(n)
 	n = tonumber(n)
 	if not n then return "–" end
@@ -499,7 +506,7 @@ local function Notice(title, msg)
 			Position = UDim2.fromOffset(56, 28), Size = UDim2.new(1, -70, 0, 30) })
 		local bar = U.Frame({ Parent = f, BackgroundColor3 = col, BackgroundTransparency = 0.3, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 2) })
 		gui.Parent = host
-		U.Tween(f, 0.35, { Position = UDim2.new(1, -16, 0, 16) }, Enum.EasingStyle.Back)
+		U.Tween(f, 0.35, { Position = UDim2.new(1, -16, 0, 16) })
 		U.Tween(bar, 8, { Size = UDim2.new(0, 0, 0, 2) }, Enum.EasingStyle.Linear)
 		task.delay(8, function()
 			U.Tween(f, 0.3, { Position = UDim2.new(1, 360, 0, 16) })
@@ -6262,30 +6269,26 @@ function U.Button(parent, text, kind, cb, width, order)
 	U.Corner(8).Parent = b
 	local st = U.Stroke(kind == "secondary" and 0.9 or 1)
 	st.Parent = b
-	local hover = false
-	local function paint()
+	local hover, down = false, false
+	local function paint(animate)
+		local look
 		if kind == "primary" then
-			b.BackgroundColor3 = hover and T.AccentHi or T.Accent
-			b.BackgroundTransparency = 0
-			b.TextColor3 = T.White
+			look = { BackgroundColor3 = hover and T.AccentHi or T.Accent, BackgroundTransparency = 0, TextColor3 = T.White }
 		elseif kind == "danger" then
-			b.BackgroundColor3 = T.Bad
-			b.BackgroundTransparency = hover and 0.72 or 0.86
-			b.TextColor3 = T.Bad
+			look = { BackgroundColor3 = T.Bad, BackgroundTransparency = hover and 0.72 or 0.86, TextColor3 = T.Bad }
 		elseif kind == "ghost" then
-			b.BackgroundColor3 = T.White
-			b.BackgroundTransparency = hover and 0.93 or 1
-			b.TextColor3 = hover and T.Text or T.Sub
+			look = { BackgroundColor3 = T.White, BackgroundTransparency = hover and 0.93 or 1, TextColor3 = hover and T.Text or T.Sub }
 		else
-			b.BackgroundColor3 = hover and T.Hover or T.Raised
-			b.BackgroundTransparency = 0
-			b.TextColor3 = T.Text
+			look = { BackgroundColor3 = hover and T.Hover or T.Raised, BackgroundTransparency = 0, TextColor3 = T.Text }
 		end
+		if down then look.BackgroundTransparency = math.max(0, look.BackgroundTransparency - 0.08) end
+		U.Look(b, look, animate)
 	end
 	Theme.Paint(b, paint)
-	b.MouseEnter:Connect(function() hover = true paint() end)
-	b.MouseLeave:Connect(function() hover = false paint() end)
-	b.MouseButton1Down:Connect(function() b.BackgroundTransparency = math.max(0, b.BackgroundTransparency - 0.08) end)
+	b.MouseEnter:Connect(function() hover = true paint(true) end)
+	b.MouseLeave:Connect(function() hover, down = false, false paint(true) end)
+	b.MouseButton1Down:Connect(function() down = true paint(true) end)
+	b.MouseButton1Up:Connect(function() down = false paint(true) end)
 	b.MouseButton1Click:Connect(function() U.Safe("button '" .. text .. "'", cb, b) end)
 	return b
 end
@@ -6470,7 +6473,21 @@ function U.Logo(parent, size, props)
 	U.Corner(math.floor(size * 0.3)).Parent = f
 	local g = U.New("UIGradient", { Rotation = 135, Parent = f })
 	Theme.Bind(g, "Color", T.Logo)
-	U.Text({ Parent = f, Text = "W", Font = T.Black, TextSize = math.floor(size * 0.46), TextColor3 = T.White, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), TextTruncate = Enum.TextTruncate.None })
+	local letter = U.Text({ Parent = f, Text = "W", Font = T.Black, TextSize = math.floor(size * 0.46), TextColor3 = T.White, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), TextTruncate = Enum.TextTruncate.None })
+	-- Wspr's emblem over the "W" tile once it's downloaded (the tile stays where pictures can't load)
+	local img = U.New("ImageLabel", { Parent = f, Name = "Emblem", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), Image = "", ScaleType = Enum.ScaleType.Crop, ImageTransparency = 1 })
+	img:SetAttribute("WsprFixed", true)
+	U.Corner(math.floor(size * 0.3)).Parent = img
+	local function show(id, animate)
+		if not img.Parent then return end
+		img.Image = id
+		letter.Visible = false
+		U.Tween(img, animate and 0.3 or 0, { ImageTransparency = 0 })
+	end
+	if App.LogoImage then
+		local id = App.LogoImage(function(x) show(x, true) end)
+		if id then show(id, false) end
+	end
 	return f
 end
 -- a rounded tile with a hash colour and a short label (towers in tables, loadout cards)
@@ -6581,6 +6598,41 @@ function App.ImgFetch(key)
 		Con.Log("INFO", "tower picture " .. key .. ": " .. tostring(id))
 	end
 end
+-- Wspr's emblem (brand/logo128.png on GitHub, downloaded once like the tower pictures): a content id, or nil
+-- for now and cb(id) once it's there. Needs the same executor functions as the pictures, not the setting
+App.LOGO_URL = "https://raw.githubusercontent.com/" .. REPO .. "/main/brand/logo128.png"
+App.LOGO_FILE = "Wspr/logo1.png"   -- bump the number when the logo changes
+App.LogoPic = { Id = nil, Wait = {}, Busy = false }
+function App.LogoImage(cb)
+	local L = App.LogoPic
+	if L.Id then return L.Id end
+	if L.Id == false or not (App.AssetFn() and typeof(writefile) == "function" and typeof(isfile) == "function") then return nil end
+	if cb then table.insert(L.Wait, cb) end
+	if L.Busy then return nil end
+	L.Busy = true
+	task.spawn(function()
+		local ok, id = pcall(function()
+			if not isfile(App.LOGO_FILE) then
+				if typeof(makefolder) == "function" then pcall(makefolder, "Wspr") end
+				local data = game:HttpGet(App.LOGO_URL)
+				if type(data) ~= "string" or #data < 64 or string.sub(data, 2, 4) ~= "PNG" then error("the download wasn't a picture") end
+				writefile(App.LOGO_FILE, data)
+			end
+			return App.AssetFn()(App.LOGO_FILE)
+		end)
+		L.Busy = false
+		local waiting = L.Wait
+		L.Wait = {}
+		if ok and type(id) == "string" and id ~= "" then
+			L.Id = id
+			for _, f in ipairs(waiting) do pcall(f, id) end
+		else
+			L.Id = false
+			Con.Log("INFO", "logo: " .. tostring(id))
+		end
+	end)
+	return nil
+end
 -- a tower's picture on its colour tile; the letters until the picture is there (or if there isn't one)
 function App.TowerIcon(parent, name, size, props, dim)
 	local f, letters = U.Avatar(parent, U.Initials(name), T.NameColor(name), size, props)
@@ -6689,7 +6741,7 @@ App.StatusR = U.Text({
 })
 
 -- dragging (sidebar top + every page header). The window can't be left off screen.
-function App.ClampWindow()
+function App.ClampWindow(ease)
 	local cam = workspace.CurrentCamera
 	if not cam then return end
 	local vp = cam.ViewportSize
@@ -6700,10 +6752,12 @@ function App.ClampWindow()
 	local cy = p.Y.Scale * vp.Y + p.Y.Offset
 	cx = math.clamp(cx, 90 - w / 2, vp.X - 90 + w / 2)
 	cy = math.clamp(cy, h / 2, math.max(h / 2, vp.Y - 60 + h / 2))
-	App.Holder.Position = UDim2.new(0.5, cx - vp.X * 0.5, 0.5, cy - vp.Y * 0.5)
+	local to = UDim2.new(0.5, cx - vp.X * 0.5, 0.5, cy - vp.Y * 0.5)
+	if ease then U.Tween(App.Holder, 0.22, { Position = to }) else App.Holder.Position = to end
+	return to
 end
-function App.SavePos()
-	local p = App.Holder.Position
+function App.SavePos(p)
+	p = p or App.Holder.Position
 	Cfg.WinPos = { p.X.Scale, p.X.Offset, p.Y.Scale, p.Y.Offset }
 	Store.Save()
 end
@@ -6716,8 +6770,7 @@ function U.Drag(handle)
 				if input.UserInputState == Enum.UserInputState.End then
 					App.DragFrom = nil
 					c:Disconnect()
-					App.ClampWindow()
-					App.SavePos()
+					App.SavePos(App.ClampWindow(true))
 				end
 			end)
 		end
@@ -6779,18 +6832,20 @@ function App.WinButton(kind, order, cb)
 	U.Corner(6).Parent = b
 	local setIcon = App.WinIcon(kind, b)
 	local hover = false
-	local function paint()
+	local function paint(animate)
 		if kind == "close" and hover then
-			b.BackgroundColor3, b.BackgroundTransparency = rgb(232, 17, 35), 0
+			b.BackgroundColor3 = rgb(232, 17, 35)
+			U.Look(b, { BackgroundTransparency = 0 }, animate)
 			setIcon(T.White)
 		else
-			b.BackgroundColor3, b.BackgroundTransparency = T.White, hover and 0.92 or 1
+			if not (kind == "close" and animate) then b.BackgroundColor3 = T.White end
+			U.Look(b, { BackgroundTransparency = hover and 0.92 or 1 }, animate)
 			setIcon(hover and T.Text or T.Sub)
 		end
 	end
 	Theme.Paint(b, paint)
-	b.MouseEnter:Connect(function() hover = true paint() end)
-	b.MouseLeave:Connect(function() hover = false paint() end)
+	b.MouseEnter:Connect(function() hover = true paint(true) end)
+	b.MouseLeave:Connect(function() hover = false paint(true) end)
 	b.MouseButton1Click:Connect(function() U.Safe("window button " .. kind, cb) end)
 	return b
 end
@@ -6885,18 +6940,18 @@ do
 		U.Corner(UDim.new(1, 0)).Parent = dot
 		local item = { Btn = b, Label = label, Badge = badge, Dot = dot, SetIcon = setIcon, Y = y }
 		App.Nav[name] = item
-		b.MouseEnter:Connect(function() item.Hover = true App.PaintNav() end)
-		b.MouseLeave:Connect(function() item.Hover = false App.PaintNav() end)
+		b.MouseEnter:Connect(function() item.Hover = true App.PaintNav(true) end)
+		b.MouseLeave:Connect(function() item.Hover = false App.PaintNav(true) end)
 		b.MouseButton1Click:Connect(function() App.Go(name) end)
 		y += 28
 	end
 	App.NavHeight = y
 end
-function App.PaintNav()
+function App.PaintNav(animate)
 	for n, item in pairs(App.Nav) do
 		local sel = n == Cfg.Page
-		item.Btn.BackgroundTransparency = (not sel and item.Hover) and 0.95 or 1
-		item.Label.TextColor3 = sel and T.Text or (item.Hover and T.Text or T.Sub)
+		U.Look(item.Btn, { BackgroundTransparency = (not sel and item.Hover) and 0.95 or 1 }, animate)
+		U.Look(item.Label, { TextColor3 = sel and T.Text or (item.Hover and T.Text or T.Sub) }, animate)
 		item.Label.Font = sel and T.Bold or T.Font
 		item.SetIcon(sel and T.AccentHi or (item.Hover and T.Text or T.Muted))
 	end
@@ -6964,21 +7019,24 @@ function App.Go(name)
 	Cfg.Page = name
 	if Live.Lobby then Cfg.LobbyPage = name end
 	if changed then Store.Save() end
+	-- fill the page before it moves: building rows takes a frame or two, and doing it after the slide
+	-- started made the slide jump
+	if App.PageUpdate[name] then U.Safe("page " .. name, App.PageUpdate[name]) end
+	if name == "Towers" and App.RowsStale and App.Sync then pcall(App.Sync) end
 	for n, p in pairs(App.Pages) do
 		local show = n == name
 		if show and (changed or not p.Frame.Visible) then
-			p.Frame.Position = UDim2.fromOffset(0, App.TITLE + 10)
-			U.Tween(p.Frame, 0.28, { Position = UDim2.fromOffset(0, App.TITLE) })
+			p.Frame.Position = UDim2.fromOffset(0, App.TITLE + 8)
+			p.Frame.Visible = true
+			task.defer(function() U.Tween(p.Frame, 0.24, { Position = UDim2.fromOffset(0, App.TITLE) }) end)
 		end
 		p.Frame.Visible = show
 	end
 	local item = App.Nav[name]
 	if item then
-		if changed then U.Tween(App.NavSel, 0.3, { Position = UDim2.fromOffset(0, item.Y) }) else App.NavSel.Position = UDim2.fromOffset(0, item.Y) end
+		if changed then U.Tween(App.NavSel, 0.26, { Position = UDim2.fromOffset(0, item.Y) }) else App.NavSel.Position = UDim2.fromOffset(0, item.Y) end
 	end
-	App.PaintNav()
-	if App.PageUpdate[name] then U.Safe("page " .. name, App.PageUpdate[name]) end
-	if name == "Towers" and App.RowsStale and App.Sync then pcall(App.Sync) end
+	App.PaintNav(changed)
 end
 App.PageUpdate = {}
 App.Switches, App.SwitchAfter = {}, {}
@@ -9402,8 +9460,8 @@ do
 		local inner = U.Frame({ Parent = dot, BackgroundColor3 = T.White, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(4, 4), Visible = false })
 		U.Corner(UDim.new(1, 0)).Parent = inner
 		cards[th.Name] = { Ring = ring, Inner = inner }
-		card.MouseEnter:Connect(function() if T.ThemeName ~= th.Name then ring.Transparency = 0.6 end end)
-		card.MouseLeave:Connect(function() if T.ThemeName ~= th.Name then ring.Transparency = 0.88 end end)
+		card.MouseEnter:Connect(function() if T.ThemeName ~= th.Name then U.Look(ring, { Transparency = 0.6 }, true) end end)
+		card.MouseLeave:Connect(function() if T.ThemeName ~= th.Name then U.Look(ring, { Transparency = 0.88 }, true) end end)
 		card.MouseButton1Click:Connect(function()
 			if T.ThemeName == th.Name and T.AccentName == th.Accent then return end
 			App.ApplyLook(th.Name, th.Accent)
@@ -9427,8 +9485,8 @@ do
 		ring.Parent = chip
 		local name = U.Text({ Parent = b, Text = a[1], Font = T.Font, TextSize = 11, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 40), Size = UDim2.new(1, 0, 0, 14) })
 		swatches[a[1]] = { Ring = ring, Name = name }
-		b.MouseEnter:Connect(function() if T.AccentName ~= a[1] then ring.Transparency = 0.6 end end)
-		b.MouseLeave:Connect(function() if T.AccentName ~= a[1] then ring.Transparency = 1 end end)
+		b.MouseEnter:Connect(function() if T.AccentName ~= a[1] then U.Look(ring, { Transparency = 0.6 }, true) end end)
+		b.MouseLeave:Connect(function() if T.AccentName ~= a[1] then U.Look(ring, { Transparency = 1 }, true) end end)
 		b.MouseButton1Click:Connect(function()
 			if T.AccentName == a[1] then return end
 			App.ApplyLook(nil, a[1])
@@ -9715,14 +9773,14 @@ for i = 1, 2 do
 end
 function App.Minimize()
 	App.Minimized = true
-	U.Tween(App.Scale, 0.22, { Scale = (App.BaseScale or 1) * 0.9 })
-	task.delay(0.2, function()
+	U.Tween(App.Scale, 0.18, { Scale = (App.BaseScale or 1) * 0.94 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	task.delay(0.18, function()
 		if App.Minimized then
 			App.Holder.Visible = false
 			App.Mini.Visible = true
 			pcall(App.UpdateHud)
 			App.Mini.Size = UDim2.fromOffset(40, 40)
-			U.Tween(App.Mini, 0.4, { Size = UDim2.fromOffset(300, 40) }, Enum.EasingStyle.Back)
+			U.Tween(App.Mini, 0.32, { Size = UDim2.fromOffset(300, 40) })
 		end
 	end)
 end
@@ -9732,8 +9790,8 @@ function App.Restore()
 	App.Mini.Visible = false
 	App.Holder.Visible = true
 	if App.RowsStale then pcall(App.Sync) end
-	App.Scale.Scale = (App.BaseScale or 1) * 0.92
-	U.Tween(App.Scale, 0.32, { Scale = App.BaseScale or 1 }, Enum.EasingStyle.Back)
+	App.Scale.Scale = (App.BaseScale or 1) * 0.96
+	U.Tween(App.Scale, 0.26, { Scale = App.BaseScale or 1 })
 end
 App.Mini.MouseButton1Click:Connect(function() App.Restore() end)
 
@@ -10582,8 +10640,8 @@ else
 	pcall(App.Sync)
 	pcall(App.Tick)
 end
-App.Scale.Scale = (App.BaseScale or 1) * 0.94
-U.Tween(App.Scale, 0.5, { Scale = App.BaseScale or 1 }, Enum.EasingStyle.Back)
+App.Scale.Scale = (App.BaseScale or 1) * 0.96
+U.Tween(App.Scale, 0.34, { Scale = App.BaseScale or 1 })
 task.delay(0.6, function() App.Flash("Wspr " .. VERSION .. " is ready. " .. Cfg.ToggleKey .. " hides the window.", T.Good) end)
 if not Live.Lobby then
 	task.delay(1.5, function() if Live.Alive then Hash.DeepScan(true) end end)

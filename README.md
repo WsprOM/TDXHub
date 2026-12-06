@@ -1,3 +1,5 @@
+<p align="center"><img src="brand/logo.png" width="160" alt="Wspr logo"></p>
+
 # Wspr
 
 A HUD for Tower Defense X: your towers with live stats, auto-replace for towers that die, automatic abilities, auto skip, an upgrade queue, a strategy recorder that plays your matches back, notifications, and a small status card while the window is hidden.
@@ -42,6 +44,19 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.8.5
+A new logo and smoother animations. Not tested in a match yet.
+
+**New**
+- **Wspr's logo** is the neon W emblem, shown in the sidebar, the minimised pill, the status card and the About page. It downloads once from GitHub (`brand/logo128.png`) like the tower pictures and fades in. If the executor can't load pictures, the old W tile stays.
+
+**Changed**
+- **Smoother animations.**
+  - Buttons, window buttons, sidebar items and theme cards ease in and out on hover and click instead of snapping.
+  - The window opens, minimises and comes back with a smooth ease. The old bounce wobbled when frames dropped.
+  - Switching pages fills the page before it slides in, so the slide no longer jumps on heavy pages like Towers.
+  - Letting go of the window off-screen eases it back into view instead of jumping.
 
 ### 1.8.4
 One tower type, different paths. Not tested in a match yet.
