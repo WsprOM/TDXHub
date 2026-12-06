@@ -45,6 +45,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.12.0
+Choose which towers auto-replace puts back. Everything else is unchanged.
+
+**New**
+- **Choose which towers** (Auto-replace page, new panel): every tower type in your loadout (and any you've placed) with a switch. Off: that type is never put back when it dies. Saved for every match. **All on / All off** at the top, and **Min money** jumps to the Loadout page where the minimum cash per type is set. Each row shows how many you have placed and what it waits for.
+- **Replace this tower** (Towers page, open one of your towers): switch off auto-replace for just that one, e.g. keep one Oil Derrick replaced but not the other two. This match only, since towers get new IDs every match. The Auto-replace page shows "1 switched off this match" with a **Turn it back on** button.
+- A tower switched off while it's already waiting to be placed is dropped from the waiting list. Copy report lists the towers switched off this match.
+
 ### 1.11.0
 Ability rules: auto-Uber. Not tested in a match yet. Everything else is unchanged.
 

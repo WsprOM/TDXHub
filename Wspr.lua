@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.11.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.12.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -5656,6 +5656,11 @@ function AR.Judge(k)
 		Con.Log("INFO", k.Name .. " " .. how .. " - turned off in your loadout list, not replacing")
 		return
 	end
+	if not AR.TowerAllowed(k.Hash) then
+		Con.Log("INFO", k.Name .. " #" .. tostring(k.Hash) .. " " .. how .. " - switched off for this tower, not replacing")
+		Con.Event("info", k.Name .. " " .. how .. "  ·  not replaced (switched off for this tower)")
+		return
+	end
 	if not AR.Tpl then
 		Con.Log("WARN", k.Name .. " " .. how .. " - place one tower by hand so auto-replace can learn the placement format")
 		Con.Event("warn", k.Name .. " " .. how .. "  ·  place one tower by hand so auto-replace learns how")
@@ -5860,9 +5865,9 @@ function AR.Step()
 	for i = #AR.Queue, 1, -1 do
 		local q = AR.Queue[i]
 		do
-			if not AR.Allowed(q.PlaceName) or not AR.Allowed(q.Name) then
+			if not AR.Allowed(q.PlaceName) or not AR.Allowed(q.Name) or not AR.TowerAllowed(q.OldHash) then
 				table.remove(AR.Queue, i)
-				Con.Log("INFO", "dropped " .. q.Name .. " from the replace queue (turned off in your loadout list)")
+				Con.Log("INFO", "dropped " .. q.Name .. " from the replace queue (switched off)")
 			else
 				-- the same tower is back on its spot (a slow answer from an earlier try, or you placed it): done
 				local back = AR.FindPlaced(q, q.Before, 2.5)
@@ -5992,6 +5997,17 @@ function AR.SetAllowed(name, on)
 	for i = #Cfg.ARSkip, 1, -1 do if AR.Key(Cfg.ARSkip[i]) == key then table.remove(Cfg.ARSkip, i) end end
 	if not on then table.insert(Cfg.ARSkip, name) end
 	Store.Save()
+	App.LoadoutCountSig, App.ARChooseSig = nil, nil
+end
+-- one tower switched off by hand (this match only: hashes are new every match): it isn't put back when it dies
+AR.NoReplace = {}
+function AR.TowerAllowed(h)
+	return not (h ~= nil and AR.NoReplace[tostring(h)])
+end
+function AR.SetTowerAllowed(h, on)
+	if h == nil then return end
+	AR.NoReplace[tostring(h)] = (not on) or nil
+	App.ARChooseSig = nil
 end
 -- the money you want to have before Wspr replaces (or re-upgrades) a tower of this type. nil = no minimum
 function AR.MinCash(name)
@@ -7775,8 +7791,25 @@ function App.RenderInspector(e)
 		end
 		App.InspQStatus = U.Text({ Parent = qp, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 11 })
 	end
+	-- auto-replace for this one tower
+	if e.Mine and e.Hash ~= nil then
+		local rp = U.Panel(App.InspScroll, 4, 4, 14)
+		local typeOn = AR.Allowed(e.Name)
+		local desc = not typeOn and ("All " .. e.Name .. " towers are off (Auto-replace page)")
+			or "Off: when this one dies it stays gone. This match only."
+		local _, slot = U.OptionRow(rp, "Replace this tower", desc, 1, 44)
+		local h, name = e.Hash, e.Name
+		U.Switch(slot, typeOn and AR.TowerAllowed(h), function(v)
+			AR.SetTowerAllowed(h, v)
+			if v and not AR.Allowed(name) then
+				App.Flash(name .. " is off for its whole type: switch it on under Choose which towers (Auto-replace page)", T.Warn)
+			else
+				App.Flash(name .. " #" .. tostring(h) .. (v and " will be replaced when it dies" or " won't be replaced this match"), v and T.Good or T.Sub)
+			end
+		end)
+	end
 	-- live stats (updated twice a second by App.UpdateInspStats)
-	local st = U.Panel(App.InspScroll, 4, 2, 14)
+	local st = U.Panel(App.InspScroll, 5, 2, 14)
 	U.Section(st, "Live", 0)
 	App.InspDmg = U.KV(st, "Damage dealt", "", 1)
 	App.InspCash = U.KV(st, "Cash earned", "", 2)
@@ -7788,7 +7821,7 @@ function App.RenderInspector(e)
 		table.insert(App.InspAbil, { Label = v, Ab = a.Ab, Auto = a.Auto })
 	end
 	App.UpdateInspStats(e)
-	local info = U.Panel(App.InspScroll, 5, 2, 14)
+	local info = U.Panel(App.InspScroll, 6, 2, 14)
 	U.Section(info, "Info", 0)
 	U.KV(info, "Hash", e.Hash ~= nil and tostring(e.Hash) or "–", 1)
 	U.KV(info, "Found by", e.Src, 2)
@@ -8051,7 +8084,27 @@ do
 	U.Divider(opts, 2)
 	App.OptionSwitch(opts, "Replace towers I sell", "Off: a tower you sell stays gone. On: it's placed again too.", "ReplaceSold", 3)
 
-	local wait = U.Panel(sc, 3, 8)
+	-- which towers: by type (saved), and single towers switched off this match
+	local ch = U.Panel(sc, 3, 6)
+	local _, cslot = U.Section(ch, "Choose which towers", 0, true)
+	U.Button(cslot, "Min money", "ghost", function() App.Go("Loadout") end, nil, 1)
+	U.Button(cslot, "All off", "ghost", function()
+		for _, n in ipairs(AR.Loadout) do AR.SetAllowed(n, false) end
+		App.Flash("No tower type is auto-replaced now", T.Sub)
+	end, nil, 2)
+	U.Button(cslot, "All on", "ghost", function()
+		for _, n in ipairs(AR.Loadout) do AR.SetAllowed(n, true) end
+		AR.NoReplace = {}
+		App.ARChooseSig = nil
+		App.Flash("Every tower is auto-replaced again", T.Good)
+	end, nil, 3)
+	U.Text({ Parent = ch, Text = "Switch a tower type off and it's never put back (saved for every match). For a single tower, open it on the Towers page and switch off Replace this tower (this match only). Min money per type is on the Loadout page.",
+		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
+	App.ARChooseList = U.Frame({ Parent = ch, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
+	U.List(Enum.FillDirection.Vertical, 4).Parent = App.ARChooseList
+	App.ARChooseRows, App.ARChooseSig = {}, nil
+
+	local wait = U.Panel(sc, 4, 8)
 	local _, wslot = U.Section(wait, "Waiting", 0, true)
 	U.Button(wslot, "Clear", "danger", function()
 		local n = #AR.Queue
@@ -8067,7 +8120,7 @@ do
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.ARList
 	App.ARRows = {}
 
-	local setup = U.Panel(sc, 4, 4)
+	local setup = U.Panel(sc, 5, 4)
 	U.Section(setup, "Setup", 0)
 	App.ARFormat = U.KV(setup, "Placement format", "", 1)
 	App.ARSell = U.KV(setup, "Sell detection", "", 2)
@@ -8092,7 +8145,80 @@ function App.RenderARList(work)
 		table.insert(App.ARRows, r)
 	end
 end
+-- the types to choose from: your loadout and anything you have placed
+function App.ARChooseTypes()
+	local out, seen = {}, {}
+	local function add(n)
+		local k = AR.Key(n)
+		if n and k ~= "" and not seen[k] then seen[k] = true table.insert(out, n) end
+	end
+	for _, n in ipairs(AR.Loadout) do add(n) end
+	for _, e in ipairs(Reg.List) do if e.Mine and e.Name then add(e.Name) end end
+	return out
+end
+function App.ARChooseUpdate()
+	local types = App.ARChooseTypes()
+	local placed, off, offList = {}, {}, {}
+	for _, e in ipairs(Reg.List) do
+		if e.Mine and e.Name then
+			local k = AR.Key(e.Name)
+			placed[k] = (placed[k] or 0) + 1
+			if not AR.TowerAllowed(e.Hash) then
+				off[k] = (off[k] or 0) + 1
+				offList[k] = offList[k] or {}
+				table.insert(offList[k], e.Hash)
+			end
+		end
+	end
+	local parts = {}
+	for _, n in ipairs(types) do
+		local k = AR.Key(n)
+		table.insert(parts, n .. tostring(AR.Allowed(n)) .. (placed[k] or 0) .. "/" .. (off[k] or 0) .. "/" .. tostring(AR.MinCash(n)))
+	end
+	local sig = table.concat(parts, "|")
+	if sig == App.ARChooseSig then return end
+	App.ARChooseSig = sig
+	for _, r in ipairs(App.ARChooseRows) do r:Destroy() end
+	App.ARChooseRows = {}
+	if #types == 0 then
+		local f = U.Empty(App.ARChooseList, "No towers yet", "Your loadout shows here once Wspr finds it in a match.", 1, 92)
+		table.insert(App.ARChooseRows, f)
+		return
+	end
+	for i, n in ipairs(types) do
+		local k = AR.Key(n)
+		local on = AR.Allowed(n)
+		local r = U.Frame({ Parent = App.ARChooseList, BackgroundColor3 = T.Raised, BackgroundTransparency = on and 0.5 or 0.75, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = i })
+		U.Corner(10).Parent = r
+		App.TowerIcon(r, n, 28, { Position = UDim2.new(0, 10, 0.5, -14) })
+		U.Text({ Parent = r, Text = n, Font = T.Bold, TextSize = 13, TextColor3 = on and T.Text or T.Sub, Position = UDim2.fromOffset(48, 6), Size = UDim2.new(1, -230, 0, 17) })
+		local bits = { (placed[k] or 0) > 0 and ((placed[k]) .. " placed") or "none placed" }
+		if not on then table.insert(bits, "never replaced") end
+		if on and (off[k] or 0) > 0 then table.insert(bits, off[k] .. " switched off this match") end
+		local m = AR.MinCash(n)
+		if m then table.insert(bits, "waits for $" .. U.Short(m)) end
+		U.Text({ Parent = r, Text = table.concat(bits, "  ·  "), Font = T.Regular, TextSize = 12, TextColor3 = (on and (off[k] or 0) > 0) and T.Warn or T.Sub, Position = UDim2.fromOffset(48, 23), Size = UDim2.new(1, -230, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })
+		local right = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(200, 30) })
+		U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+		if on and offList[k] then
+			local hs = offList[k]
+			U.Button(right, "Turn " .. (#hs > 1 and ("all " .. #hs) or "it") .. " back on", "ghost", function()
+				for _, h in ipairs(hs) do AR.SetTowerAllowed(h, true) end
+				App.SelSig = nil
+				App.Flash(n .. ": every one is replaced again", T.Good)
+			end, nil, 1)
+		end
+		local _, sw = U.Switch(right, on, function(v)
+			AR.SetAllowed(n, v)
+			App.SelSig = nil
+			App.Flash(n .. (v and " will be auto-replaced" or " won't be auto-replaced"), v and T.Good or T.Sub)
+		end)
+		sw.LayoutOrder = 2
+		table.insert(App.ARChooseRows, r)
+	end
+end
 App.PageUpdate["Auto-replace"] = function()
+	App.ARChooseUpdate()
 	App.ARStat.Replaced.Text = tostring(AR.Stats.Replaced)
 	App.ARStat.Upgrades.Text = tostring(AR.Stats.Upgrades)
 	App.ARStat.Died.Text = tostring(AR.Stats.Died)
@@ -10693,6 +10819,11 @@ function App.Report()
 		table.insert(out, string.format("  waiting: %s (%s)  tries=%d  %s", q.Name, tostring(q.PlaceName), q.Tries, q == AR.Placing and "placing now" or tostring(q.Why)))
 	end
 	for job in pairs(AR.UpJobs) do table.insert(out, "  upgrading: " .. job.Name .. " (" .. job.Why .. ")") end
+	do
+		local offs = {}
+		for h in pairs(AR.NoReplace) do table.insert(offs, "#" .. h) end
+		if #offs > 0 then table.insert(out, "  switched off this match: " .. table.concat(offs, ", ")) end
+	end
 	table.insert(out, "")
 	table.insert(out, string.format("ABILITIES  on=%s  used=%d", tostring(Cfg.AutoAbility), AB.Used))
 	table.insert(out, "")
