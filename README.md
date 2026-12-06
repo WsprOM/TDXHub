@@ -45,6 +45,21 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.9.0
+Guide mode: a strategy you play yourself, step by step. Not tested in a match yet. Replays, Auto and everything else are unchanged.
+
+**New**
+- **Guide** (Strategy page, on every saved strategy, and on every battle in the battle log). Instead of playing the strategy for you, Wspr shows what to do next and follows along. **Wspr sends nothing to the game in guide mode:** every placement, upgrade and click is yours.
+  - **The guide card:** the step to do now (tower picture, a coloured PLACE / UPGRADE / SELL / ABILITY / SKIP / SPEED tag, what to do), the wave it's for, and a cash bar that fills as you earn and shines when you can afford it. Also a progress bar, the next two steps, and Back, Pause and Skip buttons. Drag it by the top. It stays where you leave it and stays on screen while the window is hidden.
+  - **On-screen markers:** a glowing, pulsing ring with a ripple and a floating label on the spot to place on. The next placements show as faint numbered rings. The tower an upgrade, sell or ability is about gets an outline and a label. When the spot is off screen, an arrow at the edge points to it.
+  - **It moves on by itself:** a placement when that tower shows up on the ring (or anywhere, if you put it somewhere else: the guide follows that tower), an upgrade when the tower reaches the level, a sell when it's gone, an ability when you use it, a skip vote when you vote (or the wave passes), a speed change when you change it.
+  - Upgrades in a row on the same tower are one goal ("Refractor to 2 · 4").
+  - A tower auto-replace puts back keeps its steps.
+  - Steps for a tower you skipped are skipped too.
+  - **Animations:** the card slides in, steps slide and fade, a finished step bursts confetti with a "Nice!", the border's colours go round faster when you can do the step, and the end of the strategy gets a bigger party.
+  - **Skip key:** `RightBracket` (]) by default. Change it under Settings > Keyboard.
+- Starting a replay closes the guide.
+
 ### 1.8.6
 Abilities and tower options are recorded and replayed. Not tested in a match yet.
 
