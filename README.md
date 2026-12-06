@@ -45,6 +45,30 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.13.0
+Profiles. Everything else is unchanged.
+
+**New**
+- **Profiles** (new page in the sidebar, under Wspr): a named setup per strategy, like "Voidmare" or "Easy farm", that you switch to in one click.
+  - **What a profile holds:** upgrade groups, ability keys and ability rules, which towers get auto-replaced and their min money, and the automation switches (auto-replace, re-upgrade, auto-ability, chaining, hotbar, upgrade queue, auto skip and its waves). Not the theme, window or keys to show/hide, and not what Wspr learned (call formats, Uber's call): those stay shared by every profile.
+  - **The profile in use is just your current settings.** Change anything and it's part of that profile. Switching saves it first, then loads the other one, and every page updates straight away.
+  - **New profile:** **Copy of this** starts from your current setup, **Blank** from Wspr's defaults. **Rename** renames the one in use.
+  - **Share** copies a code (`WSPRP1:...`) a friend can paste under Your profiles and **Import**. Only profile settings with valid values are taken from a code.
+  - **Delete** asks for a second press, and the one in use can't be deleted.
+  - Manual only: a profile stays until you switch. Up to 30 profiles. Copy report shows the profile in use.
+- The sidebar spacing tightens a little so the new page fits the small window size.
+
+**Changed**
+- **Upgrade by tower type lists only your equipped towers** (your loadout, plus anything you've placed), not every tower you ever set up. Levels saved for other towers are kept and come back when you equip that tower again. Until Wspr has found your loadout, everything shows as before.
+- **Abilities only show equipped towers too.** An ability rule (a Medic's Uber) only shows while that tower is equipped, and the hotbar only shows keys for equipped towers. The rule and the key stay saved.
+- A key bound to an ability of a tower you haven't equipped goes to the game as normal, instead of Wspr catching it.
+
+**Guide fixes**
+- **Upgrade steps show every path:** "Upgrade Oil Derrick to 3-2 (now 3-0)", never just "3". Under it: "Next: path 2, 2 levels", the path to press. Levels are written 3-2 in the guide.
+- **Start the guide partway through:** the towers you already have count as the strategy's place steps of that kind (the first ones, each paired with its nearest tower, it doesn't have to be the exact spot). Every step they've already done is passed, levels included, and you get "Caught up: 5 steps passed (2 towers found)".
+- **Tower limits:** when the game won't let you place a step's tower (your team already has the most of it, or you're at the tower limit), the card says "Can't place: the game's limit for this tower is reached. Skipping it in 4s." Then it skips that place step and the upgrades, sells and abilities for that tower. More place steps of that kind are skipped straight away while the limit holds. The end card counts towers skipped for the game limit.
+- **Towers you didn't equip:** a place step for a tower that isn't in your loadout is skipped straight away, with that tower's upgrades, sells and abilities. When the guide starts it tells you which towers are missing ("Not equipped: Medic. Their steps will be skipped."), Up next marks them, and the end card counts them. Until Wspr has found your loadout, nothing is skipped for this.
+
 ### 1.12.0
 Choose which towers auto-replace puts back. Everything else is unchanged.
 

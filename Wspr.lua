@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.12.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.13.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -88,7 +88,7 @@ local Cfg = {
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
 	ReplaySkips = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
-	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {},
+	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
 	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join",
 }
 local DEFAULTS = {}
@@ -142,6 +142,12 @@ function Store.Accept(k, v)
 				or type(c.Target) ~= "number" then return false end
 			for _, x in pairs(c.Args) do if type(x) ~= "table" or type(x.t) ~= "string" then return false end end
 		end
+		return true
+	end
+	if k == "Profiles" then
+		-- "Voidmare" -> { UQGroups = ..., AutoReplace = true, ... } (each value is checked again when it's loaded)
+		if type(v) ~= "table" then return false end
+		for name, d in pairs(v) do if type(name) ~= "string" or type(d) ~= "table" then return false end end
 		return true
 	end
 	if k == "AimRules" then
@@ -6912,6 +6918,9 @@ end
 function App.ICONS.battles(b)
 	return { iconPart(b, 1.5, 0.75, 13, 14.5, 3, 1.5), iconPart(b, 4.5, 4.5, 7, 1.5, 1), iconPart(b, 4.5, 7.5, 7, 1.5, 1), iconPart(b, 4.5, 10.5, 4.5, 1.5, 1) }
 end
+function App.ICONS.profiles(b)
+	return { iconPart(b, 4.5, 0.75, 10.75, 10.75, 3, 1.5), iconPart(b, 0.75, 4.5, 10.75, 10.75, 3, 1.5), iconPart(b, 4, 8, 4, 4, UDim.new(1, 0)) }
+end
 function App.ICONS.theme(b)
 	return { iconPart(b, 0.5, 0.5, 15, 15, UDim.new(1, 0), 1.5), iconPart(b, 3.5, 6.5, 3, 3, UDim.new(1, 0)), iconPart(b, 6.5, 3.5, 3, 3, UDim.new(1, 0)), iconPart(b, 9.5, 6.5, 3, 3, UDim.new(1, 0)) }
 end
@@ -7128,13 +7137,13 @@ App.NAV = {
 	{ "Overview", "overview", "General" }, { "Towers", "towers" }, { "Loadout", "loadout" },
 	{ "Auto-replace", "replace", "Automation" }, { "Abilities", "abilities" }, { "Upgrades", "upgrades" }, { "Strategy", "strategy", nil, "BETA" }, { "Battle log", "battles" },
 	{ "Match", "match", "Match" }, { "Players", "players" },
-	{ "Theme", "theme", "Wspr" }, { "Settings", "settings" }, { "About", "about" },
+	{ "Profiles", "profiles", "Wspr" }, { "Theme", "theme" }, { "Settings", "settings" }, { "About", "about" },
 }
 if Live.Lobby then
 	-- the lobby has no towers or waves: just what's useful before a match
 	App.NAV = {
 		{ "Auto join", "join", "Lobby", "BETA" }, { "Strategy", "strategy", nil, "BETA" }, { "Battle log", "battles" },
-		{ "Theme", "theme", "Wspr" }, { "Settings", "settings" }, { "About", "about" },
+		{ "Profiles", "profiles", "Wspr" }, { "Theme", "theme" }, { "Settings", "settings" }, { "About", "about" },
 	}
 end
 App.NavList = U.Frame({ Parent = App.Side, Position = UDim2.fromOffset(10, 72), Size = UDim2.new(1, -20, 1, -148), ClipsDescendants = true })
@@ -7146,6 +7155,14 @@ do
 	U.Corner(UDim.new(1, 0)).Parent = bar
 	Theme.Bind(bar, "BackgroundColor3", function() return T.Accent end)
 	local y = 0
+	local step = 28
+	do
+		local groups = 0
+		for _, spec in ipairs(App.NAV) do if spec[3] then groups += 1 end end
+		local room = App.SIZES[1][2] - 148
+		local need = #App.NAV * 28 + groups * 23 - 5
+		if need > room then step = math.max(26, math.floor((room - groups * 23 + 5) / #App.NAV)) end
+	end
 	for i, spec in ipairs(App.NAV) do
 		local name, icon, group = spec[1], spec[2], spec[3]
 		if group then
@@ -7172,7 +7189,7 @@ do
 		b.MouseEnter:Connect(function() item.Hover = true App.PaintNav(true) end)
 		b.MouseLeave:Connect(function() item.Hover = false App.PaintNav(true) end)
 		b.MouseButton1Click:Connect(function() App.Go(name) end)
-		y += 28
+		y += step
 	end
 	App.NavHeight = y
 end
@@ -8369,7 +8386,7 @@ function App.AimGroups(groups)
 	for k, r in pairs(AB.AimRules()) do if r.On or #(r.Targets or {}) > 0 then saved[k] = true end end
 	for k in pairs(AB.AimCalls()) do saved[k] = true end
 	for k in pairs(saved) do
-		if not seen[k] then
+		if not seen[k] and App.IsEquipped(string.match(k, "^(.-)%s*·") or k) then
 			seen[k] = true
 			table.insert(out, { Key = k, Tower = string.match(k, "^(.-)%s*·") or k, Name = string.match(k, "·%s*(.+)$") or k })
 		end
@@ -8579,7 +8596,17 @@ function App.RenderUpgradeQueue()
 		table.insert(App.UQRows, { Row = r, Sub = sub, Q = q })
 	end
 end
--- the tower types to show: your loadout, types you have placed, and types that have saved levels
+-- a tower type you have equipped this match (in your loadout, or one you've placed). Before the loadout is
+-- found (or in the lobby) every type counts, so nothing disappears while Wspr is still looking
+function App.IsEquipped(name)
+	if #AR.Loadout == 0 then return true end
+	local key = AR.Key(name)
+	for _, n in ipairs(AR.Loadout) do if AR.Key(n) == key then return true end end
+	for _, e in ipairs(Reg.List) do if e.Mine and e.Name and AR.Key(e.Name) == key then return true end end
+	return false
+end
+-- the tower types to show: the ones you have equipped. Saved levels for other types are kept (they come
+-- back when you equip that tower again); they're only listed while the loadout isn't found yet
 function App.UQGroupTypes()
 	local out, seen = {}, {}
 	local function add(name)
@@ -8591,7 +8618,9 @@ function App.UQGroupTypes()
 	end
 	for _, n in ipairs(AR.Loadout) do add(n) end
 	for _, e in ipairs(Reg.List) do if e.Mine and e.Name then add(e.Name) end end
-	for _, g in pairs(UQ.Groups()) do add(g.Name) end
+	if #AR.Loadout == 0 then
+		for _, g in pairs(UQ.Groups()) do add(g.Name) end
+	end
 	return out
 end
 -- how many paths a type has (from one of your towers of it), and the best level you have on each
@@ -10054,6 +10083,322 @@ do
 end
 
 --// ==========================================================
+--// PROFILES: named match setups ("Voidmare", "Easy farm") you switch between in one click. A profile holds
+--// what you set up for a match: upgrade groups, ability keys and rules, auto-replace choices, the automation
+--// switches. Not the look, the window or anything Wspr learned (call formats stay shared). The active profile
+--// is just your current settings: switching saves it first, then loads the other one.
+--// ==========================================================
+do
+local Prof = {}
+Prof.KEYS = { "UQGroups", "UpgradeQueue", "AbilityKeys", "AimRules", "AbilityOff", "AutoAbility", "ChainAbilities", "AbilityBar",
+	"ARSkip", "ARMinCash", "AutoReplace", "ReUpgrade", "ReplaceSold", "AutoSkip", "SkipMode", "SkipWaves" }
+Prof.MAX, Prof.NAME_MAX = 30, 24
+Prof.CODE_PREFIX = "WSPRP1:"
+function Prof.Copy(v)
+	if type(v) ~= "table" then return v end
+	local ok, res = pcall(function() return S.HttpService:JSONDecode(S.HttpService:JSONEncode(v)) end)
+	return ok and res or table.clone(v)
+end
+function Prof.All()
+	if type(Cfg.Profiles) ~= "table" then Cfg.Profiles = {} end
+	return Cfg.Profiles
+end
+function Prof.Snap(from)
+	from = from or Cfg
+	local out = {}
+	for _, k in ipairs(Prof.KEYS) do out[k] = Prof.Copy(from[k]) end
+	return out
+end
+function Prof.Names()
+	local seen, out = {}, {}
+	for n in pairs(Prof.All()) do if not seen[n] then seen[n] = true table.insert(out, n) end end
+	if not seen[Cfg.Profile] then table.insert(out, Cfg.Profile) end
+	table.sort(out, function(a, b)
+		if a == Cfg.Profile then return true elseif b == Cfg.Profile then return false end
+		return string.lower(a) < string.lower(b)
+	end)
+	return out
+end
+function Prof.Data(name)
+	if name == Cfg.Profile then return Prof.Snap() end
+	return Prof.All()[name]
+end
+function Prof.CleanName(s)
+	s = string.gsub(tostring(s or ""), "[%c]", "")
+	s = string.gsub(s, "^%s*(.-)%s*$", "%1")
+	return string.sub(s, 1, Prof.NAME_MAX)
+end
+function Prof.Has(name)
+	for _, n in ipairs(Prof.Names()) do if string.lower(n) == string.lower(name) then return n end end
+	return nil
+end
+function Prof.FreeName(base)
+	base = Prof.CleanName(base)
+	if base == "" then base = "Profile" end
+	if not Prof.Has(base) then return base end
+	for i = 2, 99 do
+		local n = string.sub(base, 1, Prof.NAME_MAX - 3) .. " " .. i
+		if not Prof.Has(n) then return n end
+	end
+	return nil
+end
+-- put a profile's values into the live settings. Only known keys with the right kind of value are taken
+-- (a profile can come from a friend's code); a key the profile doesn't have keeps its current value
+function Prof.Apply(data)
+	if type(data) ~= "table" then return end
+	for _, k in ipairs(Prof.KEYS) do
+		local v = data[k]
+		if v ~= nil and Store.Accept(k, v) then Cfg[k] = Prof.Copy(v) end
+	end
+	Store.Save()
+	-- every screen that shows these settings draws again
+	for _, k in ipairs(Prof.KEYS) do
+		if type(Cfg[k]) == "boolean" then
+			for _, set in ipairs(App.Switches[k] or {}) do pcall(set, Cfg[k]) end
+		end
+	end
+	if Cfg.AutoReplace then pcall(Hash.InstallSpy) else
+		for _, q in ipairs(AR.Queue) do q.Cancelled = true end
+		AR.Queue = {}
+	end
+	if App.VSSetMode then pcall(App.VSSetMode, App.VS_LABEL[Cfg.SkipMode] or "Every wave") end
+	if App.VSField then App.VSField.Text = Cfg.SkipWaves end
+	VS.Done = {}
+	UQ.GroupSkip = {}
+	pcall(UQ.SyncGroups)
+	App.ABSig, App.ABarSig, App.ARuleSig, App.ARChooseSig, App.LoadoutCountSig, App.UQGroupSig, App.SelSig = nil, nil, nil, nil, nil, nil, nil
+	Reg.Dirty = true
+end
+function Prof.Switch(name)
+	if name == Cfg.Profile then return true end
+	local data = Prof.All()[name]
+	if not data then return false, "no profile called " .. tostring(name) end
+	Prof.All()[Cfg.Profile] = Prof.Snap()   -- keep what you had
+	Prof.Apply(data)
+	Cfg.Profile = name
+	Store.Save()
+	Con.Log("INFO", "profile: " .. name)
+	return true
+end
+-- a new profile: a copy of what you have now, or Wspr's defaults. Switches to it
+function Prof.New(name, blank)
+	if #Prof.Names() >= Prof.MAX then return false, "that's the most profiles (" .. Prof.MAX .. ")" end
+	name = Prof.CleanName(name)
+	if name == "" then name = Prof.FreeName(blank and "New profile" or (Cfg.Profile .. " copy")) end
+	if not name then return false, "pick another name" end
+	if Prof.Has(name) then return false, "there's already a profile called " .. Prof.Has(name) end
+	Prof.All()[name] = blank and Prof.Snap(DEFAULTS) or Prof.Snap()
+	Prof.Switch(name)
+	return true, name
+end
+function Prof.Delete(name)
+	if name == Cfg.Profile then return false, "it's the one you're using: switch to another first" end
+	if not Prof.All()[name] then return false, "not found" end
+	Prof.All()[name] = nil
+	Store.Save()
+	return true
+end
+function Prof.Rename(old, new)
+	new = Prof.CleanName(new)
+	if new == "" then return false, "type the new name in the box first" end
+	local taken = Prof.Has(new)
+	if taken and taken ~= old then return false, "there's already a profile called " .. taken end
+	if old == Cfg.Profile then
+		Prof.All()[old] = nil
+		Cfg.Profile = new
+	else
+		Prof.All()[new], Prof.All()[old] = Prof.All()[old], nil
+	end
+	Store.Save()
+	return true, new
+end
+-- what's in it, short: "3 upgrade groups · 2 ability keys · 1 rule · auto-replace"
+function Prof.Summary(d)
+	if type(d) ~= "table" then return "empty" end
+	local function count(t) local n = 0 if type(t) == "table" then for _ in pairs(t) do n += 1 end end return n end
+	local bits = {}
+	local g = count(d.UQGroups)
+	if g > 0 then table.insert(bits, U.Plural(g, "upgrade group")) end
+	local k = count(d.AbilityKeys)
+	if k > 0 then table.insert(bits, U.Plural(k, "ability key")) end
+	local r = 0
+	if type(d.AimRules) == "table" then for _, x in pairs(d.AimRules) do if type(x) == "table" and x.On then r += 1 end end end
+	if r > 0 then table.insert(bits, U.Plural(r, "ability rule")) end
+	local on = {}
+	if d.AutoReplace then table.insert(on, "auto-replace") end
+	if d.AutoAbility then table.insert(on, "auto-ability") end
+	if d.UpgradeQueue then table.insert(on, "upgrades") end
+	if d.AutoSkip then table.insert(on, "auto skip") end
+	if #on > 0 then table.insert(bits, table.concat(on, ", ") .. " on") end
+	local off = count(d.ARSkip)
+	if off > 0 then table.insert(bits, off .. " not replaced") end
+	return #bits > 0 and table.concat(bits, "  ·  ") or "nothing set up"
+end
+-- share codes: "WSPRP1:" + base64 JSON. Importing keeps only profile keys with valid values
+function Prof.Code(name)
+	local d = Prof.Data(name)
+	if not d then return nil end
+	local ok, json = pcall(function() return S.HttpService:JSONEncode({ v = 1, n = name, d = d }) end)
+	return ok and (Prof.CODE_PREFIX .. SR.B64(json)) or nil
+end
+function Prof.Import(code)
+	code = tostring(code or "")
+	local at = string.find(code, Prof.CODE_PREFIX, 1, true)
+	if not at then return false, "that isn't a profile code (they start with " .. Prof.CODE_PREFIX .. ")" end
+	local raw = SR.UnB64(string.sub(code, at + #Prof.CODE_PREFIX))
+	local ok, data = false, nil
+	if raw then ok, data = pcall(function() return S.HttpService:JSONDecode(raw) end) end
+	if not ok or type(data) ~= "table" or type(data.d) ~= "table" then return false, "the code is damaged (was all of it copied?)" end
+	if data.v ~= 1 then return false, "this code is from a newer Wspr - update Wspr first" end
+	if #Prof.Names() >= Prof.MAX then return false, "that's the most profiles (" .. Prof.MAX .. ")" end
+	local clean, any = {}, false
+	for _, k in ipairs(Prof.KEYS) do
+		local v = data.d[k]
+		if v ~= nil and Store.Accept(k, v) then clean[k] = v any = true end
+	end
+	if not any then return false, "the code has no settings in it" end
+	local name = Prof.FreeName(type(data.n) == "string" and data.n or "Shared")
+	if not name then return false, "pick another name" end
+	Prof.All()[name] = clean
+	Store.Save()
+	return true, name
+end
+
+--// ==========================================================
+--// PAGE: PROFILES
+--// ==========================================================
+App.PP = App.ScrollPage("Profiles", "Profiles", "A setup per strategy: switch in one click.")
+do
+	local sc = App.PP.Scroll
+	-- the one you're using, big
+	local hero = U.Panel(sc, 1, 8)
+	local top = U.Frame({ Parent = hero, Size = UDim2.new(1, 0, 0, 52), LayoutOrder = 1 })
+	App.PPAvatar = U.Frame({ Parent = top, Size = UDim2.fromOffset(52, 52), BackgroundTransparency = 1 })
+	U.Text({ Parent = top, Text = "USING NOW", Font = T.Bold, TextSize = 11, TextColor3 = T.Muted, Position = UDim2.fromOffset(66, 4), Size = UDim2.new(1, -66, 0, 14) })
+	App.PPName = U.Text({ Parent = top, Text = "", Font = T.Black, TextSize = 22, TextColor3 = T.Text, Position = UDim2.fromOffset(66, 18), Size = UDim2.new(1, -66, 0, 28), TextTruncate = Enum.TextTruncate.AtEnd })
+	App.PPSum = U.Text({ Parent = hero, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
+	U.Text({ Parent = hero, Text = "Changes you make are kept in this profile. Switching saves it first, then loads the other one. A profile holds upgrade groups, ability keys and rules, which towers get replaced and their min money, and the automation switches. Not the theme, the window or what Wspr learned.",
+		Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 3 })
+	-- new / rename
+	local mk = U.Panel(sc, 2, 8)
+	U.Section(mk, "New profile", 0)
+	local row = U.Frame({ Parent = mk, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 1 })
+	App.PPField = U.Field(row, "Name, e.g. Voidmare", 200, 1)
+	App.PPField.Size = UDim2.new(1, -236, 0, 30)
+	local btns = U.Frame({ Parent = row, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromOffset(228, 30) })
+	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = btns
+	local function make(blank)
+		local ok, res = Prof.New(App.PPField.Text, blank)
+		if not ok then App.Flash("Couldn't make it: " .. tostring(res), T.Warn) return end
+		App.PPField.Text = ""
+		App.PPSig = nil
+		App.PPPulse = os.clock()
+		App.Flash("Now using " .. res .. (blank and " (a fresh start)" or " (a copy of your setup)"), T.Good)
+		pcall(App.PageUpdate.Profiles)
+	end
+	U.Button(btns, "Copy of this", "primary", function() make(false) end, 110, 1)
+	U.Button(btns, "Blank", nil, function() make(true) end, 70, 2)
+	U.Button(btns, "Rename", "ghost", function()
+		local ok, res = Prof.Rename(Cfg.Profile, App.PPField.Text)
+		if not ok then App.Flash("Couldn't rename: " .. tostring(res), T.Warn) return end
+		App.PPField.Text = ""
+		App.PPSig = nil
+		App.Flash("Renamed to " .. res, T.Good)
+	end, 72, 3)
+	U.Text({ Parent = mk, Text = "Copy of this starts from your current setup. Blank starts from Wspr's defaults. Rename renames the one you're using to the name in the box.",
+		Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
+	-- the list
+	local lp = U.Panel(sc, 3, 6)
+	U.Section(lp, "Your profiles", 0)
+	App.PPList = U.Frame({ Parent = lp, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
+	U.List(Enum.FillDirection.Vertical, 4).Parent = App.PPList
+	local imp = U.Frame({ Parent = lp, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 2 })
+	App.PPCode = U.Field(imp, "Paste a profile code from a friend", 200, 1)
+	App.PPCode.Size = UDim2.new(1, -100, 0, 30)
+	local ib = U.Button(imp, "Import", "primary", function()
+		local code = App.PPCode.Text
+		if string.gsub(code, "%s", "") == "" then App.Flash("Paste a profile code first", T.Warn) return end
+		local ok, res = Prof.Import(code)
+		if not ok then App.Flash("Couldn't import: " .. tostring(res), T.Warn) return end
+		App.PPCode.Text = ""
+		App.PPSig = nil
+		App.Flash("Imported " .. res .. ". Press Use to switch to it.", T.Good)
+	end, 90)
+	ib.AnchorPoint = Vector2.new(1, 0)
+	ib.Position = UDim2.fromScale(1, 0)
+	App.PPRows, App.PPSig = {}, nil
+end
+function App.PPRender(names)
+	for _, r in ipairs(App.PPRows) do r:Destroy() end
+	App.PPRows = {}
+	for i, n in ipairs(names) do
+		local active = n == Cfg.Profile
+		local col = T.HashColor(n)
+		local r = U.Frame({ Parent = App.PPList, BackgroundColor3 = active and col or T.Raised, BackgroundTransparency = active and 0.86 or 0.5, Size = UDim2.new(1, 0, 0, 52), LayoutOrder = i })
+		U.Corner(10).Parent = r
+		if active then U.Stroke(0.5, col, 1).Parent = r end
+		U.Avatar(r, U.Initials(n), col, 32, { Position = UDim2.new(0, 10, 0.5, -16) })
+		U.Text({ Parent = r, Text = n, Font = T.Bold, TextSize = 14, TextColor3 = T.Text, Position = UDim2.fromOffset(54, 8), Size = UDim2.new(1, -330, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd })
+		U.Text({ Parent = r, Text = Prof.Summary(Prof.Data(n)), Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(54, 27), Size = UDim2.new(1, -330, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })
+		local right = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(270, 30) })
+		U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+		if active then
+			U.Pill(right, "In use", col, 1)
+		else
+			U.Button(right, "Use", "primary", function()
+				local ok, why = Prof.Switch(n)
+				if not ok then App.Flash("Couldn't switch: " .. tostring(why), T.Warn) return end
+				App.PPSig = nil
+				App.PPPulse = os.clock()
+				App.Flash("Now using " .. n, T.Good)
+				pcall(App.PageUpdate.Profiles)
+			end, 64, 1)
+		end
+		U.Button(right, "Share", "ghost", function()
+			local code = Prof.Code(n)
+			if code then U.Copy(code) else App.Flash("Couldn't make a code", T.Warn) end
+		end, 64, 2)
+		if not active then
+			U.Button(right, "Delete", "danger", function()
+				-- a second press within 3s deletes: a profile can't be brought back
+				if App.PPDel ~= n or os.clock() - (App.PPDelAt or 0) > 3 then
+					App.PPDel, App.PPDelAt = n, os.clock()
+					App.Flash("Press Delete again to delete " .. n .. " for good", T.Warn)
+					return
+				end
+				App.PPDel = nil
+				local ok, why = Prof.Delete(n)
+				if not ok then App.Flash("Couldn't delete: " .. tostring(why), T.Warn) return end
+				App.PPSig = nil
+				App.Flash("Deleted " .. n, T.Sub)
+			end, 70, 3)
+		end
+		table.insert(App.PPRows, r)
+	end
+end
+App.PageUpdate.Profiles = function()
+	local names = Prof.Names()
+	local parts = { Cfg.Profile }
+	for _, n in ipairs(names) do table.insert(parts, n .. "=" .. Prof.Summary(Prof.Data(n))) end
+	local sig = table.concat(parts, "|")
+	if sig ~= App.PPSig then
+		App.PPSig = sig
+		App.PPRender(names)
+		for _, c in ipairs(App.PPAvatar:GetChildren()) do c:Destroy() end
+		local av = U.Avatar(App.PPAvatar, U.Initials(Cfg.Profile), T.HashColor(Cfg.Profile), 52)
+		-- a little pop when you've just switched
+		if App.PPPulse and os.clock() - App.PPPulse < 1 then
+			local sc = U.New("UIScale", { Parent = av, Scale = 0.6 })
+			U.Tween(sc, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+		end
+	end
+	App.PPName.Text = Cfg.Profile
+	App.PPName.TextColor3 = T.HashColor(Cfg.Profile)
+	App.PPSum.Text = Prof.Summary(Prof.Snap())
+end
+end
+
+--// ==========================================================
 --// PAGE: SETTINGS
 --// ==========================================================
 App.PS = App.ScrollPage("Settings", "Settings", "Saved automatically.")
@@ -10766,8 +11111,8 @@ function App.Report()
 		pf.Secs, pf.PerFrame, pf.PerSec, pf.Worst, pf.Sent))
 	table.insert(out, string.format("list: modules=%d tables=%d metas=%s swept=%d live=%d gc-objects=%d  |  remote hook=%s calls=%d",
 		#Hash.Sources, #Hash.Registries, tostring(next(Hash.Metas) ~= nil), #Hash.Swept, Hash.Stats.Live, Hash.Stats.Gc, Hash.Stats.Spy, Hash.Stats.Calls))
-	table.insert(out, string.format("settings: file=%s%s%s  ui-scale=%s  theme=%s  accent=%s", tostring(Store.Can),
-		Store.LoadError and ("  load-error=" .. Store.LoadError) or "", Store.Skipped and ("  skipped=" .. Store.Skipped) or "", tostring(Cfg.UIScale), tostring(Cfg.Theme), tostring(Cfg.Accent)))
+	table.insert(out, string.format("settings: file=%s%s%s  ui-scale=%s  theme=%s  accent=%s  profile=%s", tostring(Store.Can),
+		Store.LoadError and ("  load-error=" .. Store.LoadError) or "", Store.Skipped and ("  skipped=" .. Store.Skipped) or "", tostring(Cfg.UIScale), tostring(Cfg.Theme), tostring(Cfg.Accent), tostring(Cfg.Profile)))
 	table.insert(out, "")
 	table.insert(out, "CONTAINERS")
 	for c, why in pairs(D.Containers) do
@@ -11133,6 +11478,7 @@ end)
 --// place on, an outline on the tower to upgrade, and it moves on by itself when it sees you did it.
 --// ==========================================================
 GD.On, GD.Rev = false, 0
+GD.LIMIT_WAIT = 4   -- seconds a place step waits at the game's limit before it's skipped
 GD.NICE = { "Nice!", "Done!", "Clean!", "Perfect!", "Smooth!", "Got it!", "Easy!" }
 function GD.Kind(k)
 	if k == "place" then return "PLACE", T.Good end
@@ -11185,10 +11531,20 @@ end
 -- the levels an upgrade goal means, as a full list ({ 2, 4 }), for this many paths
 function GD.Target(st, paths)
 	local t = {}
-	local n = paths or 2
+	-- every path, even ones the strategy never touched ("3-0", not "3"): TDX towers have two
+	local n = math.max(tonumber(paths) or 2, 2)
 	for p in pairs(st.Want or {}) do if p > n then n = p end end
-	for p = 1, n do t[p] = st.Want[p] or 0 end
+	for p = 1, n do t[p] = (st.Want or {})[p] or 0 end
 	return t
+end
+-- levels the way players write them: 3-2
+function GD.LvText(t) return table.concat(t, "-") end
+-- the path to press next for an upgrade goal, and how many levels are left on it
+function GD.NextPath(st, lv)
+	if not lv then return nil end
+	local t = GD.Target(st, #lv)
+	for p = 1, #t do if (lv[p] or 0) < t[p] then return p, t[p] - (lv[p] or 0) end end
+	return nil
 end
 function GD.Tower(st)
 	local h = st.Ref and GD.Link[st.Ref]
@@ -11239,7 +11595,28 @@ function GD.IsDone(st)
 		end
 		-- on the spot, or a new one of that tower anywhere (you put it somewhere else: the guide follows it)
 		best = best or fresh
-		if best then GD.LinkTower(st.Ref, best) return true end
+		if best then GD.LinkTower(st.Ref, best) st.Limit = nil return true end
+		-- a tower you didn't bring can't be placed: skipped at once, with its upgrades, sells and abilities
+		if not App.IsEquipped(st.Tower) then
+			GD.Unequipped += 1
+			GD.UnequippedNames[st.Tower] = true
+			return "drop", tostring(st.Tower) .. " isn't equipped"
+		end
+		-- the game won't let you place it (your team already has the most of it, or the tower limit): after a few
+		-- seconds of that the step is skipped, with the steps for that tower. The next ones of that kind go at once
+		local ok, why = AR.CanPlace(st.Tower)
+		if ok == false and why and string.find(why, "limit", 1, true) then
+			st.Limit = why
+			st.LimitAt = st.LimitAt or os.clock()
+			if GD.LimitHit[key] or os.clock() - st.LimitAt >= GD.LIMIT_WAIT then
+				GD.LimitHit[key] = true
+				GD.LimitN += 1
+				return "drop", why
+			end
+		else
+			st.Limit, st.LimitAt = nil, nil
+			GD.LimitHit[key] = nil
+		end
 		return false
 	end
 	if st.K == "skip" then
@@ -11306,14 +11683,72 @@ function GD.Start(rec, title)
 	GD.Rec, GD.Title, GD.Steps = rec, title or rec.Name or "Strategy", steps
 	GD.I, GD.DoneN, GD.DoneSet, GD.Paused, GD.Hold, GD.Finished = 1, 0, {}, false, false, false
 	GD.Link, GD.Linked, GD.Known, GD.ActSeen, GD.SpeedSeen = {}, {}, {}, {}, 0
+	GD.LimitHit, GD.LimitN, GD.Unequipped, GD.UnequippedNames = {}, 0, 0, {}
 	GD.Since, GD.NextCheck = os.clock(), 0
 	pcall(Reg.Rebuild)
 	for _, e in ipairs(Reg.List) do if e.Mine and e.Hash ~= nil then GD.Known[tostring(e.Hash)] = true end end
 	GD.On = true
 	GD.BuildUI()
+	-- started partway through: the towers you already have count as their place steps, and every step they
+	-- already did (levels reached) is passed
+	local linked = GD.CatchUp()
+	GD.Check(true)
 	GD.Show(false)
-	Con.Event("info", "Guide started: " .. GD.Title)
+	if GD.I > 1 then
+		App.Flash("Caught up: " .. U.Plural(GD.I - 1, "step") .. " passed" .. (linked > 0 and (" (" .. U.Plural(linked, "tower") .. " found)") or ""), T.Good)
+	end
+	-- towers the strategy uses that you didn't bring: say so now, their steps are skipped when they come up
+	local missing, seen = {}, {}
+	for _, st in ipairs(GD.Steps) do
+		if st.K == "place" and not seen[AR.Key(st.Tower)] and not App.IsEquipped(st.Tower) then
+			seen[AR.Key(st.Tower)] = true
+			table.insert(missing, tostring(st.Tower))
+		end
+	end
+	if #missing > 0 then
+		task.delay(1.5, function()
+			if GD.On then App.Flash("Not equipped: " .. table.concat(missing, ", ") .. ". Their steps will be skipped.", T.Warn) end
+		end)
+	end
+	Con.Event("info", "Guide started: " .. GD.Title .. (GD.I > 1 and (" at step " .. GD.I) or ""))
 	return true
+end
+-- pair the towers you already have with the strategy's place steps of the same kind: the first steps of that
+-- kind, each with the nearest of your towers (they don't have to be on the exact spot). How many it linked
+function GD.CatchUp()
+	local byType, n = {}, 0
+	for _, e in ipairs(Reg.List) do
+		if e.Mine and e.Hash ~= nil and e.Name and e.M and not GD.Linked[tostring(e.Hash)] then
+			local k = AR.Key(e.Name)
+			byType[k] = byType[k] or {}
+			table.insert(byType[k], e)
+		end
+	end
+	for k, towers in pairs(byType) do
+		local steps = {}
+		for _, st in ipairs(GD.Steps) do
+			if st.K == "place" and AR.Key(st.Tower) == k and not GD.Link[st.Ref] then table.insert(steps, st) end
+		end
+		local take = math.min(#towers, #steps)
+		local open, free = {}, {}
+		for i = 1, take do open[i] = steps[i] end
+		for i, e in ipairs(towers) do free[i] = { E = e, P = D.Pivot(e.M) } end
+		-- nearest pair first, until every one of those steps has a tower
+		for _ = 1, take do
+			local bi, bj, bd = nil, nil, math.huge
+			for i, st in pairs(open) do
+				for j, f in pairs(free) do
+					local d = f.P and Vector2.new(f.P.X - st.Pos.X, f.P.Z - st.Pos.Z).Magnitude or 1e6
+					if d < bd then bi, bj, bd = i, j, d end
+				end
+			end
+			if not bi then break end
+			GD.LinkTower(open[bi].Ref, free[bj].E)
+			open[bi], free[bj] = nil, nil
+			n += 1
+		end
+	end
+	return n
 end
 function GD.Stop(quiet)
 	GD.On = false
@@ -11369,11 +11804,11 @@ function GD.Back()
 		GD.Show(true, "back")
 	end
 end
-function GD.Check()
+function GD.Check(quiet)
 	if not GD.On or GD.Paused or GD.Hold or GD.Finished then return end
 	if os.clock() - (Reg.Last or 0) > 1 then pcall(Reg.Rebuild) end
 	local moved = 0
-	while GD.On and not GD.Finished and moved < 30 do
+	while GD.On and not GD.Finished and moved < (quiet and 5000 or 30) do
 		local st = GD.Steps[GD.I]
 		if not st then break end
 		local ok, why = GD.IsDone(st)
@@ -11661,7 +12096,7 @@ end
 function GD.StepText(st)
 	local wave = (st.Wave and not st.Start) and ("  ·  wave " .. st.Wave) or ""
 	if st.K == "place" then return "Place " .. tostring(st.Tower) .. wave end
-	if st.K == "upgrade" then return "Upgrade " .. tostring(st.Tower) .. " to " .. UQ.Text(GD.Target(st)) .. wave end
+	if st.K == "upgrade" then return "Upgrade " .. tostring(st.Tower) .. " to " .. GD.LvText(GD.Target(st)) .. wave end
 	if st.K == "sell" then return "Sell " .. tostring(st.Tower) .. wave end
 	if st.K == "act" then return tostring(st.Tower) .. ": " .. tostring(st.Label or "ability") .. wave end
 	if st.K == "skip" then return "Vote to skip" .. wave end
@@ -11684,6 +12119,8 @@ function GD.Show(animate, how)
 			C.Chip.Text, C.Chip.TextColor3, C.Chip.BackgroundColor3 = "DONE", T.Good, T.Good
 			C.Title.Text = "Strategy complete!"
 			C.Detail.Text = U.Plural(GD.DoneN, "step") .. " done out of " .. #GD.Steps .. ". GG!"
+				.. ((GD.LimitN or 0) > 0 and ("  " .. U.Plural(GD.LimitN, "tower") .. " skipped (game limit).") or "")
+				.. ((GD.Unequipped or 0) > 0 and ("  " .. U.Plural(GD.Unequipped, "tower") .. " skipped (not equipped).") or "")
 			U.Logo(C.IconBox, 52, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
 			C.Kind = T.Good
 			C.NextB.Text = "Close"
@@ -11711,7 +12148,9 @@ function GD.Show(animate, how)
 			C.Title.Text = tostring(st.Tower)
 			local e = GD.Tower(st)
 			local lv = e and AR.ParseLevel(e.Level)
-			C.Detail.Text = "Upgrade to " .. UQ.Text(GD.Target(st, lv and #lv)) .. (lv and ("  (now " .. UQ.Text(lv) .. ")") or "")
+			local np, left = GD.NextPath(st, lv)
+			C.Detail.Text = "Upgrade to " .. GD.LvText(GD.Target(st, lv and #lv)) .. (lv and ("  (now " .. GD.LvText(lv) .. ")") or "")
+				.. (np and ("\nNext: path " .. np .. (left > 1 and (", " .. left .. " levels") or "")) or "")
 		elseif st.K == "sell" then
 			C.Title.Text = tostring(st.Tower)
 			C.Detail.Text = "Sell the outlined tower."
@@ -11734,7 +12173,7 @@ function GD.Show(animate, how)
 			if s then
 				local _, c2 = GD.Kind(s.K)
 				row.Dot.BackgroundColor3 = c2
-				row.Text.Text = GD.StepText(s)
+				row.Text.Text = GD.StepText(s) .. ((s.K == "place" and not App.IsEquipped(s.Tower)) and "  (not equipped, skipped)" or "")
 			end
 		end
 		if #up == 0 then C.Next[1].Text.Visible = true C.Next[1].Text.Text = "That's the last one!" end
@@ -11775,6 +12214,15 @@ function GD.Refresh()
 		C.WaveT.Text = "Wave " .. st.Wave
 	end
 	U.Look(C.WaveDot, { BackgroundColor3 = waveOk and T.Good or T.Warn }, true)
+	-- a place step at the game's limit says so, and when it'll be skipped
+	if st and st.K == "place" and not GD.Hold and not GD.Paused then
+		local txt = "Place it on the glowing ring."
+		if st.Limit then
+			local left = math.max(0, math.ceil(GD.LIMIT_WAIT - (os.clock() - (st.LimitAt or os.clock()))))
+			txt = "Can't place: " .. st.Limit .. ". Skipping it in " .. left .. "s."
+		end
+		if C.Detail.Text ~= txt then C.Detail.Text = txt end
+	end
 	-- cash
 	local cost = st and GD.Cost(st)
 	local cash = AR.Cash()
@@ -11802,7 +12250,7 @@ function GD.Refresh()
 				local p = D.Pivot(e.M)
 				if p then
 					C.Target, C.TargetUp, C.TargetR = p, 7, 3
-					C.TargetText = (st.K == "upgrade" and ("Upgrade to " .. UQ.Text(GD.Target(st, #(AR.ParseLevel(e.Level) or {})))))
+					C.TargetText = (st.K == "upgrade" and ("Upgrade to " .. GD.LvText(GD.Target(st, #(AR.ParseLevel(e.Level) or {})))))
 						or (st.K == "sell" and "Sell this") or tostring(st.Label or "Use ability")
 					C.TargetTower = st.Tower
 					glowModel = e.M
@@ -11988,6 +12436,7 @@ AB.HowSeen = {}
 function AB.OnKey(name)
 	local key = AB.KeyOwner(name)
 	if not key then return false end
+	if not App.IsEquipped(string.match(key, "^(.-)%s*·") or key) then return false end   -- that tower isn't equipped: the game gets the key
 	if S.UserInputService:GetFocusedTextBox() then return false end   -- typing in chat
 	AB.Fire(key, true)
 	return true
@@ -12281,7 +12730,7 @@ function App.ABarBuild()
 	App.ABarSlots = {}
 	if App.ABarGrip then App.ABarGrip:Destroy() App.ABarGrip = nil end
 	local list = {}
-	for key, b in pairs(AB.Binds()) do table.insert(list, { Key = key, B = b }) end
+	for key, b in pairs(App.ABarBinds()) do table.insert(list, { Key = key, B = b }) end
 	table.sort(list, function(a, b) return a.B.K < b.B.K end)
 	if #list == 0 then return end
 	-- a grip to drag the bar
@@ -12343,12 +12792,21 @@ function App.ABarPop(key, ok)
 		task.delay(0.5, function() if s.Stroke.Parent then s.Stroke.Color = T.Accent end end)
 	end
 end
+-- the keys to show on the hotbar: abilities of towers you have equipped (a Medic key stays saved without a Medic)
+function App.ABarBinds()
+	local out = {}
+	for k, b in pairs(AB.Binds()) do
+		if App.IsEquipped(string.match(k, "^(.-)%s*·") or k) then out[k] = b end
+	end
+	return out
+end
 function App.ABarTick(t)
-	local show = Cfg.AbilityBar and not Live.Lobby and next(AB.Binds()) ~= nil
+	local binds = App.ABarBinds()
+	local show = Cfg.AbilityBar and not Live.Lobby and next(binds) ~= nil
 	App.ABarGui.Enabled = show and true or false
 	if not show then return end
 	local keys = {}
-	for k, b in pairs(AB.Binds()) do table.insert(keys, k .. "=" .. b.K) end
+	for k, b in pairs(binds) do table.insert(keys, k .. "=" .. b.K) end
 	table.sort(keys)
 	local sig = table.concat(keys, "|")
 	if sig ~= App.ABarSig then
