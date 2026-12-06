@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.8.3"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.8.4"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -97,7 +97,8 @@ local FLEX = { AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", W
 local LISTS = { AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
--- upgrade groups: tower key -> { Name = "Refractor", Target = { 2, 5 }, First = { 2, 4 } (optional), On = true }
+-- upgrade groups: id ("refractor", "refractor#2"...) -> { Name = "Refractor", Target = { 2, 5 }, First = { 2, 4 } (optional),
+-- On = true, Count = 1 (optional: how many towers; none = all the rest) }
 local function validGroups(v)
 	if type(v) ~= "table" then return false end
 	for k, g in pairs(v) do
@@ -107,6 +108,7 @@ local function validGroups(v)
 			if type(g.First) ~= "table" then return false end
 			for i, n in pairs(g.First) do if type(i) ~= "number" or type(n) ~= "number" then return false end end
 		end
+		if g.Count ~= nil and type(g.Count) ~= "number" then return false end
 	end
 	return true
 end
@@ -1953,49 +1955,85 @@ function UQ.Remove(h)
 	local _, i = UQ.Find(h)
 	if i then table.remove(UQ.List, i) end
 end
--- GROUPS: "every tower of this type to this level". Saved (tower names stay the same between matches, hashes
--- don't). Every second, each of your towers of a group's type that's below the level goes on the queue, after
--- what you queued yourself, towers you place later included. A tower you queued by hand keeps your target.
+-- GROUPS: "towers of this type to this level". Saved (tower names stay the same between matches, hashes
+-- don't). A type can have several groups (splits), each with How many: e.g. 1 Oil Derrick to 4-0 and the rest
+-- to 0-4. Towers join a group in the order you place them and keep it for the match, so a tower never moves
+-- to a path it can't take (upgrades are permanent). Every second, a tower below its group's level goes on the
+-- queue, after what you queued yourself. A tower you queued by hand is yours for the match: no group takes it.
+-- Groups are saved by id: the tower's key for its first group ("oilderrick"), then "oilderrick#2", "#3"...
 UQ.GroupSkip = {}   -- [hash] = true: the game refused it or you took it off the queue, so it isn't added back
+UQ.Assign = {}      -- [hash] = group id: the group a tower joined this match
+UQ.Hand = {}        -- [hash] = true: you queued it yourself
 UQ.PATH_MAX = 10
+UQ.COUNT_MAX = 20
 function UQ.Groups()
 	if type(Cfg.UQGroups) ~= "table" then Cfg.UQGroups = {} end
 	return Cfg.UQGroups
 end
-function UQ.Group(name) return UQ.Groups()[AR.Key(name)] end
+function UQ.GroupNum(id) return tonumber(string.match(tostring(id), "#(%d+)$")) or 1 end
+-- the groups of one tower type, as { Id, G }, oldest first
+function UQ.TypeGroups(name)
+	local key, out = AR.Key(name), {}
+	for id, g in pairs(UQ.Groups()) do
+		if AR.Key(g.Name) == key then table.insert(out, { Id = id, G = g }) end
+	end
+	table.sort(out, function(a, b) return UQ.GroupNum(a.Id) < UQ.GroupNum(b.Id) end)
+	return out
+end
 function UQ.GroupWants(g)
 	if not (g and g.On and type(g.Target) == "table") then return false end
 	for _, n in ipairs(g.Target) do if n > 0 then return true end end
 	return false
 end
--- change a type's levels, its "first" step, and/or switch it on or off (nil keeps that part).
+-- "1", "3" or "all the rest"
+function UQ.CountText(g)
+	local n = tonumber(g and g.Count)
+	return n and tostring(n) or "all the rest"
+end
+-- change a group's levels, "first" step, switch or How many (nil keeps that part; count false = all the rest).
 -- Changing a setting never lowers a tower: upgrades are permanent until it's sold or dies. Towers already at
 -- or above the new levels just leave the queue.
-function UQ.SetGroup(name, target, on, first)
-	local key = AR.Key(name)
-	local g = UQ.Groups()[key] or { Name = name, Target = {}, On = false }
+function UQ.SetGroup(id, name, target, on, first, count)
+	id = id or AR.Key(name)
+	local g = UQ.Groups()[id] or { Name = name, Target = {}, On = false }
 	g.Name = name
 	if target then g.Target = target end
 	if first then g.First = first end
 	if on ~= nil then g.On = on end
-	UQ.Groups()[key] = g
+	if count == false then g.Count = nil elseif count then g.Count = math.clamp(math.floor(count), 1, UQ.COUNT_MAX) end
+	UQ.Groups()[id] = g
 	UQ.GroupSkip = {}   -- new levels: towers that stopped before get another go
 	Store.Save()
 	pcall(UQ.SyncGroups)
 	return g
 end
-function UQ.RemoveGroup(name)
-	UQ.Groups()[AR.Key(name)] = nil
+-- add another group for a tower type (switched off, 1 tower, no levels yet). Returns its id
+function UQ.AddSplit(name)
+	local key, groups = AR.Key(name), UQ.Groups()
+	if not groups[key] then UQ.SetGroup(key, name, nil, false) end
+	local n = 2
+	while groups[key .. "#" .. n] do n += 1 end
+	local id = key .. "#" .. n
+	groups[id] = { Name = name, Target = {}, On = false, Count = 1 }
+	Store.Save()
+	return id
+end
+function UQ.RemoveGroup(id)
+	UQ.Groups()[id] = nil
 	Store.Save()
 	pcall(UQ.SyncGroups)
 end
--- how many of your towers of this type there are, and how many of them are queued
-function UQ.GroupCounts(name)
-	local key, placed, queued = AR.Key(name), 0, 0
+-- a tower Wspr can work with right now
+function UQ.Live(e)
+	return e.Mine and e.Hash ~= nil and e.Name and not e.Blocked and not (AR.Gone and AR.Gone[e.M])
+end
+-- how many towers are in this group this match, and how many of them are queued
+function UQ.GroupCounts(id)
+	local placed, queued = 0, 0
 	for _, e in ipairs(Reg.List) do
-		if e.Mine and e.Name and AR.Key(e.Name) == key then
+		if e.Mine and e.Hash ~= nil and UQ.Assign[tostring(e.Hash)] == id then
 			placed += 1
-			if e.Hash ~= nil and UQ.Find(e.Hash) then queued += 1 end
+			if UQ.Find(e.Hash) then queued += 1 end
 		end
 	end
 	return placed, queued
@@ -2016,15 +2054,22 @@ function UQ.Below(lv, target)
 	for p = 1, #target do if lv[p] and lv[p] < target[p] then return true end end
 	return false
 end
--- what a group's towers aim for right now: its "first" step until every tower of the type has it, then the goal.
--- Returns the levels, and how many towers have the first step / how many count (for the status line)
-function UQ.GroupNow(key, g)
+-- can a tower at this level still end up at these levels (it isn't past them on any path)? base: the lowest
+-- level your towers of the type have on each path (at most 1), in case a type starts above 0
+function UQ.Fits(lv, target, base)
+	for p = 1, #lv do
+		if lv[p] > math.max(tonumber(target[p]) or 0, base and base[p] or 0) then return false end
+	end
+	return true
+end
+-- what a group's towers aim for right now: its "first" step until every tower in the group has it, then the
+-- goal. Returns the levels, and how many towers have the first step / how many count (for the status line)
+function UQ.GroupNow(id, g)
 	local first = UQ.GroupFirst(g)
 	if not first then return g.Target end
 	local there, count = 0, 0
 	for _, e in ipairs(Reg.List) do
-		if e.Mine and e.Hash ~= nil and e.Name and AR.Key(e.Name) == key and not e.Blocked and not (AR.Gone and AR.Gone[e.M])
-			and not UQ.GroupSkip[tostring(e.Hash)] then
+		if UQ.Live(e) and UQ.Assign[tostring(e.Hash)] == id and not UQ.GroupSkip[tostring(e.Hash)] then
 			local lv = AR.ParseLevel(e.Level)
 			if lv then
 				count += 1
@@ -2034,6 +2079,107 @@ function UQ.GroupNow(key, g)
 	end
 	return (there < count) and first or g.Target, there, count, first
 end
+-- put towers in groups: a group with How many fills first, in the order you placed them, then "all the rest".
+-- Upgraded towers are placed first, each into a group whose levels it can still reach (that's how Wspr finds
+-- them again after a reload). A tower that fits no group is left alone.
+function UQ.AssignTowers(groups)
+	local present = {}
+	for _, e in ipairs(Reg.List) do
+		if e.Mine and e.Hash ~= nil then present[tostring(e.Hash)] = true end
+	end
+	for h in pairs(UQ.Hand) do if not present[h] then UQ.Hand[h] = nil end end
+	for _, q in ipairs(UQ.List) do if not q.Group then UQ.Hand[tostring(q.Hash)] = true end end
+	for h, id in pairs(UQ.Assign) do
+		if not present[h] or UQ.Hand[h] or not UQ.GroupWants(groups[id]) then UQ.Assign[h] = nil end
+	end
+	-- the groups of each type that are on, counted ones first
+	local byKey = {}
+	for id, g in pairs(groups) do
+		if UQ.GroupWants(g) then
+			local key = AR.Key(g.Name)
+			byKey[key] = byKey[key] or {}
+			table.insert(byKey[key], { Id = id, G = g })
+		end
+	end
+	for key, list in pairs(byKey) do
+		table.sort(list, function(a, b)
+			local ca, cb = tonumber(a.G.Count) ~= nil, tonumber(b.G.Count) ~= nil
+			if ca ~= cb then return ca end
+			return UQ.GroupNum(a.Id) < UQ.GroupNum(b.Id)
+		end)
+		local inGroup, free, base = {}, {}, nil
+		for i, e in ipairs(Reg.List) do
+			if e.Mine and e.Hash ~= nil and e.Name and AR.Key(e.Name) == key then
+				local h = tostring(e.Hash)
+				local id = UQ.Assign[h]
+				local elv = AR.ParseLevel(e.Level)
+				if elv then
+					base = base or {}
+					for p, n in ipairs(elv) do base[p] = math.min(base[p] or 1, n, 1) end
+				end
+				if id then
+					inGroup[id] = inGroup[id] or {}
+					table.insert(inGroup[id], { H = h, I = i, Lv = elv })
+				elseif UQ.Live(e) and not UQ.Hand[h] and not UQ.GroupSkip[h] then
+					local lv = AR.ParseLevel(e.Level)
+					if lv then
+						local sum = 0
+						for _, n in ipairs(lv) do sum += n end
+						table.insert(free, { H = h, Lv = lv, Sum = sum, I = i })
+					end
+				end
+			end
+		end
+		-- How many was lowered: the last ones placed leave the group (and its queue)
+		local count = {}
+		for _, x in ipairs(list) do
+			local mine = inGroup[x.Id] or {}
+			local cap = tonumber(x.G.Count)
+			while cap and #mine > cap do
+				local h = table.remove(mine).H
+				UQ.Assign[h] = nil
+				local q = UQ.Find(h)
+				if q and q.Group == x.Id then UQ.Remove(h) end
+			end
+			count[x.Id] = #mine
+		end
+		table.sort(free, function(a, b)
+			if a.Sum ~= b.Sum then return a.Sum > b.Sum end
+			return a.I < b.I
+		end)
+		for _, t in ipairs(free) do
+			for _, x in ipairs(list) do
+				local cap = tonumber(x.G.Count)
+				if (not cap or count[x.Id] < cap) and UQ.Fits(t.Lv, x.G.Target, base) then
+					UQ.Assign[t.H] = x.Id
+					count[x.Id] += 1
+					break
+				end
+			end
+		end
+		-- a group with How many that still has room takes towers from "all the rest" that haven't been
+		-- upgraded yet (moving those is safe), the first placed first
+		local spare = {}
+		for _, x in ipairs(list) do
+			if not tonumber(x.G.Count) then
+				for _, t in ipairs(inGroup[x.Id] or {}) do
+					if t.Lv and UQ.Fits(t.Lv, {}, base) then table.insert(spare, t) end
+				end
+			end
+		end
+		table.sort(spare, function(a, b) return a.I < b.I end)
+		for _, x in ipairs(list) do
+			local cap = tonumber(x.G.Count)
+			while cap and count[x.Id] < cap and #spare > 0 do
+				local t = table.remove(spare, 1)
+				local old = UQ.Assign[t.H]
+				if old then count[old] = (count[old] or 1) - 1 end
+				UQ.Assign[t.H] = x.Id
+				count[x.Id] += 1
+			end
+		end
+	end
+end
 function UQ.SyncGroups()
 	local groups = UQ.Groups()
 	-- a group that was switched off or removed takes its towers off the queue (your own entries stay)
@@ -2041,24 +2187,26 @@ function UQ.SyncGroups()
 		local q = UQ.List[i]
 		if q.Group and not UQ.GroupWants(groups[q.Group]) then table.remove(UQ.List, i) end
 	end
+	UQ.AssignTowers(groups)
 	local now = {}
-	for key, g in pairs(groups) do if UQ.GroupWants(g) then now[key] = UQ.GroupNow(key, g) end end
+	for id, g in pairs(groups) do if UQ.GroupWants(g) then now[id] = UQ.GroupNow(id, g) end end
 	for _, e in ipairs(Reg.List) do
-		if e.Mine and e.Hash ~= nil and e.Name and not e.Blocked and not (AR.Gone and AR.Gone[e.M]) then
-			local key = AR.Key(e.Name)
-			local target = now[key]
-			if target and not UQ.GroupSkip[tostring(e.Hash)] then
+		if UQ.Live(e) then
+			local h = tostring(e.Hash)
+			local id = UQ.Assign[h]
+			local target = id and now[id]
+			if target and not UQ.GroupSkip[h] then
 				local sig = table.concat(target, "-")
 				local q = UQ.Find(e.Hash)
 				if not q then
 					if UQ.Add(e, target) then
 						local nq = UQ.Find(e.Hash)
-						if nq then nq.Group, nq.GroupSig = key, sig end
+						if nq then nq.Group, nq.GroupSig = id, sig end
 					end
-				elseif q.Group == key and q.GroupSig ~= sig then
+				elseif q.Group and (q.Group ~= id or q.GroupSig ~= sig) then
 					-- the levels changed (you edited them, or every tower reached the first step): follow them,
 					-- or leave the queue if the tower already has them
-					q.GroupSig = sig
+					q.Group, q.GroupSig = id, sig
 					if not UQ.Add(e, target) then UQ.Remove(e.Hash) end
 				end
 			end
@@ -7332,6 +7480,11 @@ function App.RenderInspector(e)
 		U.Button(qa, q and "Update" or "Add to queue", "primary", function()
 			local ok, res = UQ.Add(App.SelEntry, App.QTarget or {})
 			if ok then
+				-- yours now: no group takes it this match
+				local nq = UQ.Find(e.Hash)
+				if nq then nq.Group, nq.GroupSig = nil, nil end
+				UQ.Hand[tostring(e.Hash)] = true
+				UQ.Assign[tostring(e.Hash)] = nil
 				App.Flash((res == "updated" and "Changed: " or "Queued: ") .. e.Name .. " #" .. tostring(e.Hash) .. " to " .. UQ.Text(UQ.Find(e.Hash).Target), T.Good)
 			else
 				App.Flash(res, T.Warn)
@@ -7786,14 +7939,14 @@ do
 	-- by tower type
 	local gp = U.Panel(sc, 3, 6)
 	U.Section(gp, "Upgrade by tower type", 0)
-	U.Text({ Parent = gp, Text = "Set the levels for a tower type and switch it on: every one of your towers of that type below those levels is queued, towers you place later too. Saved for your next matches.",
+	U.Text({ Parent = gp, Text = "Set the levels for a tower type and switch it on: every one of your towers of that type below those levels is queued, towers you place later too. Press Split to send some of them to another path, e.g. 1 Oil Derrick to 4-0 and All the rest to 0-4: towers join in the order you place them and keep their group. Saved for your next matches.",
 		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 	App.UQGroupList = U.Frame({ Parent = gp, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.UQGroupList
 	App.UQGroupRows, App.UQGroupSig = {}, nil
 	local how = U.Panel(sc, 4, 6)
 	U.Section(how, "Adding a tower", 0)
-	U.Text({ Parent = how, Text = "Open one of your towers on the Towers page, pick the level you want on each path under Upgrade queue, then press Add to queue. A tower that's sold or dies leaves the queue. A tower you add yourself keeps your levels, even if its type has its own.",
+	U.Text({ Parent = how, Text = "Open one of your towers on the Towers page, pick the level you want on each path under Upgrade queue, then press Add to queue. A tower that's sold or dies leaves the queue. A tower you add yourself keeps your levels for the match, even after it's done: no group takes it.",
 		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 end
 function App.RenderUpgradeQueue()
@@ -7880,70 +8033,123 @@ function App.RenderUQGroups()
 		table.insert(App.UQGroupRows, { Row = f })
 		return
 	end
-	for i, name in ipairs(types) do
-		local g = UQ.Group(name)
+	local order = 0
+	for _, name in ipairs(types) do
+		local list = UQ.TypeGroups(name)
+		if #list == 0 then list = { { Id = AR.Key(name), G = nil } } end   -- not saved yet
 		local have = App.UQTypeLevels(name)
-		local paths = (have and #have) or (g and #g.Target > 0 and #g.Target) or 2
-		local target, first = {}, {}
-		for p = 1, paths do
-			target[p] = (g and tonumber(g.Target[p])) or (have and have[p]) or 0
-			first[p] = (g and type(g.First) == "table" and tonumber(g.First[p])) or 0
-		end
-		local W = 44 + paths * 104 + 48   -- label, steppers, switch
-		local r = U.Frame({ Parent = App.UQGroupList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 88), LayoutOrder = i })
-		U.Corner(10).Parent = r
-		App.TowerIcon(r, name, 32, { Position = UDim2.fromOffset(10, 10) })
-		U.Text({ Parent = r, Text = name, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(52, 9), Size = UDim2.new(1, -64 - W, 0, 17) })
-		local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(52, 27), Size = UDim2.new(1, -64 - W, 0, 15) })
-		local hint = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Position = UDim2.fromOffset(52, 51), Size = UDim2.new(1, -64 - W, 0, 30), TextWrapped = true, TextTruncate = Enum.TextTruncate.None })
-		local function copy(a) local t = {} for p = 1, paths do t[p] = a[p] end return t end
-		local function showHint()
-			local any, differs = false, false
+		for k, x in ipairs(list) do
+			order += 1
+			local id, g = x.Id, x.G
+			local paths = (have and #have) or (g and #g.Target > 0 and #g.Target) or 2
+			local target, first = {}, {}
 			for p = 1, paths do
-				if math.min(first[p], target[p]) > 0 then any = true end
-				if math.min(first[p], target[p]) ~= target[p] then differs = true end
+				target[p] = (g and tonumber(g.Target[p])) or (#list == 1 and have and have[p]) or 0
+				first[p] = (g and type(g.First) == "table" and tonumber(g.First[p])) or 0
 			end
-			hint.Text = (any and differs) and ("Every " .. name .. " reaches First before any goes past it.") or "First is optional: leave it at 0 to go straight to the goal."
-		end
-		local function save()
-			UQ.SetGroup(name, copy(target), nil, copy(first))
-			App.UQSig = nil
+			local count = tonumber(g and g.Count) or 0   -- 0: all the rest
+			local W = math.max(44 + paths * 104 + 48, 300)   -- label, steppers, switch
+			local r = U.Frame({ Parent = App.UQGroupList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 128), LayoutOrder = order })
+			U.Corner(10).Parent = r
+			App.TowerIcon(r, name, 32, { Position = UDim2.fromOffset(10, 10) })
+			U.Text({ Parent = r, Text = name .. (#list > 1 and ("  ·  group " .. k) or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(52, 9), Size = UDim2.new(1, -64 - W, 0, 17) })
+			local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(52, 27), Size = UDim2.new(1, -64 - W, 0, 15) })
+			local hint = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Position = UDim2.fromOffset(52, 51), Size = UDim2.new(1, -64 - W, 0, 68), TextWrapped = true, TextTruncate = Enum.TextTruncate.None, TextYAlignment = Enum.TextYAlignment.Top })
+			local function copy(a) local t = {} for p = 1, paths do t[p] = a[p] end return t end
+			local function showHint()
+				local any, differs = false, false
+				for p = 1, paths do
+					if math.min(first[p], target[p]) > 0 then any = true end
+					if math.min(first[p], target[p]) ~= target[p] then differs = true end
+				end
+				local who
+				if count > 0 then
+					who = "Takes the first " .. U.Plural(count, name) .. " you place."
+				elseif #list > 1 then
+					who = "Takes every " .. name .. " the other groups don't."
+				else
+					who = "Takes every " .. name .. ". Press Split to send some to another path."
+				end
+				hint.Text = who .. ((any and differs) and " All of them reach First before any goes past it." or " First is optional.")
+			end
+			local function save()
+				UQ.SetGroup(id, name, copy(target), nil, copy(first))
+				App.UQSig = nil
+				showHint()
+			end
+			-- goal row
+			local top = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 8), Size = UDim2.fromOffset(W, 30) })
+			U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = top
+			U.Text({ Parent = top, Text = "Goal", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(36, 30), LayoutOrder = 0 })
+			for p = 1, paths do App.LevelStepper(top, p, target, p, save) end
+			local swHolder = U.Frame({ Parent = top, Size = UDim2.fromOffset(40, 22), LayoutOrder = 10 })
+			U.Switch(swHolder, g ~= nil and g.On, function(v)
+				local ng = UQ.SetGroup(id, name, copy(target), v, copy(first))
+				App.UQSig = nil
+				if v and not UQ.GroupWants(ng) then
+					App.Flash("Pick a goal above 0 for " .. name .. " first", T.Warn)
+				elseif v then
+					local f = UQ.GroupFirst(ng)
+					App.Flash((count > 0 and ("The first " .. U.Plural(count, name)) or ("Every " .. name)) .. (f and (" goes to " .. UQ.Text(f) .. ", then to ") or " goes up to ") .. UQ.Text(target), T.Good)
+				else
+					App.Flash(name .. ": upgrade by type is off", T.Sub)
+				end
+			end)
+			-- first-step row
+			local bottom = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 48), Size = UDim2.fromOffset(W, 30) })
+			U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = bottom
+			U.Text({ Parent = bottom, Text = "First", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(36, 30), LayoutOrder = 0 })
+			for p = 1, paths do App.LevelStepper(bottom, p, first, p, save) end
+			U.Frame({ Parent = bottom, Size = UDim2.fromOffset(40, 22), LayoutOrder = 10 })   -- lines up with the switch above
+			-- How many, Split, Remove
+			local third = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 88), Size = UDim2.fromOffset(W, 30) })
+			U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = third
+			U.Text({ Parent = third, Text = "How many", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(60, 30), LayoutOrder = 0 })
+			local val
+			local function showCount()
+				val.Text = count > 0 and tostring(count) or "All"
+				val.TextColor3 = count > 0 and T.AccentHi or T.Sub
+			end
+			local function saveCount()
+				UQ.SetGroup(id, name, copy(target), nil, copy(first), count > 0 and count or false)
+				App.UQSig = nil
+				showCount()
+				showHint()
+			end
+			-- below 1 is "All" (all the rest)
+			U.Button(third, "-", nil, function() if count > 0 then count -= 1 saveCount() end end, 24, 1)
+			val = U.Text({ Parent = third, Text = "", Font = T.Bold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(28, 30), LayoutOrder = 2 })
+			U.Button(third, "+", nil, function() if count < UQ.COUNT_MAX then count += 1 saveCount() end end, 24, 3)
+			showCount()
+			U.Button(third, "Split", "ghost", function()
+				save()
+				local nid = UQ.AddSplit(name)
+				App.UQGroupSig = nil
+				pcall(App.PageUpdate.Upgrades)
+				App.Flash("Added group " .. UQ.GroupNum(nid) .. " for " .. name .. ": set its goal and How many, then switch it on", T.Good)
+			end, 50, 4)
+			if #list > 1 then
+				U.Button(third, "Remove", "danger", function()
+					UQ.RemoveGroup(id)
+					App.UQGroupSig = nil
+					App.UQSig = nil
+					pcall(App.PageUpdate.Upgrades)
+					App.Flash("Removed " .. name .. " group " .. k, T.Sub)
+				end, 64, 5)
+			end
 			showHint()
+			table.insert(App.UQGroupRows, { Row = r, Sub = sub, Name = name, Id = id })
 		end
-		-- goal row
-		local top = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 8), Size = UDim2.fromOffset(W, 30) })
-		U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = top
-		U.Text({ Parent = top, Text = "Goal", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(36, 30), LayoutOrder = 0 })
-		for p = 1, paths do App.LevelStepper(top, p, target, p, save) end
-		local swHolder = U.Frame({ Parent = top, Size = UDim2.fromOffset(40, 22), LayoutOrder = 10 })
-		U.Switch(swHolder, g ~= nil and g.On, function(v)
-			local ng = UQ.SetGroup(name, copy(target), v, copy(first))
-			App.UQSig = nil
-			if v and not UQ.GroupWants(ng) then
-				App.Flash("Pick a goal above 0 for " .. name .. " first", T.Warn)
-			elseif v then
-				local f = UQ.GroupFirst(ng)
-				App.Flash("Every " .. name .. (f and (" goes to " .. UQ.Text(f) .. ", then to ") or " goes up to ") .. UQ.Text(target), T.Good)
-			else
-				App.Flash(name .. ": upgrade by type is off", T.Sub)
-			end
-		end)
-		-- first-step row
-		local bottom = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 48), Size = UDim2.fromOffset(W, 30) })
-		U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = bottom
-		U.Text({ Parent = bottom, Text = "First", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(36, 30), LayoutOrder = 0 })
-		for p = 1, paths do App.LevelStepper(bottom, p, first, p, save) end
-		U.Frame({ Parent = bottom, Size = UDim2.fromOffset(40, 22), LayoutOrder = 10 })   -- lines up with the switch above
-		showHint()
-		table.insert(App.UQGroupRows, { Row = r, Sub = sub, Name = name })
 	end
 end
 App.PageUpdate.Upgrades = function()
-	-- tower types (rebuilt only when the list or the number of paths changes)
+	-- tower types and their groups (rebuilt only when the list, the groups or the number of paths changes)
 	local gkeys = {}
 	for _, n in ipairs(App.UQGroupTypes()) do
 		local have = App.UQTypeLevels(n)
-		table.insert(gkeys, AR.Key(n) .. ":" .. tostring(have and #have or 0))
+		local ids = {}
+		for _, x in ipairs(UQ.TypeGroups(n)) do table.insert(ids, x.Id) end
+		table.insert(gkeys, AR.Key(n) .. ":" .. tostring(have and #have or 0) .. ":" .. table.concat(ids, ","))
 	end
 	local gsig = table.concat(gkeys, "|")
 	if gsig ~= App.UQGroupSig then
@@ -7951,15 +8157,15 @@ App.PageUpdate.Upgrades = function()
 		App.RenderUQGroups()
 	end
 	for _, x in ipairs(App.UQGroupRows) do
-		if x.Sub and x.Name then
-			local g = UQ.Group(x.Name)
-			local placed, queued = UQ.GroupCounts(x.Name)
+		if x.Sub and x.Id then
+			local g = UQ.Groups()[x.Id]
+			local placed, queued = UQ.GroupCounts(x.Id)
 			local state = "off"
 			if g and g.On then
 				if not UQ.GroupWants(g) then
 					state = "on  ·  pick a goal"
 				else
-					local _, there, count, first = UQ.GroupNow(AR.Key(x.Name), g)
+					local _, there, count, first = UQ.GroupNow(x.Id, g)
 					if first and there < count then
 						state = string.format("first step: %d of %d at %s", there, count, UQ.Text(first))
 					else
@@ -7967,7 +8173,8 @@ App.PageUpdate.Upgrades = function()
 					end
 				end
 			end
-			x.Sub.Text = string.format("%s  ·  %s  ·  %s", placed > 0 and (placed .. " placed") or "none placed", queued .. " queued", state)
+			local cap = tonumber(g and g.Count)
+			x.Sub.Text = string.format("%s  ·  %s  ·  %s", cap and (placed .. " of " .. cap .. " in it") or (placed .. " in it"), queued .. " queued", state)
 		end
 	end
 	local keys = {}
@@ -10023,9 +10230,10 @@ function App.Report()
 	for _, g in ipairs(App.Goals) do table.insert(out, "  " .. g.Label .. "  $" .. tostring(App.GoalCost(g))) end
 	table.insert(out, "")
 	table.insert(out, string.format("UPGRADE QUEUE  on=%s  bought=%d", tostring(Cfg.UpgradeQueue), UQ.Bought))
-	for _, g in pairs(UQ.Groups()) do
+	for id, g in pairs(UQ.Groups()) do
 		local f = UQ.GroupFirst(g)
-		table.insert(out, string.format("  by type: %s -> %s%s  %s", g.Name, f and (UQ.Text(f) .. " first, then ") or "", UQ.Text(g.Target), g.On and "on" or "off"))
+		local placed = UQ.GroupCounts(id)
+		table.insert(out, string.format("  by type: %s [%s] %s -> %s%s  %s  (%d in it)", g.Name, id, UQ.CountText(g), f and (UQ.Text(f) .. " first, then ") or "", UQ.Text(g.Target), g.On and "on" or "off", placed))
 	end
 	for i, q in ipairs(UQ.List) do
 		local cur = AR.FindByHash(q.Hash)

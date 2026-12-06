@@ -43,6 +43,27 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.8.4
+One tower type, different paths. Not tested in a match yet.
+
+**New**
+- **Split** (Upgrades page, Upgrade by tower type). Each tower type can now have several groups, each with its own goal and **How many**. For example, Oil Derrick group 1: **4-0**, How many **1**. Group 2: **0-4**, How many **All** (all the rest).
+  - Towers join groups in the order you place them. Groups with a number fill first, then **All** takes the rest. The first derrick goes top path and every later one goes bottom path.
+  - A tower keeps its group for the whole match, so it's never sent to a path it can't take. If it's sold or dies, the next new one takes its place.
+  - A new split can take a tower from **All** only if that tower hasn't been upgraded yet.
+  - Each group has its own **First** step. "First" only waits for the towers in that group.
+  - After a reload mid-match, towers that were already upgraded go back into a group whose goal they can still reach.
+  - Lowering **How many** takes the last-placed towers out of that group. A tower that fits no group is left alone.
+  - **Remove** deletes a group once a type has more than one.
+
+**Fixed**
+- A tower you queue by hand is yours for the match. Before, once it finished and left the queue, its type's group could take it and upgrade it further.
+
+**Changed**
+- Each group row shows how many towers are in it (e.g. "1 of 1 in it"), not every tower of that type.
+- Copy report lists each group with its How many and how many towers are in it.
+- Saved groups from before keep working. They count as **All**.
+
 ### 1.8.3
 The party speed vote is built in.
 
