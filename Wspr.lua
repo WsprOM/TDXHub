@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.9.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.10.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -88,12 +88,13 @@ local Cfg = {
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
 	ReplaySkips = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
+	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false,
 	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join",
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
-local FLEX = { GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", Pinned = "table", WinPos = "table" }
+local FLEX = { AbilityBarPos = "table", GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", Pinned = "table", WinPos = "table" }
 local LISTS = { AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
@@ -125,6 +126,14 @@ function Store.Accept(k, v)
 		return true
 	end
 	if k == "UQGroups" then return validGroups(v) end
+	if k == "AbilityKeys" then
+		-- "EDJ · Encore" -> { K = "F", All = true (optional) }
+		if type(v) ~= "table" then return false end
+		for name, b in pairs(v) do
+			if type(name) ~= "string" or type(b) ~= "table" or type(b.K) ~= "string" or (b.All ~= nil and type(b.All) ~= "boolean") then return false end
+		end
+		return true
+	end
 	if MAPS[k] then
 		if type(v) ~= "table" then return false end
 		for i, x in pairs(v) do if type(i) ~= "string" or type(x) ~= "number" then return false end end
@@ -6358,7 +6367,7 @@ function App.Own(o)
 end
 App.Host = App.Parent()
 do
-	local OLD = { Wspr = 1, WsprLobby = 1, WsprHud = 1, WsprToasts = 1, WsprWorld = 1, WsprTag = 1, Eleven = 1, ElevenLobby = 1, ElevenHud = 1, ElevenToasts = 1, ElevenWorld = 1, ElevenTag = 1, PrismHolo = 1, PrismHoloWorld = 1, PrismTag = 1, PrismHUD = 1 }
+	local OLD = { WsprGuide = 1, WsprAbilityBar = 1, Wspr = 1, WsprLobby = 1, WsprHud = 1, WsprToasts = 1, WsprWorld = 1, WsprTag = 1, Eleven = 1, ElevenLobby = 1, ElevenHud = 1, ElevenToasts = 1, ElevenWorld = 1, ElevenTag = 1, PrismHolo = 1, PrismHoloWorld = 1, PrismTag = 1, PrismHUD = 1 }
 	for _, old in ipairs(App.Host:GetChildren()) do if OLD[old.Name] then pcall(function() old:Destroy() end) end end
 end
 App.Root = U.New("ScreenGui", { Name = "Wspr", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 60 })
@@ -8094,9 +8103,12 @@ do
 	App.BindSwitch("AutoAbility", (U.Switch(slot, Cfg.AutoAbility, function(v) App.SetOption("AutoAbility", v, true) end)))
 	App.OptionSwitch(hero, "Chain the same ability", "Towers with the same ability take turns over its cooldown, so the effect never drops.", "ChainAbilities", 2)
 	App.ABCount = U.Text({ Parent = hero, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 3 })
+	App.OptionSwitch(hero, "Ability hotbar", "Your abilities with a key, at the bottom of the screen: cooldowns, how many are ready, click to use. Drag it by its handle.", "AbilityBar", 4)
 	local list = U.Panel(sc, 2, 4)
 	U.Section(list, "Your towers' abilities", 0)
-	App.ABList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
+	U.Text({ Parent = list, Text = "Set key, then press a key: in a match it uses that ability right away, no tower to click. One: the next tower that's ready; All: every ready one. An ability you aim starts the game's own aiming, then you click the spot. Backspace clears a key.",
+		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
+	App.ABList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.ABList
 	App.ABRows, App.ABSig = {}, nil
 end
@@ -8112,11 +8124,35 @@ function App.RenderAbilities(groups)
 		local r = U.Frame({ Parent = App.ABList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
 		U.Corner(10).Parent = r
 		App.TowerIcon(r, g.Tower, 30, { Position = UDim2.new(0, 10, 0.5, -15) })
-		U.Text({ Parent = r, Text = g.Name, Font = T.Bold, TextSize = 13, TextColor3 = g.Auto and T.Text or T.Sub, Position = UDim2.fromOffset(50, 7), Size = UDim2.new(1, -200, 0, 17) })
-		local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(50, 25), Size = UDim2.new(1, -200, 0, 15) })
-		local right = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(160, 24) })
+		U.Text({ Parent = r, Text = g.Name, Font = T.Bold, TextSize = 13, TextColor3 = g.Auto and T.Text or T.Sub, Position = UDim2.fromOffset(50, 7), Size = UDim2.new(1, -370, 0, 17) })
+		local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(50, 25), Size = UDim2.new(1, -370, 0, 15) })
+		local right = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(330, 30) })
 		U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
 		local pill = U.Pill(right, "", T.Sub, 1)
+		do
+			local key = g.Key
+			local b = AB.BindOf(key)
+			local kb
+			kb = U.Button(right, b and ("Key  " .. AB.KeyShort(b.K)) or "Set key", b and "primary" or nil, function()
+				if App.ABBind and App.ABBind.Key == key then
+					App.ABBind = nil
+					App.ABSig = nil
+					pcall(App.PageUpdate.Abilities)
+					return
+				end
+				App.ABBind = { Key = key, At = os.clock() }
+				kb.Text = "Press a key"
+				App.Flash("Press the key for " .. g.Name .. " (Esc cancels, Backspace clears)", T.Accent)
+			end, 92, 5)
+			U.Button(right, (b and b.All) and "All" or "One", "ghost", function()
+				local cur = AB.BindOf(key)
+				if not cur then App.Flash("Set a key first", T.Sub) return end
+				AB.SetBind(key, cur.K, not cur.All)
+				App.ABSig = nil
+				pcall(App.PageUpdate.Abilities)
+				App.Flash(g.Name .. ": " .. (cur.All and "one tower per press (the next one that's ready)" or "every ready tower at once"), T.Good)
+			end, 44, 6)
+		end
 		if g.Auto then
 			local key = g.Key
 			U.Switch(right, AB.Allowed(key), function(v)
@@ -8130,7 +8166,10 @@ end
 App.PageUpdate.Abilities = function()
 	local groups = AB.Collect()
 	local keys = {}
-	for _, g in ipairs(groups) do table.insert(keys, g.Key .. (g.Auto and "+" or "-")) end
+	for _, g in ipairs(groups) do
+		local b = AB.BindOf(g.Key)
+		table.insert(keys, g.Key .. (g.Auto and "+" or "-") .. (b and (b.K .. (b.All and "a" or "")) or ""))
+	end
 	local sig = table.concat(keys, "|")
 	if sig ~= App.ABSig then
 		App.ABSig = sig
@@ -10549,6 +10588,10 @@ end
 --// INPUT
 --// ==========================================================
 On(S.UserInputService.InputBegan, function(input, gp)
+	if App.ABBind and input.UserInputType == Enum.UserInputType.Keyboard then
+		App.ABBindKey(input.KeyCode.Name)
+		return
+	end
 	local bind = App.Binding
 	if bind and input.UserInputType == Enum.UserInputType.Keyboard then
 		App.Binding = nil
@@ -10557,6 +10600,7 @@ On(S.UserInputService.InputBegan, function(input, gp)
 		local LABEL = { ToggleKey = "Show / hide", UnloadKey = "Quit", GuideKey = "Guide: next step" }
 		local clash
 		for k, what in pairs(WHAT) do if k ~= bind.Key and Cfg[k] == name then clash = what end end
+		if not clash and AB.KeyOwner(name) then clash = "use " .. AB.KeyOwner(name) end
 		if name == "Escape" or name == "Unknown" then
 			App.Flash("Key unchanged", T.Sub)
 		elseif clash then
@@ -10591,6 +10635,8 @@ On(S.UserInputService.InputBegan, function(input, gp)
 		GD.Next()
 		return
 	end
+	-- ability keys work even when the game also uses the key (not while typing in chat)
+	if input.UserInputType == Enum.UserInputType.Keyboard and not Live.Lobby and AB.OnKey(input.KeyCode.Name) then return end
 	if input.KeyCode == Enum.KeyCode.Escape then
 		if App.Mode then
 			App.EndPick()
@@ -11494,6 +11540,319 @@ function GD.Frame(C, t, dt)
 		GD.Glow.OutlineTransparency = p * 0.3
 	end
 end
+--// ==========================================================
+--// ABILITY KEYS: one key per ability ("EDJ · Encore" on F). The key uses it straight away, no tower to click
+--// first. With several towers of that kind: the next one that's ready (or all of them). An ability you aim
+--// (Jet Trooper's relocate) starts the game's own aiming, as if you clicked its icon: then you click the spot.
+--// ==========================================================
+AB.KEYS_SHORT = { One = "1", Two = "2", Three = "3", Four = "4", Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9", Zero = "0",
+	LeftBracket = "[", RightBracket = "]", Semicolon = ";", Quote = "'", Comma = ",", Period = ".", Slash = "/", BackSlash = "\\",
+	Minus = "-", Equals = "=", Backquote = "`", LeftShift = "LShift", RightShift = "RShift", LeftControl = "LCtrl", RightControl = "RCtrl",
+	LeftAlt = "LAlt", RightAlt = "RAlt", Space = "Space", Tab = "Tab", CapsLock = "Caps" }
+function AB.KeyShort(name) return AB.KEYS_SHORT[name] or tostring(name) end
+function AB.Binds()
+	if type(Cfg.AbilityKeys) ~= "table" then Cfg.AbilityKeys = {} end
+	return Cfg.AbilityKeys
+end
+function AB.BindOf(key) return AB.Binds()[key] end
+-- which ability a key is for (nil if none)
+function AB.KeyOwner(name)
+	for k, b in pairs(AB.Binds()) do if b.K == name then return k end end
+	return nil
+end
+function AB.SetBind(key, name, all)
+	local b = AB.Binds()
+	if name == nil then b[key] = nil
+	else b[key] = { K = name, All = all and true or nil } end
+	Store.Save()
+	App.ABarSig = nil
+end
+-- the game's own ability icon for this ability (the ones on the left of the screen), if there is one
+AB.BtnCache = {}
+function AB.IconOf(ab)
+	for _, k in ipairs({ "Icon", "Image", "IconId", "ImageId", "Thumbnail" }) do
+		local v = rawget(ab, k)
+		if type(v) == "string" and v ~= "" then return v end
+		if type(v) == "number" then return "rbxassetid://" .. v end
+	end
+	return nil
+end
+function AB.Shown(o)
+	while o and o:IsA("GuiObject") do
+		if not o.Visible then return false end
+		o = o.Parent
+	end
+	return true
+end
+function AB.FindButton(g, ab)
+	local c = AB.BtnCache[g.Key]
+	if c and c.Parent and AB.Shown(c) then return c end
+	local pg = LP:FindFirstChildOfClass("PlayerGui")
+	if not pg then return nil end
+	local names = {}
+	for _, n in ipairs({ g.Name, rawget(ab, "Name"), rawget(ab, "DisplayName") }) do
+		if type(n) == "string" and n ~= "" then names[AR.Key(n)] = true end
+	end
+	local icon = AB.IconOf(ab)
+	local iconNum = icon and string.match(icon, "%d+")
+	local function matches(o)
+		if names[AR.Key(o.Name)] then return true end
+		if (o:IsA("TextLabel") or o:IsA("TextButton")) and names[AR.Key(o.Text)] then return true end
+		if iconNum and (o:IsA("ImageLabel") or o:IsA("ImageButton")) and string.match(o.Image, "%d+") == iconNum then return true end
+		return false
+	end
+	for _, o in ipairs(pg:GetDescendants()) do
+		if o:IsA("GuiButton") and not App.Own(o) and AB.Shown(o) then
+			local hit = matches(o)
+			if not hit then
+				for _, d in ipairs(o:GetDescendants()) do if matches(d) then hit = true break end end
+			end
+			if hit then AB.BtnCache[g.Key] = o return o end
+		end
+	end
+	return nil
+end
+-- press a game button the way a click does (its own handlers run)
+function AB.PressButton(btn)
+	if typeof(getconnections) == "function" then
+		for _, sig in ipairs({ "Activated", "MouseButton1Click", "MouseButton1Down" }) do
+			local okS, signal = pcall(function() return btn[sig] end)
+			local okC, conns = false, nil
+			if okS and signal then okC, conns = pcall(getconnections, signal) end
+			local fired = false
+			if okC and type(conns) == "table" then
+				for _, c in ipairs(conns) do if pcall(function() c:Fire() end) then fired = true end end
+			end
+			if fired then return true end
+		end
+	end
+	if typeof(firesignal) == "function" then
+		for _, sig in ipairs({ "Activated", "MouseButton1Click" }) do
+			if pcall(firesignal, btn[sig]) then return true end
+		end
+	end
+	return false
+end
+-- use one ability now. Aimed ones try the game's icon first (that's what starts its aiming), others Use()
+function AB.UseNow(g, ab)
+	local function direct()
+		local ok, res = pcall(function() return ab:Use() end)
+		return ok and res ~= false, ok and res or res
+	end
+	local function button()
+		local b = AB.FindButton(g, ab)
+		return b ~= nil and AB.PressButton(b)
+	end
+	local how
+	if g.Auto then
+		local ok = direct()
+		how = ok and "use" or (button() and "button") or nil
+	else
+		how = (button() and "button") or (direct() and "use") or nil
+	end
+	if how then
+		AB.Used += 1
+		AB.LastUsed = os.clock()
+		if not AB.HowSeen[g.Key] then
+			AB.HowSeen[g.Key] = how
+			Con.Log("INFO", "ability key: " .. g.Key .. " works through " .. (how == "use" and "the ability itself" or "the game's ability icon"))
+		end
+	else
+		Con.Log("WARN", "ability key: couldn't use " .. g.Key)
+	end
+	return how ~= nil
+end
+AB.HowSeen = {}
+-- a key was pressed: true if it was an ability key (so nothing else uses it)
+function AB.OnKey(name)
+	local key = AB.KeyOwner(name)
+	if not key then return false end
+	if S.UserInputService:GetFocusedTextBox() then return false end   -- typing in chat
+	AB.Fire(key, true)
+	return true
+end
+function AB.Fire(key, fromKey)
+	local g
+	for _, x in ipairs(AB.Collect()) do if x.Key == key then g = x break end end
+	local b = AB.BindOf(key) or {}
+	local label = string.match(key, "·%s*(.+)$") or key
+	if not g then App.Flash("No " .. (string.match(key, "^(.-)%s*·") or "tower") .. " with " .. label .. " placed", T.Sub) return false end
+	local ready, soonest = {}, math.huge
+	for _, ab in ipairs(g.Items) do
+		if not AB.Busy[ab] and AB.Ready(ab) then table.insert(ready, ab) else soonest = math.min(soonest, AB.Cooldown(ab)) end
+	end
+	if #ready == 0 then
+		App.Flash(label .. (soonest < math.huge and soonest > 0 and (" ready in " .. math.ceil(soonest) .. "s") or " isn't ready"), T.Sub)
+		App.ABarPop(key, false)
+		return false
+	end
+	local list = b.All and ready or { ready[1] }
+	for _, ab in ipairs(list) do
+		AB.Busy[ab] = true
+		task.spawn(function()
+			Perf.Sent()
+			AB.UseNow(g, ab)
+			task.wait(0.6)
+			AB.Busy[ab] = nil
+		end)
+	end
+	App.ABarPop(key, true)
+	return true
+end
+
+-- ---------- the hotbar: your bound abilities at the bottom of the screen ----------
+App.ABarGui = U.New("ScreenGui", { Name = "WsprAbilityBar", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 58 })
+table.insert(App.Guis, App.ABarGui)
+App.ABar = U.Frame({ Parent = App.ABarGui, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -140), Size = UDim2.fromOffset(0, 70), AutomaticSize = Enum.AutomaticSize.X })
+U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Bottom).Parent = App.ABar
+App.ABarSlots, App.ABarSig = {}, nil
+if type(Cfg.AbilityBarPos) == "table" then
+	App.ABar.Position = UDim2.new(0, tonumber(Cfg.AbilityBarPos[1]) or 0, 0, tonumber(Cfg.AbilityBarPos[2]) or 0)
+end
+function App.ABarBuild()
+	for _, s in pairs(App.ABarSlots) do pcall(function() s.F:Destroy() end) end
+	App.ABarSlots = {}
+	if App.ABarGrip then App.ABarGrip:Destroy() App.ABarGrip = nil end
+	local list = {}
+	for key, b in pairs(AB.Binds()) do table.insert(list, { Key = key, B = b }) end
+	table.sort(list, function(a, b) return a.B.K < b.B.K end)
+	if #list == 0 then return end
+	-- a grip to drag the bar
+	local grip = U.Text({ Class = "TextButton", Parent = App.ABar, Text = "", BackgroundColor3 = T.Card, BackgroundTransparency = 0.25, Size = UDim2.fromOffset(14, 58), LayoutOrder = 0 })
+	App.ABarGrip = grip
+	U.Corner(7).Parent = grip
+	for i = 1, 3 do
+		local d = U.Frame({ Parent = grip, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, (i - 2) * 9), Size = UDim2.fromOffset(4, 4) })
+		U.Corner(UDim.new(1, 0)).Parent = d
+	end
+	grip.InputBegan:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+		local abs = App.ABar.AbsolutePosition
+		local sz = App.ABar.AbsoluteSize
+		App.ABarDrag = { From = Vector2.new(input.Position.X, input.Position.Y), Pos = Vector2.new(abs.X + sz.X * 0.5, abs.Y + sz.Y) }
+		local c
+		c = input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				App.ABarDrag = nil
+				c:Disconnect()
+				local p = App.ABar.Position
+				Cfg.AbilityBarPos = { p.X.Offset, p.Y.Offset }
+				Store.Save()
+			end
+		end)
+	end)
+	for i, x in ipairs(list) do
+		local key = x.Key
+		local tower = string.match(key, "^(.-)%s*·") or key
+		local f = U.Text({ Class = "TextButton", Parent = App.ABar, Text = "", BackgroundColor3 = T.Card, BackgroundTransparency = 0.08, Size = UDim2.fromOffset(58, 58), LayoutOrder = i })
+		U.Corner(14).Parent = f
+		local st = U.New("UIStroke", { Parent = f, Thickness = 2, Color = T.Accent, Transparency = 0.6 })
+		local sc = U.New("UIScale", { Parent = f, Scale = 1 })
+		local icon = App.TowerIcon(f, tower, 42, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
+		-- cooldown: a dark curtain that slides up as it charges, and the seconds left
+		local curtain = U.Frame({ Parent = f, BackgroundColor3 = T.Ink, BackgroundTransparency = 0.35, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.fromScale(1, 0), ZIndex = 3 })
+		U.Corner(14).Parent = curtain
+		local cd = U.Text({ Parent = f, Text = "", Font = T.Black, TextSize = 15, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 4 })
+		U.New("UIStroke", { Parent = cd, Color = T.Ink, Thickness = 1.5, Transparency = 0.2 })
+		local kc = U.Text({ Parent = f, Text = AB.KeyShort(x.B.K), Font = T.Black, TextSize = 11, TextColor3 = T.White, BackgroundColor3 = T.Accent, BackgroundTransparency = 0,
+			TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 4, 0, -4), Size = UDim2.fromOffset(math.max(18, U.TextWidth(AB.KeyShort(x.B.K), 11, T.Black) + 10), 18), ZIndex = 5, TextTruncate = Enum.TextTruncate.None })
+		U.Corner(UDim.new(1, 0)).Parent = kc
+		local count = U.Text({ Parent = f, Text = "", Font = T.Black, TextSize = 10, TextColor3 = T.Text, BackgroundColor3 = T.Raised, BackgroundTransparency = 0,
+			TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, -4, 1, 4), Size = UDim2.fromOffset(22, 16), ZIndex = 5, Visible = false })
+		U.Corner(UDim.new(1, 0)).Parent = count
+		f.MouseButton1Click:Connect(function() AB.Fire(key) end)
+		App.ABarSlots[key] = { F = f, Stroke = st, Scale = sc, Curtain = curtain, Cd = cd, Count = count, Icon = icon }
+	end
+end
+-- a press: a little squash, green when it fired, a shake of grey when it wasn't ready
+function App.ABarPop(key, ok)
+	local s = App.ABarSlots[key]
+	if not s then return end
+	s.Scale.Scale = ok and 0.84 or 0.94
+	U.Tween(s.Scale, ok and 0.35 or 0.2, { Scale = 1 }, ok and Enum.EasingStyle.Back or Enum.EasingStyle.Quad)
+	if ok then
+		s.Stroke.Color, s.Stroke.Transparency = T.Good, 0
+		U.Tween(s.Stroke, 0.5, { Transparency = 0.6 })
+		task.delay(0.5, function() if s.Stroke.Parent then s.Stroke.Color = T.Accent end end)
+	end
+end
+function App.ABarTick(t)
+	local show = Cfg.AbilityBar and not Live.Lobby and next(AB.Binds()) ~= nil
+	App.ABarGui.Enabled = show and true or false
+	if not show then return end
+	local keys = {}
+	for k, b in pairs(AB.Binds()) do table.insert(keys, k .. "=" .. b.K) end
+	table.sort(keys)
+	local sig = table.concat(keys, "|")
+	if sig ~= App.ABarSig then
+		App.ABarSig = sig
+		App.ABarBuild()
+	end
+	local byKey = {}
+	for _, g in ipairs(AB.Collect()) do byKey[g.Key] = g end
+	for key, s in pairs(App.ABarSlots) do
+		local g = byKey[key]
+		local ready, soonest = 0, math.huge
+		if g then
+			for _, ab in ipairs(g.Items) do
+				if AB.Ready(ab) then ready += 1 else soonest = math.min(soonest, AB.Cooldown(ab)) end
+			end
+		end
+		local full = g and AB.FullCooldown(g) or 0
+		local frac = (not g) and 1 or (ready > 0 and 0 or (full > 0 and soonest < math.huge and math.clamp(soonest / full, 0, 1) or 1))
+		s.Curtain.Size = UDim2.fromScale(1, frac)
+		s.Cd.Text = (g and ready == 0 and soonest < math.huge and soonest > 0) and tostring(math.ceil(soonest)) or ""
+		s.Count.Visible = g ~= nil and #g.Items > 1
+		if g then s.Count.Text = ready .. "/" .. #g.Items end
+		s.F.BackgroundTransparency = g and 0.08 or 0.5
+		if ready > 0 and s.Stroke.Color ~= T.Good then
+			s.Stroke.Transparency = 0.15 + (math.sin(t * 5) + 1) * 0.2   -- ready: it breathes
+		elseif ready == 0 and s.Stroke.Color ~= T.Good then
+			s.Stroke.Transparency = 0.75
+		end
+	end
+end
+On(S.UserInputService.InputChanged, function(input)
+	local d = App.ABarDrag
+	if d and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local p = d.Pos + (Vector2.new(input.Position.X, input.Position.Y) - d.From)
+		App.ABar.AnchorPoint = Vector2.new(0.5, 1)
+		App.ABar.Position = UDim2.fromOffset(p.X, p.Y)
+	end
+end)
+do
+	local t0, nextT = os.clock(), 0
+	On(S.RunService.RenderStepped, function()
+		if not Live.Alive then return end
+		local now = os.clock()
+		if now < nextT then return end
+		nextT = now + 0.1
+		pcall(App.ABarTick, now - t0)
+	end)
+end
+-- picking a key for an ability: the next key you press (Esc cancels, Backspace clears)
+function App.ABBindKey(name)
+	local bind = App.ABBind
+	App.ABBind = nil
+	if not bind then return end
+	local label = string.match(bind.Key, "·%s*(.+)$") or bind.Key
+	if name == "Escape" or name == "Unknown" then
+		App.Flash("Key unchanged", T.Sub)
+	elseif name == "Backspace" or name == "Delete" then
+		AB.SetBind(bind.Key, nil)
+		App.Flash(label .. " has no key now", T.Sub)
+	elseif name == Cfg.ToggleKey or name == Cfg.UnloadKey or name == Cfg.GuideKey then
+		App.Flash(name .. " is one of Wspr's own keys (Settings > Keyboard)", T.Warn)
+	else
+		local other = AB.KeyOwner(name)
+		if other and other ~= bind.Key then AB.SetBind(other, nil) end
+		local old = AB.BindOf(bind.Key)
+		AB.SetBind(bind.Key, name, old and old.All)
+		App.Flash(label .. " is on " .. AB.KeyShort(name) .. (other and other ~= bind.Key and ("  (taken from " .. other .. ")") or ""), T.Good)
+	end
+	App.ABSig = nil
+	pcall(App.PageUpdate.Abilities)
+end
 -- the Guide buttons (Strategy page, battle log)
 function App.StartGuide(rec, title)
 	local ok, why = GD.Start(rec, title)
@@ -11521,7 +11880,7 @@ G.Wspr = {
 		pcall(App.Unfocus)
 		pcall(Store.Flush)
 		for _, t in pairs(App.Tags) do pcall(function() t.Gui:Destroy() end) end
-		for _, g in ipairs({ App.Root, App.ToastGui, App.Hud, App.World }) do pcall(function() g:Destroy() end) end
+		for _, g in ipairs({ App.Root, App.ToastGui, App.Hud, App.World, App.ABarGui }) do pcall(function() g:Destroy() end) end
 		print("[Wspr] unloaded")
 	end,
 	Hash = Hash, Registry = Reg, Containers = D.Containers, Version = VERSION, AR = AR, AB = AB, App = App, Con = Con, Cfg = Cfg, Tele = Tele, D = D, UQ = UQ, SR = SR, VS = VS, AJ = AJ,
@@ -11531,6 +11890,7 @@ App.Root.Parent = App.Host
 App.ToastGui.Parent = App.Host
 App.Hud.Parent = App.Host
 App.World.Parent = App.Host
+App.ABarGui.Parent = App.Host
 App.Go(Cfg.Page)
 
 Con.Log("INFO", "Wspr " .. VERSION .. " loaded  ·  " .. Cfg.ToggleKey .. " hides  ·  " .. Cfg.UnloadKey .. " quits")

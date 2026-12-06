@@ -45,6 +45,20 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.10.0
+Ability keys: one key per ability, like TDS. Not tested in a match yet. Everything else is unchanged.
+
+**New**
+- **A key for every ability** (Abilities page). Press **Set key** on an ability (EDJ's Encore, a Medic's, Jet Trooper's relocate...), then press any key. In a match that key uses the ability straight away, with no tower to click first.
+  - **One / All:** with several towers of that kind, **One** uses the next tower that's ready (press again for the next), and **All** uses every ready one at once.
+  - **Aimed abilities** (Jet Trooper's relocate): the key starts the game's own aiming, as if you clicked its icon on the left, then you click the spot yourself.
+  - Not ready? You get "Encore ready in 12s".
+  - Keys work even if the game also uses that key, but never while you're typing in chat.
+  - Keys are saved by tower and ability name, so they work in every match.
+  - Backspace clears a key. A key already used by another ability moves to the new one. Wspr's own keys (show / hide, quit, guide) can't be taken.
+- **Ability hotbar** (on by default, switch on the Abilities page): your abilities with a key, shown at the bottom of the screen. Each shows its key, a cooldown curtain with the seconds left, how many towers are ready ("2/3"), and a breathing glow when ready. Pressing squashes it with a green flash. Click a slot to use it too. Drag it by its handle and it stays there.
+- Abilities you use with a key are recorded in Record and the battle log, like ones you click.
+
 ### 1.9.0
 Guide mode: a strategy you play yourself, step by step. Not tested in a match yet. Replays, Auto and everything else are unchanged.
 
