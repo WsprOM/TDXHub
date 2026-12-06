@@ -15,12 +15,12 @@
 	     model, its level and whether it's yours. Tower folders are read the same way as a fallback.
 	  An upgrade that swaps a model simply appears as the new model on the next refresh.
 
-	Controls:  RightShift = hide / show    End = unload    red light (click twice) = unload
-	           yellow = minimise    green = zoom    drag the title area to move    Esc = cancel / unfocus
+	Controls:  RightShift = hide / show    End = unload    × top right (click twice) = unload
+	           – = minimise    ⛶ = bigger window    drag the top strip, sidebar or a page header to move    Esc = cancel / unfocus
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.7.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.8.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -43,7 +43,7 @@ local S = setmetatable({}, { __index = function(t, k) local s = game:GetService(
 while not S.Players.LocalPlayer do S.Players:GetPropertyChangedSignal("LocalPlayer"):Wait() end
 local LP = S.Players.LocalPlayer
 local Live = { Conns = {}, Alive = true, Start = os.clock() }
-local Con, Hash, D, Reg, Tele, App, AR, AB, UQ, SR, VS, AJ = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+local Con, Hash, D, Reg, Tele, App, AR, AB, UQ, SR, VS, AJ, BL = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 local function On(sig, fn) local c = sig:Connect(fn) table.insert(Live.Conns, c) return c end
 -- what Wspr costs: its own work each frame (ms) and the requests it sends the game, over the last minute.
 -- Shown on the About page and in Copy Report.
@@ -83,18 +83,33 @@ end
 local Cfg = {
 	ToggleKey = "RightShift", UnloadKey = "End", TowerPics = true, Tags = true, Glow = true, SpyLog = false, AutoReplace = false, ReUpgrade = true, ReplaceSold = false,
 	WaveSource = false, PlaceFormat = false, SellFormat = false, AutoAbility = false, AbilityOff = {}, StatusHud = true, HudPos = false,
-	ARSkip = {}, ARMinCash = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
-	Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, UpgradeQueue = true, ChainAbilities = true, ReplayWaves = true, LoadAfterTeleport = true,
+	ARSkip = {}, ARMinCash = {}, UQGroups = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
+	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, UpgradeQueue = true, ChainAbilities = true, ReplayWaves = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
+	ReplaySkips = true, ReplaySpeed = true, ReplaySkipMissing = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
+	BattleLog = true, BattleKeep = 20, LastJoin = false,
 	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join",
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
-local FLEX = { WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", Pinned = "table", WinPos = "table" }
+local FLEX = { AutoPlay = "string", LastJoin = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", Pinned = "table", WinPos = "table" }
 local LISTS = { AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
+-- upgrade groups: tower key -> { Name = "Refractor", Target = { 2, 5 }, First = { 2, 4 } (optional), On = true }
+local function validGroups(v)
+	if type(v) ~= "table" then return false end
+	for k, g in pairs(v) do
+		if type(k) ~= "string" or type(g) ~= "table" or type(g.Name) ~= "string" or type(g.Target) ~= "table" or type(g.On) ~= "boolean" then return false end
+		for i, n in pairs(g.Target) do if type(i) ~= "number" or type(n) ~= "number" then return false end end
+		if g.First ~= nil then
+			if type(g.First) ~= "table" then return false end
+			for i, n in pairs(g.First) do if type(i) ~= "number" or type(n) ~= "number" then return false end end
+		end
+	end
+	return true
+end
 local Store = { File = "Wspr.json", OldFile = "Eleven.json" }
 Store.Can = typeof(writefile) == "function" and typeof(readfile) == "function" and typeof(isfile) == "function"
 -- a hand-edited or broken settings file must never break Wspr: only values of the right type are taken
@@ -107,6 +122,7 @@ function Store.Accept(k, v)
 		for i, x in pairs(v) do if type(i) ~= "number" or type(x) ~= "string" then return false end end
 		return true
 	end
+	if k == "UQGroups" then return validGroups(v) end
 	if MAPS[k] then
 		if type(v) ~= "table" then return false end
 		for i, x in pairs(v) do if type(i) ~= "string" or type(x) ~= "number" then return false end end
@@ -174,21 +190,55 @@ local T = {
 	-- states
 	Good = rgb(52, 211, 153), Warn = rgb(251, 191, 36), Bad = rgb(248, 113, 113), Info = rgb(56, 189, 248),
 	ACCENTS = {
-		{ "Iris", rgb(124, 108, 255) }, { "Ocean", rgb(59, 130, 246) }, { "Mint", rgb(45, 212, 167) },
-		{ "Sunset", rgb(255, 138, 76) }, { "Rose", rgb(255, 92, 138) },
+		{ "Iris", rgb(124, 108, 255) }, { "Ocean", rgb(59, 130, 246) }, { "Cyan", rgb(34, 211, 238) }, { "Mint", rgb(45, 212, 167) },
+		{ "Lime", rgb(132, 204, 22) }, { "Gold", rgb(232, 170, 20) }, { "Sunset", rgb(255, 138, 76) }, { "Rose", rgb(255, 92, 138) },
+	},
+	-- colour themes: the surfaces and text. Each one comes with an accent that suits it (you can change the accent after)
+	THEMES = {
+		{ Name = "Midnight", Accent = "Iris", Bg = rgb(14, 15, 20), Side = rgb(18, 19, 25), Card = rgb(24, 25, 33), Raised = rgb(33, 35, 45), Hover = rgb(41, 43, 55),
+			Ink = rgb(8, 9, 13), Text = rgb(242, 243, 248), Sub = rgb(160, 164, 182), Muted = rgb(108, 112, 132) },
+		{ Name = "Graphite", Accent = "Ocean", Bg = rgb(18, 18, 18), Side = rgb(23, 23, 23), Card = rgb(30, 30, 30), Raised = rgb(40, 40, 40), Hover = rgb(50, 50, 50),
+			Ink = rgb(10, 10, 10), Text = rgb(240, 240, 240), Sub = rgb(165, 165, 165), Muted = rgb(115, 115, 115) },
+		{ Name = "OLED", Accent = "Mint", Bg = rgb(0, 0, 0), Side = rgb(6, 6, 8), Card = rgb(13, 13, 16), Raised = rgb(24, 24, 28), Hover = rgb(34, 34, 40),
+			Ink = rgb(0, 0, 1), Text = rgb(245, 245, 250), Sub = rgb(155, 155, 165), Muted = rgb(100, 100, 110) },
+		{ Name = "Abyss", Accent = "Cyan", Bg = rgb(10, 16, 28), Side = rgb(13, 21, 36), Card = rgb(18, 28, 46), Raised = rgb(26, 39, 62), Hover = rgb(34, 49, 76),
+			Ink = rgb(5, 9, 17), Text = rgb(232, 240, 255), Sub = rgb(146, 166, 198), Muted = rgb(96, 114, 145) },
+		{ Name = "Forest", Accent = "Lime", Bg = rgb(12, 20, 16), Side = rgb(15, 25, 20), Card = rgb(20, 33, 27), Raised = rgb(29, 46, 38), Hover = rgb(37, 57, 47),
+			Ink = rgb(6, 12, 9), Text = rgb(234, 245, 238), Sub = rgb(150, 177, 162), Muted = rgb(101, 127, 113) },
+		{ Name = "Nebula", Accent = "Rose", Bg = rgb(20, 14, 30), Side = rgb(25, 18, 37), Card = rgb(33, 24, 49), Raised = rgb(45, 33, 66), Hover = rgb(56, 42, 80),
+			Ink = rgb(12, 8, 19), Text = rgb(244, 238, 255), Sub = rgb(176, 160, 204), Muted = rgb(122, 106, 150) },
+		{ Name = "Ember", Accent = "Sunset", Bg = rgb(24, 14, 14), Side = rgb(30, 17, 17), Card = rgb(40, 23, 23), Raised = rgb(54, 32, 31), Hover = rgb(66, 40, 38),
+			Ink = rgb(14, 8, 8), Text = rgb(255, 240, 236), Sub = rgb(199, 163, 156), Muted = rgb(143, 110, 104) },
+		{ Name = "Mocha", Accent = "Gold", Bg = rgb(26, 21, 18), Side = rgb(32, 26, 22), Card = rgb(42, 34, 29), Raised = rgb(56, 46, 39), Hover = rgb(68, 56, 48),
+			Ink = rgb(15, 12, 10), Text = rgb(245, 236, 226), Sub = rgb(190, 172, 155), Muted = rgb(135, 118, 103) },
 	},
 	Font = Enum.Font.GothamMedium, Regular = Enum.Font.Gotham, Bold = Enum.Font.GothamBold, Black = Enum.Font.GothamBlack, Mono = Enum.Font.Code,
 }
+T.SURFACE_KEYS = { "Bg", "Side", "Card", "Raised", "Hover", "Ink", "Text", "Sub", "Muted" }
+function T.FindTheme(name)
+	for _, th in ipairs(T.THEMES) do if th.Name == name then return th end end
+	return T.THEMES[1]
+end
+function T.FindAccent(name)
+	for _, a in ipairs(T.ACCENTS) do if a[1] == name then return a end end
+	return T.ACCENTS[1]
+end
+function T.SetTheme(name)
+	local th = T.FindTheme(name)
+	T.ThemeName = th.Name
+	for _, k in ipairs(T.SURFACE_KEYS) do T[k] = th[k] end
+	-- older names the engine code uses
+	T.Label, T.Sec, T.Ter, T.Dim, T.Faint = T.Text, T.Sub, T.Muted, T.Sub, T.Muted
+	if T.Accent then T.AccentLo = T.Accent:Lerp(T.Ink, 0.35) end
+end
 function T.SetAccent(name)
-	local pick = T.ACCENTS[1]
-	for _, a in ipairs(T.ACCENTS) do if a[1] == name then pick = a end end
+	local pick = T.FindAccent(name)
 	T.AccentName, T.Accent = pick[1], pick[2]
 	T.AccentHi = T.Accent:Lerp(T.White, 0.18)
 	T.AccentLo = T.Accent:Lerp(T.Ink, 0.35)
 end
+T.SetTheme(Cfg.Theme)
 T.SetAccent(Cfg.Accent)
--- older names the engine code uses
-T.Label, T.Sec, T.Ter, T.Dim, T.Faint = T.Text, T.Sub, T.Muted, T.Sub, T.Muted
 T.Green, T.Yellow, T.Red, T.Cyan, T.Violet = T.Good, T.Warn, T.Bad, T.Info, rgb(167, 139, 250)
 do -- Roblox's Builder Sans; Gotham on older clients
 	local function pick(name, fallback)
@@ -244,6 +294,46 @@ function Theme.Apply()
 	Theme.Prune()
 	for inst, b in pairs(Theme.Binds) do for prop, fn in pairs(b) do pcall(function() inst[prop] = fn() end) end end
 	for _, fn in pairs(Theme.Painters) do pcall(fn) end
+end
+-- change the theme or accent while Wspr is open. change() updates T; then every colour on screen that was one of
+-- the old theme colours becomes the matching new one, and the accent bindings repaint.
+-- Things that must keep their own colour (theme previews, accent swatches) carry the attribute WsprFixed.
+Theme.RECOLOR_KEYS = { "Bg", "Side", "Card", "Raised", "Hover", "Ink", "Text", "Sub", "Muted", "Accent", "AccentHi", "AccentLo" }
+Theme.PROPS = {
+	GuiObject = { "BackgroundColor3" }, TextLabel = { "TextColor3" }, TextButton = { "TextColor3" }, TextBox = { "TextColor3", "PlaceholderColor3" },
+	ScrollingFrame = { "ScrollBarImageColor3" }, UIStroke = { "Color" },
+}
+function Theme.Recolor(change, roots)
+	local old = {}
+	for _, k in ipairs(Theme.RECOLOR_KEYS) do old[k] = T[k] end
+	change()
+	local map, any = {}, false
+	for _, k in ipairs(Theme.RECOLOR_KEYS) do
+		if old[k] and T[k] and old[k] ~= T[k] then
+			map[T.Hex(old[k])] = T[k]
+			any = true
+		end
+	end
+	if any then
+		local function fix(inst)
+			for class, props in pairs(Theme.PROPS) do
+				if inst:IsA(class) then
+					for _, p in ipairs(props) do
+						local okR, c = pcall(function() return inst[p] end)
+						local new = okR and typeof(c) == "Color3" and map[T.Hex(c)]
+						if new then pcall(function() inst[p] = new end) end
+					end
+				end
+			end
+		end
+		local function walk(inst)
+			if inst:GetAttribute("WsprFixed") then return end
+			fix(inst)
+			for _, c in ipairs(inst:GetChildren()) do walk(c) end
+		end
+		for _, r in ipairs(roots or {}) do pcall(walk, r) end
+	end
+	Theme.Apply()
 end
 
 --// ==========================================================
@@ -675,7 +765,7 @@ Hash.FIELD_KEYS = { "Hash", "hash", "TowerHash", "TowerId", "Id", "ID", "id", "U
 Hash.MODEL_KEYS = { "Character", "Model", "TowerModel", "CharacterModel", "Instance", "Object", "Rig", "Visual", "Tower", "Body" }
 Hash.TOWER_WORDS = { "level", "upgrade", "owner", "range", "tower", "target", "ability", "sell", "spawncframe", "placed" }
 Hash.ENEMY_WORDS = { "progress", "waypoint", "node", "walk", "reward", "bounty", "enemy", "mob", "pathindex" }
-Hash.WATCH = { "tower", "sell", "upgrade", "ability", "target", "query", "place", "skip", "vote" }
+Hash.WATCH = { "tower", "sell", "upgrade", "ability", "target", "query", "place", "skip", "vote", "speed", "timescale", "fastforward" }
 
 function Hash.KeyLike(name)
 	local l = string.lower(name)
@@ -1083,6 +1173,7 @@ function Hash.InstallSpy()
 		if not AR.IsOwn(remote, args) then            -- Wspr's own calls are booked where they're sent
 			pcall(AR.OnRemote, remote, method, args)   -- sell / place / upgrade bookkeeping for auto-replace
 			pcall(VS.OnRemote, remote, method, args)   -- your skip vote: auto skip learns it
+			pcall(SR.OnRemoteCall, remote, method, args)   -- skip votes and game speed changes, for recordings
 			if G.WsprTeach then pcall(AJ.OnCall, remote, method, args, res) end
 			if G.WsprJoinWatch and AJ.Seen then AJ.Seen[remote] = { T = os.clock(), Res = res } end
 		end
@@ -1319,6 +1410,11 @@ end
 -- (A value named "Wave" somewhere in the game can be anything - a setting, a lobby stat...)
 Tele.WAVE_NAMES = { wave = true, currentwave = true, wavenumber = true, wavenum = true, wavecount = true, round = true, currentround = true }
 Tele.WaveCands, Tele.WaveScan = {}, -math.huge
+-- names that mean "something about the wave" rather than the wave number itself
+Tele.NOT_WAVE = { "reward", "bonus", "cash", "money", "coin", "gold", "income", "time", "timer", "clock", "countdown", "left", "skip", "vote",
+	"xp", "exp", "health", "hp", "damage", "kill", "enem", "speed", "max", "total", "best", "record", "high" }
+Tele.WAVE_MAX = 999         -- no Tower Defense X mode gets near this; anything bigger is some other number
+Tele.WAVE_CONFIRM = 3       -- seconds a jump (more than +2, or going back) must hold before it's believed
 function Tele.Visible(gui)
 	local o = gui
 	while o and not o:IsA("LayerCollector") do
@@ -1330,11 +1426,20 @@ function Tele.Visible(gui)
 end
 function Tele.WaveFromText(o)
 	local t = string.lower(o.ContentText ~= "" and o.ContentText or o.Text)
-	local n = string.match(t, "wave%s*[:#]?%s*(%d+)") or string.match(t, "round%s*[:#]?%s*(%d+)")
+	-- "Wave 16", "wave: 16", "Round #16" (whole words only, so "around 1800" doesn't count)
+	local n = string.match(t, "%f[%a]wave%s*[:#]?%s*(%d+)") or string.match(t, "%f[%a]round%s*[:#]?%s*(%d+)")
 	if n then return tonumber(n) end
-	-- a bare number inside something named "wave" (e.g. Frame "Wave" > TextLabel "145" or "145/200")
-	local named = string.find(string.lower(o.Name), "wave", 1, true) or (o.Parent and string.find(string.lower(o.Parent.Name), "wave", 1, true))
-	if named then
+	-- a bare number inside something named "wave" (e.g. Frame "Wave" > TextLabel "145" or "145/200"),
+	-- but not "WaveReward" / "WaveTimer" / "WaveBonus"...: those hold money or seconds, not the wave
+	local function notWave(inst)
+		local nm = inst and string.lower(inst.Name) or ""
+		for _, bad in ipairs(Tele.NOT_WAVE) do if string.find(nm, bad, 1, true) then return true end end
+		return false
+	end
+	local function waveName(inst)
+		return inst ~= nil and string.find(string.lower(inst.Name), "wave", 1, true) ~= nil and not notWave(inst)
+	end
+	if waveName(o) or (waveName(o.Parent) and not notWave(o)) then
 		n = string.match(t, "^%s*(%d+)%s*$") or string.match(t, "^%s*(%d+)%s*/")
 		if n then return tonumber(n) end
 	end
@@ -1394,23 +1499,48 @@ function Tele.Wave()
 			Tele.WaveBusy = false
 		end)
 	end
+	local last = Tele.LastWave
+	-- a value that fits: the wave we had, or the next one or two (a skip)
+	local function fits(v) return last ~= nil and v >= last and v <= last + 2 end
 	local best, bestScore, bestVal
 	for _, c in ipairs(Tele.WaveCands) do
 		if c.Inst.Parent then
 			local ok, v = pcall(c.Get)
 			v = ok and tonumber(v) or nil
+			if v and (v < 0 or v > Tele.WAVE_MAX or v % 1 ~= 0) then v = nil end
 			if v then
 				if Cfg.WaveSource and c.Label == Cfg.WaveSource then
 					Tele.WaveUsed = c
+					Tele.LastWave, Tele.WaveJump = v, nil
 					return v
 				end
 				-- visible text on your screen beats hidden text and loose values
 				local score = c.Kind == "screen" and (Tele.Visible(c.Inst) and 3 or -1) or 1
-				if not best or score > bestScore or (score == bestScore and v > bestVal) then best, bestScore, bestVal = c, score, v end
+				-- on a tie: the source we used last time, then a value that follows the last wave, then the higher one
+				local better = not best or score > bestScore
+				if not better and score == bestScore then
+					local cu, bu = c == Tele.WaveUsed and fits(v), best == Tele.WaveUsed and fits(bestVal)
+					if cu ~= bu then better = cu
+					elseif fits(v) ~= fits(bestVal) then better = fits(v)
+					else better = v > bestVal end
+				end
+				if better then best, bestScore, bestVal = c, score, v end
 			end
 		end
 	end
+	if bestVal == nil then return last end
+	-- waves only go up one at a time: a sudden jump (or a drop) has to stay for a few seconds before it counts
+	if last and not fits(bestVal) then
+		local j = Tele.WaveJump
+		if not (j and j.Value == bestVal) then
+			Tele.WaveJump = { Value = bestVal, Since = now }
+			return last
+		elseif now - j.Since < Tele.WAVE_CONFIRM then
+			return last
+		end
+	end
 	Tele.WaveUsed = best
+	Tele.LastWave, Tele.WaveJump = bestVal, nil
 	return bestVal
 end
 function Tele.Read()
@@ -1822,6 +1952,118 @@ function UQ.Remove(h)
 	local _, i = UQ.Find(h)
 	if i then table.remove(UQ.List, i) end
 end
+-- GROUPS: "every tower of this type to this level". Saved (tower names stay the same between matches, hashes
+-- don't). Every second, each of your towers of a group's type that's below the level goes on the queue, after
+-- what you queued yourself, towers you place later included. A tower you queued by hand keeps your target.
+UQ.GroupSkip = {}   -- [hash] = true: the game refused it or you took it off the queue, so it isn't added back
+UQ.PATH_MAX = 10
+function UQ.Groups()
+	if type(Cfg.UQGroups) ~= "table" then Cfg.UQGroups = {} end
+	return Cfg.UQGroups
+end
+function UQ.Group(name) return UQ.Groups()[AR.Key(name)] end
+function UQ.GroupWants(g)
+	if not (g and g.On and type(g.Target) == "table") then return false end
+	for _, n in ipairs(g.Target) do if n > 0 then return true end end
+	return false
+end
+-- change a type's levels, its "first" step, and/or switch it on or off (nil keeps that part).
+-- Changing a setting never lowers a tower: upgrades are permanent until it's sold or dies. Towers already at
+-- or above the new levels just leave the queue.
+function UQ.SetGroup(name, target, on, first)
+	local key = AR.Key(name)
+	local g = UQ.Groups()[key] or { Name = name, Target = {}, On = false }
+	g.Name = name
+	if target then g.Target = target end
+	if first then g.First = first end
+	if on ~= nil then g.On = on end
+	UQ.Groups()[key] = g
+	UQ.GroupSkip = {}   -- new levels: towers that stopped before get another go
+	Store.Save()
+	pcall(UQ.SyncGroups)
+	return g
+end
+function UQ.RemoveGroup(name)
+	UQ.Groups()[AR.Key(name)] = nil
+	Store.Save()
+	pcall(UQ.SyncGroups)
+end
+-- how many of your towers of this type there are, and how many of them are queued
+function UQ.GroupCounts(name)
+	local key, placed, queued = AR.Key(name), 0, 0
+	for _, e in ipairs(Reg.List) do
+		if e.Mine and e.Name and AR.Key(e.Name) == key then
+			placed += 1
+			if e.Hash ~= nil and UQ.Find(e.Hash) then queued += 1 end
+		end
+	end
+	return placed, queued
+end
+-- the "first" step of a group, capped at its goal, or nil when there's none (all 0, or the same as the goal)
+function UQ.GroupFirst(g)
+	if type(g.First) ~= "table" then return nil end
+	local out, any, differs = {}, false, false
+	for p = 1, #g.Target do
+		out[p] = math.min(tonumber(g.First[p]) or 0, g.Target[p])
+		if out[p] > 0 then any = true end
+		if out[p] ~= g.Target[p] then differs = true end
+	end
+	return (any and differs) and out or nil
+end
+-- is this level below these levels on any path?
+function UQ.Below(lv, target)
+	for p = 1, #target do if lv[p] and lv[p] < target[p] then return true end end
+	return false
+end
+-- what a group's towers aim for right now: its "first" step until every tower of the type has it, then the goal.
+-- Returns the levels, and how many towers have the first step / how many count (for the status line)
+function UQ.GroupNow(key, g)
+	local first = UQ.GroupFirst(g)
+	if not first then return g.Target end
+	local there, count = 0, 0
+	for _, e in ipairs(Reg.List) do
+		if e.Mine and e.Hash ~= nil and e.Name and AR.Key(e.Name) == key and not e.Blocked and not (AR.Gone and AR.Gone[e.M])
+			and not UQ.GroupSkip[tostring(e.Hash)] then
+			local lv = AR.ParseLevel(e.Level)
+			if lv then
+				count += 1
+				if not UQ.Below(lv, first) then there += 1 end
+			end
+		end
+	end
+	return (there < count) and first or g.Target, there, count, first
+end
+function UQ.SyncGroups()
+	local groups = UQ.Groups()
+	-- a group that was switched off or removed takes its towers off the queue (your own entries stay)
+	for i = #UQ.List, 1, -1 do
+		local q = UQ.List[i]
+		if q.Group and not UQ.GroupWants(groups[q.Group]) then table.remove(UQ.List, i) end
+	end
+	local now = {}
+	for key, g in pairs(groups) do if UQ.GroupWants(g) then now[key] = UQ.GroupNow(key, g) end end
+	for _, e in ipairs(Reg.List) do
+		if e.Mine and e.Hash ~= nil and e.Name and not e.Blocked and not (AR.Gone and AR.Gone[e.M]) then
+			local key = AR.Key(e.Name)
+			local target = now[key]
+			if target and not UQ.GroupSkip[tostring(e.Hash)] then
+				local sig = table.concat(target, "-")
+				local q = UQ.Find(e.Hash)
+				if not q then
+					if UQ.Add(e, target) then
+						local nq = UQ.Find(e.Hash)
+						if nq then nq.Group, nq.GroupSig = key, sig end
+					end
+				elseif q.Group == key and q.GroupSig ~= sig then
+					-- the levels changed (you edited them, or every tower reached the first step): follow them,
+					-- or leave the queue if the tower already has them
+					q.GroupSig = sig
+					if not UQ.Add(e, target) then UQ.Remove(e.Hash) end
+				end
+			end
+		end
+	end
+end
 function UQ.Move(i, d)
 	local j = i + d
 	if UQ.List[i] and UQ.List[j] then UQ.List[i], UQ.List[j] = UQ.List[j], UQ.List[i] end
@@ -1831,7 +2073,7 @@ function UQ.Drop(q, why, color, kind)
 	local text = q.Name .. " #" .. tostring(q.Hash) .. " " .. why
 	Con.Log("INFO", "upgrade queue: " .. text)
 	Con.Event(kind or "info", text)
-	App.Flash(text, color or T.Sub)
+	if not (q.Group and kind == "upgraded") then App.Flash(text, color or T.Sub) end
 end
 -- one step for the top entry. Returns how long to wait before the next step
 function UQ.Step()
@@ -1869,7 +2111,7 @@ function UQ.Step()
 		q.Refused, q.Misses = 0, 0
 		UQ.Bought += 1
 		AR.NoteUpgrade(q.Hash, path)
-		if SR.Recording then pcall(SR.OnUpgrade, q.Hash, path, 1) end   -- you queued it, so it's part of your plan
+		pcall(SR.OnUpgrade, q.Hash, path, 1)   -- you queued it, so it's part of your plan
 		Con.Log("HASH", string.format("upgrade queue: %s #%s path %d -> %s", q.Name, tostring(q.Hash), path, tostring(after.Level)))
 		return 0.1
 	end
@@ -1877,6 +2119,7 @@ function UQ.Step()
 		-- the game's own checks passed and it still said no: usually that path is maxed
 		q.Refused += 1
 		if q.Refused >= 4 then
+			if q.Group then UQ.GroupSkip[tostring(q.Hash)] = true end
 			UQ.Drop(q, "stopped at " .. tostring(cur.Level) .. ": the game didn't take path " .. path .. " (it may be maxed)", T.Warn, "warn")
 			return 0.2
 		end
@@ -1889,6 +2132,13 @@ function UQ.Step()
 	return math.min(2 + q.Misses, 8)
 end
 function UQ.Loop()
+	task.spawn(function()
+		while Live.Alive do
+			local ok, err = pcall(UQ.SyncGroups)
+			if not ok then Con.Log("WARN", "upgrade groups: " .. tostring(err)) end
+			task.wait(1)
+		end
+	end)
 	while Live.Alive do
 		local ok, wait = pcall(UQ.Step)
 		if not ok then
@@ -1902,12 +2152,15 @@ end
 --// ----------------------------------------------------------
 --// STRATEGY RECORDER
 --// ----------------------------------------------------------
--- Records what you do in a match (place, upgrade, sell) with the wave and cash at the time, and saves it. Towers
+-- Records what you do in a match (place, upgrade, sell, skip votes, game speed) with the wave and cash at the
+-- time, and saves it. The Record button and the battle log each run a "recorder" of their own at once. Towers
 -- are referred to by the step that placed them, never by hash: hashes are new every match, steps aren't.
 -- Wspr's own auto-replace work is left out (it puts towers back, it isn't part of your plan). Upgrades bought by
 -- the upgrade queue are your plan, so they're kept.
 SR.File = "Wspr_strategies.json"
-SR.Recording, SR.Rec, SR.ByHash, SR.Pending = false, nil, {}, {}
+-- SR.M: the recording you start with Record. SR.Rec / SR.Pending are its record and its towers still being matched
+-- (the Strategy page shows them). The battle log's recorder is BL.R
+SR.Recording, SR.M, SR.Rec, SR.Pending = false, nil, nil, {}
 SR.Saved, SR.Loaded = {}, false
 function SR.MapName()
 	local function str(v) return type(v) == "string" and v ~= "" and v or nil end
@@ -1931,17 +2184,25 @@ function SR.MapName()
 	end
 	return "unknown map"
 end
-function SR.Now()
-	local d = App.Data or {}
-	return d.Wave, AR.Cash(), SR.Rec and (os.clock() - SR.Rec.Started) or 0
+-- the recordings running now: yours (Record) and the battle log
+function SR.Recorders()
+	local out = {}
+	if SR.Recording and SR.M then table.insert(out, SR.M) end
+	if BL.R then table.insert(out, BL.R) end
+	return out
 end
-function SR.Add(step)
-	local rec = SR.Rec
-	if not rec then return end
-	step.Wave, step.Cash, step.T = SR.Now()
-	step.T = math.floor(step.T * 10 + 0.5) / 10
-	table.insert(rec.Steps, step)
-	step.I = #rec.Steps
+function SR.NewRecorder(rec)
+	local R = { Rec = rec, ByHash = {}, Pending = {}, Before = {}, Skips = {}, Rev = 0 }
+	for _, e in ipairs(Reg.List) do if e.Hash ~= nil then R.Before[tostring(e.Hash)] = true end end
+	return R
+end
+function SR.Add(R, step)
+	local d = App.Data or {}
+	step.Wave, step.Cash = d.Wave, AR.Cash()
+	step.T = math.floor((os.clock() - (R.Rec.Started or os.clock())) * 10 + 0.5) / 10
+	table.insert(R.Rec.Steps, step)
+	step.I = #R.Rec.Steps
+	R.Rev += 1
 	SR.Rev = (SR.Rev or 0) + 1
 	return step
 end
@@ -1949,86 +2210,169 @@ function SR.OnPlace(name, raw, rot)
 	if type(name) ~= "string" then return end
 	local pos = typeof(raw) == "CFrame" and raw.Position or raw
 	if typeof(pos) ~= "Vector3" then return end
-	local step = SR.Add({ K = "place", Tower = name, Pos = AR.Enc(raw), Rot = rot })
-	if step then table.insert(SR.Pending, { Step = step.I, Name = name, Pos = pos, T = os.clock() }) end
+	for _, R in ipairs(SR.Recorders()) do
+		local step = SR.Add(R, { K = "place", Tower = name, Pos = AR.Enc(raw), Rot = rot })
+		table.insert(R.Pending, { Step = step.I, Name = name, Pos = pos, T = os.clock() })
+	end
+end
+-- a tower Wspr placed itself (a replay): it's known already, so it's tied to its step straight away
+function SR.OnPlaced(e, name, raw, rot)
+	if not (e and e.Hash ~= nil) then return end
+	for _, R in ipairs(SR.Recorders()) do
+		local step = SR.Add(R, { K = "place", Tower = name, Pos = AR.Enc(raw), Rot = rot })
+		R.ByHash[tostring(e.Hash)] = step.I
+	end
 end
 function SR.OnUpgrade(h, path, levels)
-	local ref = SR.ByHash[tostring(h)]
-	if not ref then return end   -- a tower that isn't part of this recording (a teammate's, or not matched yet)
-	for _ = 1, levels or 1 do SR.Add({ K = "upgrade", Ref = ref, Path = path }) end
+	for _, R in ipairs(SR.Recorders()) do
+		-- a tower that isn't part of this recording (a teammate's, or not matched yet) is left out
+		local ref = R.ByHash[tostring(h)]
+		if ref then for _ = 1, levels or 1 do SR.Add(R, { K = "upgrade", Ref = ref, Path = path }) end end
+	end
 end
 function SR.OnSell(h)
-	local ref = SR.ByHash[tostring(h)]
-	if not ref then return end
-	SR.Add({ K = "sell", Ref = ref })
-	SR.ByHash[tostring(h)] = nil
+	for _, R in ipairs(SR.Recorders()) do
+		local ref = R.ByHash[tostring(h)]
+		if ref then
+			SR.Add(R, { K = "sell", Ref = ref })
+			R.ByHash[tostring(h)] = nil
+		end
+	end
+end
+-- a skip vote (yours or auto skip's), once per wave
+function SR.OnSkip(w)
+	w = w or tonumber((App.Data or {}).Wave)
+	for _, R in ipairs(SR.Recorders()) do
+		local key = tostring(w or "?")
+		if not R.Skips[key] then
+			R.Skips[key] = true
+			SR.Add(R, { K = "skip" })
+		end
+	end
+end
+-- game speed (1.5x...). A replay sends these calls again, so only calls that are clearly about the game speed are
+-- kept, and never one whose remote sounds like buying, trading or anything to do with towers
+SR.SPEED_WORDS = { "speed", "timescale", "fastforward" }
+SR.NEVER_WORDS = { "buy", "purchase", "trade", "gift", "robux", "shop", "product", "redeem", "code", "spin", "crate", "reward",
+	"tower", "place", "upgrade", "sell", "ability", "target", "chat", "report", "kick", "ban", "admin", "teleport" }
+function SR.SpeedOk(name, args)
+	local l = string.lower(tostring(name or ""))
+	for _, w in ipairs(SR.NEVER_WORDS) do if string.find(l, w, 1, true) then return false end end
+	local function has(str)
+		str = string.lower(str)
+		for _, w in ipairs(SR.SPEED_WORDS) do if string.find(str, w, 1, true) then return true end end
+		return false
+	end
+	if has(l) then return true end
+	for i = 1, (args.n or #args) do if type(args[i]) == "string" and has(args[i]) then return true end end
+	return false
+end
+-- from the remote hook: skip votes and game speed changes
+function SR.OnRemoteCall(remote, method, args)
+	local l = string.lower(remote.Name)
+	local n = args.n or #args
+	local skip = string.find(l, "skip", 1, true) ~= nil
+	for i = 1, n do if type(args[i]) == "string" and string.find(string.lower(args[i]), "skip", 1, true) then skip = true end end
+	if skip then SR.OnSkip() return end
+	if n > 8 or not SR.SpeedOk(remote.Name, args) then return end
+	local enc = {}
+	for i = 1, n do
+		local e = AR.Enc(args[i])
+		if not e then return end   -- something that can't be saved (an Instance)
+		enc[i] = e
+	end
+	pcall(BL.OnSpeed, args)
+	for _, R in ipairs(SR.Recorders()) do
+		SR.Add(R, { K = "speed", Remote = remote:GetFullName(), Method = method, N = n, Args = enc })
+	end
+end
+-- the value a speed call sets: its first number or true / false
+function SR.SpeedValue(args)
+	for i = 1, (args.n or #args) do
+		local v = args[i]
+		if type(v) == "number" or type(v) == "boolean" then return v end
+	end
+	return nil
+end
+function SR.SpeedText(v)
+	if type(v) == "number" then return (string.gsub(string.format("%.2f", v), "%.?0+$", "")) .. "x" end
+	if type(v) == "boolean" then return v and "on" or "off" end
+	return v == nil and "changed" or tostring(v)
 end
 -- a tower auto-replace put back gets a new hash: keep it tied to the same step
 function SR.Remap(old, new)
-	local ref = SR.ByHash[tostring(old)]
-	if ref then
-		SR.ByHash[tostring(old)] = nil
-		SR.ByHash[tostring(new)] = ref
+	for _, R in ipairs(SR.Recorders()) do
+		local ref = R.ByHash[tostring(old)]
+		if ref then
+			R.ByHash[tostring(old)] = nil
+			R.ByHash[tostring(new)] = ref
+		end
 	end
 	if SR.OnRemap then SR.OnRemap(old, new) end
 end
 -- tie each recorded placement to the tower that appeared for it (same type, same spot, just placed)
 function SR.Track()
-	if not SR.Recording or #SR.Pending == 0 then return end
 	local now = os.clock()
-	for i = #SR.Pending, 1, -1 do
-		local p = SR.Pending[i]
-		if now - p.T > 15 then
-			table.remove(SR.Pending, i)
-			Con.Log("WARN", "strategy recorder: no tower appeared for step " .. p.Step .. " (" .. p.Name .. ")")
-		else
-			for _, e in ipairs(Reg.List) do
-				if e.Mine and e.Hash ~= nil and not SR.ByHash[tostring(e.Hash)] and not SR.Before[tostring(e.Hash)] then
-					local pos = D.Pivot(e.M)
-					if pos and AR.Flat(pos, p.Pos) < 4 and (AR.Key(e.Name) == AR.Key(p.Name) or AR.Flat(pos, p.Pos) < 1.5) then
-						SR.ByHash[tostring(e.Hash)] = p.Step
-						table.remove(SR.Pending, i)
-						break
+	for _, R in ipairs(SR.Recorders()) do
+		for i = #R.Pending, 1, -1 do
+			local p = R.Pending[i]
+			if now - p.T > 15 then
+				table.remove(R.Pending, i)
+				if R == SR.M then Con.Log("WARN", "strategy recorder: no tower appeared for step " .. p.Step .. " (" .. p.Name .. ")") end
+			else
+				for _, e in ipairs(Reg.List) do
+					if e.Mine and e.Hash ~= nil and not R.ByHash[tostring(e.Hash)] and not R.Before[tostring(e.Hash)] then
+						local pos = D.Pivot(e.M)
+						if pos and AR.Flat(pos, p.Pos) < 4 and (AR.Key(e.Name) == AR.Key(p.Name) or AR.Flat(pos, p.Pos) < 1.5) then
+							R.ByHash[tostring(e.Hash)] = p.Step
+							table.remove(R.Pending, i)
+							break
+						end
 					end
 				end
 			end
 		end
 	end
 end
-function SR.Start()
-	if SR.Recording then return end
-	pcall(Reg.Rebuild)
-	SR.Rec = { Version = 1, Map = SR.MapName(), Place = game.PlaceId, Started = os.clock(), Created = os.date("%Y-%m-%d %H:%M"), Steps = {} }
-	SR.ByHash, SR.Pending, SR.Before = {}, {}, {}
-	for _, e in ipairs(Reg.List) do if e.Hash ~= nil then SR.Before[tostring(e.Hash)] = true end end
-	SR.Recording = true
-	-- towers you already have become the first steps, so a recording started mid-match still replays whole
+-- towers you already have become the first steps, so a recording started mid-match still replays whole
+function SR.TakeStart(R)
 	local have = 0
 	for _, e in ipairs(Reg.List) do
 		if e.Mine and e.Hash ~= nil and not e.Blocked then
 			local k = AR.Known[e.M]
 			local raw = (k and k.Raw) or (k and k.PlacePos) or AR.Ground(e.M) or D.Pivot(e.M)
 			if raw then
-				local step = SR.Add({ K = "place", Tower = (k and k.PlaceName) or e.Name, Pos = AR.Enc(raw), Rot = k and k.Rot or nil, Start = true })
-				SR.ByHash[tostring(e.Hash)] = step.I
+				local step = SR.Add(R, { K = "place", Tower = (k and k.PlaceName) or e.Name, Pos = AR.Enc(raw), Rot = k and k.Rot or nil, Start = true })
+				R.ByHash[tostring(e.Hash)] = step.I
 				local lv = AR.ParseLevel(e.Level)
 				for p, n in ipairs(lv or {}) do
-					for _ = 1, n do SR.Add({ K = "upgrade", Ref = step.I, Path = p, Start = true }) end
+					for _ = 1, n do SR.Add(R, { K = "upgrade", Ref = step.I, Path = p, Start = true }) end
 				end
 				have += 1
 			end
 		end
 	end
-	Con.Log("INFO", "strategy recorder: started on " .. SR.Rec.Map .. (have > 0 and (" with " .. have .. " towers already placed") or ""))
+	return have
+end
+function SR.Start()
+	if SR.Recording then return end
+	pcall(Reg.Rebuild)
+	local rec = { Version = 1, Map = SR.MapName(), Place = game.PlaceId, Started = os.clock(), Created = os.date("%Y-%m-%d %H:%M"), Steps = {} }
+	SR.M = SR.NewRecorder(rec)
+	SR.Rec, SR.Pending = rec, SR.M.Pending
+	SR.Recording = true
+	local have = SR.TakeStart(SR.M)
+	Con.Log("INFO", "strategy recorder: started on " .. rec.Map .. (have > 0 and (" with " .. have .. " towers already placed") or ""))
 	return have
 end
 function SR.Stop(name)
 	if not SR.Recording then return nil end
 	SR.Recording = false
 	local rec = SR.Rec
-	SR.Rec = nil
+	SR.Rec, SR.M, SR.Pending = nil, nil, {}
 	if not rec or #rec.Steps == 0 then return nil end
 	rec.Started = nil
+	rec.Mode = rec.Mode or BL.ModeNow()
 	local waves = 0
 	for _, s in ipairs(rec.Steps) do if type(s.Wave) == "number" and s.Wave > waves then waves = s.Wave end end
 	rec.Waves = waves
@@ -2061,6 +2405,17 @@ function SR.Write()
 	if not ok then Con.Log("WARN", "couldn't save " .. SR.File .. ": " .. tostring(err)) end
 	return ok
 end
+-- a name no saved strategy has yet: "name", else "name (2)", "name (3)"...
+function SR.FreeName(base)
+	SR.Load()
+	local name, n, taken = base, 1, true
+	while taken do
+		taken = false
+		for _, r in ipairs(SR.Saved) do if r.Name == name then taken = true break end end
+		if taken then n += 1 name = base .. " (" .. n .. ")" end
+	end
+	return name
+end
 -- the match ending (you get teleported out) is the usual way a recording ends, so it's saved as it goes:
 -- every 10 seconds while something changed, as "(auto-saved)". Stopping replaces it with the finished one.
 function SR.Autosave()
@@ -2080,12 +2435,18 @@ function SR.Delete(rec)
 	local i = table.find(SR.Saved, rec)
 	if i then table.remove(SR.Saved, i) SR.Write() end
 end
--- "Place Farm", "Upgrade Farm (step 3) path 1", "Sell Farm (step 3)"
+-- "Place Farm", "Upgrade Farm (step 3) path 1", "Sell Farm (step 3)", "Vote to skip the wave", "Game speed: 1.5x"
 function SR.Describe(rec, s)
 	local function towerOf(ref) local p = rec.Steps[ref] return p and p.Tower or "?" end
 	if s.K == "place" then return "Place " .. tostring(s.Tower) end
 	if s.K == "upgrade" then return "Upgrade " .. towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. ")  path " .. tostring(s.Path) end
 	if s.K == "sell" then return "Sell " .. towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. ")" end
+	if s.K == "skip" then return "Vote to skip the wave" end
+	if s.K == "speed" then
+		local args = { n = tonumber(s.N) or 0 }
+		for i = 1, args.n do local e = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)]) if type(e) == "table" then args[i] = AR.Dec(e) end end
+		return "Game speed: " .. SR.SpeedText(SR.SpeedValue(args))
+	end
 	return tostring(s.K)
 end
 
@@ -2112,7 +2473,7 @@ function SR.Begin(rec)
 	if type(rec) ~= "table" or type(rec.Steps) ~= "table" or #rec.Steps == 0 then return false, "this strategy has no steps" end
 	if not (AR.Tpl or AR.DefaultTpl()) then return false, "Wspr doesn't know how to place towers here yet: place one tower by hand first" end
 	SR.Play = {
-		Rec = rec, I = 1, Map = {}, Bound = {}, Want = {}, Skipped = {}, Gone = {}, Done = 0, SkipCount = 0, Placed = 0,
+		Rec = rec, I = 1, Map = {}, Bound = {}, Want = {}, Skipped = {}, Gone = {}, Later = {}, Done = 0, SkipCount = 0, Placed = 0,
 		State = "running", Started = os.clock(), Why = "starting",
 	}
 	SR.PlayRev = (SR.PlayRev or 0) + 1
@@ -2141,7 +2502,18 @@ function SR.NextStep(P)
 	P.I += 1
 	P.Cur = nil
 	SR.PlayRev = (SR.PlayRev or 0) + 1
-	return 0.05
+	local gap = tonumber(Cfg.ReplayGap) or 0
+	return gap > 0 and gap or 0.05
+end
+-- how long a step may keep failing before it's skipped (Replay settings; 0 = never)
+function SR.GiveUp()
+	local g = tonumber(Cfg.ReplayGiveUp) or 30
+	return g > 0 and g or math.huge
+end
+function SR.InLoadout(name)
+	if #AR.Loadout == 0 then return true end   -- not found yet: can't tell
+	for _, n in ipairs(AR.Loadout) do if AR.Key(n) == AR.Key(name) then return true end end
+	return false
 end
 -- quiet: the later steps of a tower that was skipped or is gone (one notice for the tower is enough)
 function SR.SkipStep(P, why, quiet)
@@ -2223,9 +2595,13 @@ function SR.DoPlace(P, s, cur)
 	local have = SR.FreeTowerAt(P, pos, s.Tower)
 	if have then
 		SR.Bind(P, P.I, have, raw, s, cur.Sent)
-		if cur.Sent then P.Placed += 1 end
+		if cur.Sent then
+			P.Placed += 1
+			pcall(SR.OnPlaced, have, s.Tower, raw, s.Rot)
+		end
 		return SR.NextStep(P)
 	end
+	if Cfg.ReplaySkipMissing and not cur.Sent and not SR.InLoadout(s.Tower) then return SR.SkipStep(P, s.Tower .. " isn't in your loadout") end
 	if cur.Hold and os.clock() < cur.Hold then P.Why = "placed, waiting for it to show up" return 0.5 end
 	if cur.Sent and cur.Tries >= 3 then return SR.SkipStep(P, "the game took it but the tower never showed up") end
 	local ok, why = AR.CanPlace(s.Tower)
@@ -2235,13 +2611,13 @@ function SR.DoPlace(P, s, cur)
 			P.Why = why
 			return 0.5
 		end
-		if os.clock() - cur.Since > 30 then return SR.SkipStep(P, why) end
+		if os.clock() - cur.Since > SR.GiveUp() then return SR.SkipStep(P, why) end
 		P.Why = why
 		return 1
 	end
 	local q = { Name = s.Tower, PlaceName = s.Tower, Raw = raw, Pos = pos, Rot = s.Rot, For = "replay" }
 	if AR.SpotOk(q, AR.Spot(q)) == false then
-		if os.clock() - cur.Since > 30 then return SR.SkipStep(P, "its spot stayed blocked") end
+		if os.clock() - cur.Since > SR.GiveUp() then return SR.SkipStep(P, "its spot stayed blocked") end
 		P.Why = "spot taken - waiting for it to clear"
 		return 1
 	end
@@ -2260,6 +2636,7 @@ function SR.DoPlace(P, s, cur)
 	if placed then
 		SR.Bind(P, P.I, placed, raw, s, true)
 		P.Placed += 1
+		pcall(SR.OnPlaced, placed, s.Tower, raw, s.Rot)
 		return SR.NextStep(P)
 	end
 	if okP and res then
@@ -2308,6 +2685,7 @@ function SR.DoUpgrade(P, s, cur)
 	local after = AR.FindByHash(h)
 	if after and after.Level ~= nil and after.Level ~= before then
 		AR.NoteUpgrade(h, s.Path)
+		pcall(SR.OnUpgrade, h, s.Path, 1)
 		local lv2 = AR.ParseLevel(after.Level)
 		if lv2 and (lv2[s.Path] or 0) >= target then
 			want[s.Path] = target
@@ -2342,6 +2720,7 @@ function SR.DoSell(P, s, cur)
 		pcall(Reg.Rebuild)
 	until not AR.FindByHash(h) or not Live.Alive or os.clock() - t0 > 4
 	if not AR.FindByHash(h) then
+		pcall(SR.OnSell, h)
 		P.Bound[tostring(h)] = nil
 		P.Map[s.Ref] = nil
 		return SR.NextStep(P)
@@ -2349,12 +2728,85 @@ function SR.DoSell(P, s, cur)
 	P.Why = "the game didn't sell it yet - trying again"
 	return 2
 end
+-- a recorded skip vote: once the game's skip vote is open (when it shows one), unless auto skip already votes
+-- vote to skip this wave, unless auto skip does the voting or you / Wspr already voted
+function SR.SendSkip(w)
+	if not Cfg.ReplaySkips or Cfg.AutoSkip then return end
+	if w and (VS.Done[w] or VS.YouVoted[w]) then return end
+	VS.Send(w)
+	if w then VS.Done[w] = true end
+end
+-- send a recorded game speed call again (only ever a game speed call, see SR.SpeedOk). true + the speed, or false + why
+function SR.SendSpeed(s)
+	if not Cfg.ReplaySpeed then return true, "off" end
+	local inst = game
+	for part in string.gmatch(tostring(s.Remote or ""), "[^%.]+") do inst = inst and inst:FindFirstChild(part) end
+	if not (inst and inst ~= game and (inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction"))) then return false, "the game speed call isn't in this game" end
+	local args = { n = math.clamp(tonumber(s.N) or 0, 0, 8) }
+	for i = 1, args.n do
+		local e = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)])
+		if type(e) == "table" then args[i] = AR.Dec(e) end
+	end
+	if not SR.SpeedOk(inst.Name, args) then return false, "that isn't a game speed call" end
+	local method = inst:IsA("RemoteFunction") and "InvokeServer" or "FireServer"
+	pcall(SR.OnRemoteCall, inst, method, args)   -- the battle log keeps it (Wspr's own calls skip the hook)
+	task.spawn(function()
+		Perf.Sent()
+		AR.MarkOwn(inst, args, "replay")
+		local ok, err = pcall(inst[method], inst, table.unpack(args, 1, args.n))
+		AR.Own = nil
+		if not ok then Con.Log("WARN", "replay: game speed: " .. tostring(err)) end
+	end)
+	return true, SR.SpeedText(SR.SpeedValue(args))
+end
+-- a recorded skip vote: once the game's skip vote is open (when it shows one)
+function SR.DoSkip(P, s, cur)
+	local w = tonumber((App.Data or {}).Wave)
+	if Cfg.ReplaySkips and not Cfg.AutoSkip and not (w and (VS.Done[w] or VS.YouVoted[w])) then
+		local okP, prompts = pcall(VS.Prompts)
+		if okP and #prompts > 0 and not VS.PromptUp(prompts) and os.clock() - cur.Since < 25 then
+			P.Why = "waiting for the skip vote"
+			return 0.5
+		end
+	end
+	SR.SendSkip(w)
+	return SR.NextStep(P)
+end
+function SR.DoSpeed(P, s)
+	local ok, res = SR.SendSpeed(s)
+	if not ok then return SR.SkipStep(P, res, true) end
+	P.Why = "game speed " .. res
+	return SR.NextStep(P)
+end
+-- not following the waves: skip votes and speed changes that weren't due yet wait here, so the steps after them
+-- carry on. Each one goes once its wave comes (a skip vote only on its own wave: a passed one is dropped)
+function SR.RunLater(P)
+	if not P.Later or #P.Later == 0 then return end
+	local w = tonumber((App.Data or {}).Wave)
+	if not w then return end
+	local keep = {}
+	for _, idx in ipairs(P.Later) do
+		local st = P.Rec.Steps[idx]
+		if st and type(st.Wave) == "number" and w >= st.Wave then
+			if st.K == "speed" then pcall(SR.SendSpeed, st) elseif w == st.Wave then pcall(SR.SendSkip, w) end
+		elseif st then
+			table.insert(keep, idx)
+		end
+	end
+	P.Later = keep
+end
 -- one step. Returns how long to wait before the next one
 function SR.PlayStep()
 	local P = SR.Play
 	if not P or P.State ~= "running" then return 0.5 end
+	pcall(SR.RunLater, P)
 	local rec = P.Rec
 	local s = rec.Steps[P.I]
+	if not s and P.Later and #P.Later > 0 then
+		local nxt = rec.Steps[P.Later[1]]
+		P.Why = "every step done - a skip vote / speed change is waiting for wave " .. tostring(nxt and nxt.Wave or "?")
+		return 0.5
+	end
 	if not s then
 		P.State, P.Why = "done", "finished"
 		SR.PlayRev = (SR.PlayRev or 0) + 1
@@ -2369,8 +2821,30 @@ function SR.PlayStep()
 		cur = { I = P.I, Since = os.clock(), Tries = 0, Refused = 0, Misses = 0 }
 		P.Cur = cur
 	end
-	if s.K ~= "place" then
+	if s.K == "upgrade" or s.K == "sell" then
 		if type(s.Ref) ~= "number" or P.Skipped[s.Ref] or P.Gone[s.Ref] then return SR.SkipStep(P, "its tower (step " .. tostring(s.Ref) .. ") isn't there", true) end
+	end
+	-- skip votes and game speed always wait for their own wave (even when not following the waves), and a skip
+	-- vote whose wave has passed is dropped: voting now would skip a different wave
+	if s.K == "skip" or s.K == "speed" then
+		local w = tonumber((App.Data or {}).Wave)
+		if type(s.Wave) == "number" and not s.Start and w then
+			if w < s.Wave then
+				if not Cfg.ReplayWaves then
+					table.insert(P.Later, P.I)   -- not following the waves: it waits on the side, the next steps go on
+					P.I += 1
+					P.Cur = nil
+					SR.PlayRev = (SR.PlayRev or 0) + 1
+					return 0.05
+				end
+				cur.Since = os.clock()
+				P.Why = "waiting for wave " .. s.Wave
+				return 0.5
+			end
+			if s.K == "skip" and w > s.Wave then return SR.SkipStep(P, "its wave has passed", true) end
+		end
+		if s.K == "skip" then return SR.DoSkip(P, s, cur) end
+		return SR.DoSpeed(P, s)
 	end
 	-- replacing dead towers comes first
 	if AR.PlacingFirst() or AR.UpBusy() then P.Why = "waiting - auto-replace goes first" return 1 end
@@ -2388,6 +2862,33 @@ function SR.PlayStep()
 	if s.K == "upgrade" then return SR.DoUpgrade(P, s, cur) end
 	if s.K == "sell" then return SR.DoSell(P, s, cur) end
 	return SR.SkipStep(P, "unknown step type " .. tostring(s.K), true)
+end
+-- AUTO-PLAY: the strategy you marked Auto starts by itself when a match starts (only on its own map, if set)
+function SR.AutoPlayLoop()
+	local t0 = os.clock()
+	while Live.Alive and os.clock() - t0 < 60 do
+		task.wait(2)
+		if not Cfg.AutoPlay or SR.Playing() or SR.Recording then return end
+		SR.Load()
+		local rec
+		for _, r in ipairs(SR.Saved) do if r.Name == Cfg.AutoPlay then rec = r break end end
+		if not rec then Con.Log("WARN", "auto-play: no saved strategy is called " .. tostring(Cfg.AutoPlay)) return end
+		local now = SR.MapName()
+		-- wait for the map to be known (up to 20s) so the map check means something
+		if now ~= "unknown map" or os.clock() - t0 > 20 then
+			if Cfg.AutoPlayMap and SR.MapDiffers(rec) then
+				Con.Event("info", "Auto-play: " .. rec.Name .. " is for " .. tostring(rec.Map) .. ", this is " .. now .. " - not playing it")
+				return
+			end
+			local ok, why = SR.Begin(rec)
+			if ok then
+				App.Flash("Auto-play: replaying " .. rec.Name, T.Good)
+			else
+				Con.Log("WARN", "auto-play: " .. tostring(why))
+			end
+			return
+		end
+	end
 end
 function SR.PlayLoop()
 	while Live.Alive do
@@ -2452,9 +2953,15 @@ function SR.Export(rec)
 			table.insert(steps, { "u", s.Ref, s.Path, w, s.Start and 1 or 0 })
 		elseif s.K == "sell" then
 			table.insert(steps, { "s", s.Ref, w })
+		elseif s.K == "skip" then
+			table.insert(steps, { "k", w })
+		elseif s.K == "speed" then
+			local args = {}
+			for i = 1, tonumber(s.N) or 0 do args[i] = (type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)])) or { t = "nil" } end
+			table.insert(steps, { "x", s.Remote, s.Method, tonumber(s.N) or 0, args, w })
 		end
 	end
-	local data = { v = 1, n = rec.Name, m = rec.Map, w = rec.Waves or 0, c = rec.Created or "", s = steps }
+	local data = { v = 1, n = rec.Name, m = rec.Map, o = rec.Mode, w = rec.Waves or 0, c = rec.Created or "", s = steps }
 	return SR.CODE_PREFIX .. SR.B64(S.HttpService:JSONEncode(data))
 end
 -- a code -> a strategy ready to save, or nil + why
@@ -2480,10 +2987,11 @@ function SR.Decode(code)
 	if rec.Name == "" then rec.Name = "Imported strategy" end
 	rec.Map = text(data.m, 60) or "unknown map"
 	rec.Created = text(data.c, 20) or ""
+	rec.Mode = text(data.o, 60)
 	for i, a in ipairs(data.s) do
 		if type(a) ~= "table" then return nil, "step " .. i .. " is damaged" end
 		local k = a[1]
-		local wv = a[(k == "s" and 3) or (k == "p" and 5) or 4]
+		local wv = a[(k == "s" and 3) or (k == "p" and 5) or (k == "k" and 2) or (k == "x" and 6) or 4]
 		local wave = (num(wv) and wv >= 0) and wv or nil
 		local s
 		if k == "p" then
@@ -2509,6 +3017,29 @@ function SR.Decode(code)
 			else
 				s = { K = "sell", Ref = ref }
 			end
+		elseif k == "k" then
+			s = { K = "skip" }
+		elseif k == "x" then
+			-- a game speed call: only plain values, and only a call that's clearly about the game speed
+			local remote, method, n, args = text(a[2], 200), a[3], a[4], a[5]
+			if not remote or (method ~= "FireServer" and method ~= "InvokeServer") or not (num(n) and n % 1 == 0 and n >= 0 and n <= 8) or type(args) ~= "table" then
+				return nil, "step " .. i .. " is damaged"
+			end
+			local clean, raw = {}, { n = n }
+			for j = 1, n do
+				local e = args[j]
+				if type(e) ~= "table" then return nil, "step " .. i .. " is damaged" end
+				if e.t == "nil" then
+					clean[j] = { t = "nil" }
+				elseif e.t == "v" and ((type(e.v) == "number" and num(e.v)) or type(e.v) == "boolean" or (type(e.v) == "string" and #e.v <= 60)) then
+					clean[j] = { t = "v", v = e.v }
+					raw[j] = e.v
+				else
+					return nil, "step " .. i .. " is damaged"
+				end
+			end
+			if not SR.SpeedOk(string.match(remote, "([^%.]+)$") or remote, raw) then return nil, "step " .. i .. " isn't a game speed change" end
+			s = { K = "speed", Remote = remote, Method = method, N = n, Args = clean }
 		else
 			return nil, "step " .. i .. " is damaged"
 		end
@@ -2535,6 +3066,256 @@ function SR.Import(code)
 	SR.Write()
 	Con.Event("info", "Imported strategy " .. rec.Name .. "  ·  " .. #rec.Steps .. " steps")
 	return rec
+end
+
+--// ----------------------------------------------------------
+--// BATTLE LOG  (every match, recorded by itself)
+--// ----------------------------------------------------------
+-- From the moment Wspr loads in a match: the map, the mode, the date, how long it ran, your loadout, the game
+-- speed, every wave (with your cash and base health), every place / upgrade / sell (yours, the upgrade queue's and
+-- a replay's), skip votes, and how it ended. The match being played is saved to Wspr_battle_now.json every few
+-- seconds (a match usually ends with a teleport, with no warning); the next time Wspr loads, it's filed with the
+-- others in Wspr_battles.json, which keeps the last few. Any battle can be saved as a strategy, then played back
+-- or shared as a code like any other.
+BL.File, BL.NowFile = "Wspr_battles.json", "Wspr_battle_now.json"
+BL.R, BL.List, BL.Loaded = nil, {}, false
+BL.MODE_KEYS = { gamemode = "mode", mode = "mode", modename = "mode", currentmode = "mode", difficulty = "diff", currentdifficulty = "diff", difficultyname = "diff" }
+BL.WIN = { ["victory"] = true, ["you win"] = true, ["you won"] = true, ["mission complete"] = true, ["triumph"] = true }
+BL.LOSE = { ["defeat"] = true, ["game over"] = true, ["you lose"] = true, ["you lost"] = true, ["mission failed"] = true }
+-- the mode / difficulty: what the game exposes, else what auto join joined a few minutes ago
+function BL.ModeNow()
+	local found = {}
+	local function look(k, v)
+		local kind = BL.MODE_KEYS[string.lower(tostring(k))]
+		if kind and type(v) == "string" and v ~= "" and #v < 60 and not found[kind] then found[kind] = v end
+	end
+	for _, holder in ipairs({ workspace, S.ReplicatedStorage, workspace:FindFirstChild("Game") or false, S.ReplicatedStorage:FindFirstChild("GameState") or false }) do
+		if holder then
+			for k, v in pairs(holder:GetAttributes()) do look(k, v) end
+			for _, c in ipairs(holder:GetChildren()) do if c:IsA("StringValue") then look(c.Name, c.Value) end end
+		end
+	end
+	if found.mode and found.diff and found.mode ~= found.diff then return found.mode .. " · " .. found.diff end
+	if found.mode or found.diff then return found.mode or found.diff end
+	local j = Cfg.LastJoin
+	if type(j) == "table" and type(j.Pick) == "string" and tonumber(j.At) and os.time() - j.At < 600 then return j.Pick end
+	return nil
+end
+-- the game speed, when the game shows it as an attribute (otherwise it's known from your speed clicks)
+function BL.SpeedNow()
+	for _, holder in ipairs({ workspace, S.ReplicatedStorage, workspace:FindFirstChild("Game") or false }) do
+		if holder then
+			for k, v in pairs(holder:GetAttributes()) do
+				local l = string.lower(k)
+				if (string.find(l, "speed", 1, true) or string.find(l, "timescale", 1, true)) and (type(v) == "number" or type(v) == "boolean") then return v end
+			end
+		end
+	end
+	return nil
+end
+function BL.Secs() return BL.R and math.floor((os.clock() - BL.R.Rec.Started) * 10 + 0.5) / 10 or 0 end
+function BL.OnSpeed(args)
+	local R = BL.R
+	if not R then return end
+	local v = SR.SpeedValue(args)
+	table.insert(R.Rec.SpeedLog, { V = v, T = BL.Secs(), W = (App.Data or {}).Wave })
+	if v ~= nil then R.LastSpeed = v end
+	R.Rev += 1
+end
+-- the game's victory / defeat screen
+function BL.FindResult()
+	local pg = LP:FindFirstChildOfClass("PlayerGui")
+	if not pg then return nil end
+	local res
+	Tele.Walk(pg, function(o)
+		if not res and (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text ~= "" and #o.Text < 40 then
+			local t = string.lower(o.ContentText ~= "" and o.ContentText or o.Text)
+			t = string.gsub(string.gsub(string.gsub(t, "[^%a ]", ""), "^%s+", ""), "%s+$", "")
+			if (BL.WIN[t] or BL.LOSE[t]) and Tele.Visible(o) then res = BL.WIN[t] and "won" or "lost" end
+		end
+	end, 12)
+	return res
+end
+function BL.Valid(b) return type(b) == "table" and type(b.Steps) == "table" and type(b.Id) == "string" end
+function BL.Trim()
+	local keep = math.clamp(tonumber(Cfg.BattleKeep) or 20, 1, 100)
+	while #BL.List > keep do table.remove(BL.List) end
+end
+function BL.WriteList()
+	if not Store.Can then return false end
+	BL.Trim()
+	local ok, err = pcall(function() writefile(BL.File, S.HttpService:JSONEncode({ Version = 1, Battles = BL.List })) end)
+	if not ok then Con.Log("WARN", "couldn't save " .. BL.File .. ": " .. tostring(err)) end
+	return ok
+end
+function BL.ClearNow()
+	pcall(function()
+		if isfile(BL.NowFile) then
+			if typeof(delfile) == "function" then delfile(BL.NowFile) else writefile(BL.NowFile, "") end
+		end
+	end)
+end
+-- the saved battles, plus the one the last Wspr was recording when the match ended
+function BL.Load()
+	if BL.Loaded then return end
+	BL.Loaded = true
+	if not Store.Can then return end
+	if isfile(BL.File) then
+		local ok, data = pcall(function() return S.HttpService:JSONDecode(readfile(BL.File)) end)
+		if ok and type(data) == "table" and type(data.Battles) == "table" then
+			for _, b in ipairs(data.Battles) do if BL.Valid(b) then table.insert(BL.List, b) end end
+		elseif not ok then
+			Con.Log("WARN", "couldn't read " .. BL.File .. ": " .. tostring(data))
+		end
+	end
+	local okN, b = pcall(function() return isfile(BL.NowFile) and S.HttpService:JSONDecode(readfile(BL.NowFile)) end)
+	if okN and BL.Valid(b) and not (BL.R and BL.R.Rec.Id == b.Id) then
+		local dup = false
+		for _, x in ipairs(BL.List) do if x.Id == b.Id then dup = true end end
+		if not dup and (#b.Steps > 0 or (type(b.WaveLog) == "table" and #b.WaveLog > 0)) then
+			table.insert(BL.List, 1, b)
+			BL.WriteList()
+		end
+	end
+	if okN and b then BL.ClearNow() end
+end
+-- the battle being recorded, ready to save (a shallow copy without the clock it started at)
+function BL.Snapshot()
+	local snap = table.clone(BL.R.Rec)
+	snap.Started = nil
+	return snap
+end
+function BL.SaveNow()
+	if not (BL.R and Store.Can) then return false end
+	local ok, err = pcall(function() writefile(BL.NowFile, S.HttpService:JSONEncode(BL.Snapshot())) end)
+	if not ok then Con.Log("WARN", "couldn't save " .. BL.NowFile .. ": " .. tostring(err)) end
+	return ok
+end
+function BL.Begin()
+	if BL.R or not Cfg.BattleLog or Live.Lobby then return end
+	BL.Load()
+	pcall(Reg.Rebuild)
+	local rec = {
+		Version = 1, Battle = true, Id = os.date("%Y%m%d%H%M%S") .. "-" .. tostring(math.random(1000, 9999)),
+		Map = SR.MapName(), Mode = BL.ModeNow(), Place = game.PlaceId, Started = os.clock(), Created = os.date("%Y-%m-%d %H:%M"),
+		Steps = {}, WaveLog = {}, SpeedLog = {}, Loadout = table.clone(AR.Loadout), Players = #S.Players:GetPlayers(), Waves = 0, Duration = 0,
+	}
+	BL.R = SR.NewRecorder(rec)
+	local have = SR.TakeStart(BL.R)
+	Con.Log("INFO", "battle log: recording this match on " .. rec.Map .. (have > 0 and (" (" .. have .. " towers already placed)") or ""))
+end
+-- stop recording this match (the switch was turned off) and file it with the others
+function BL.Finish()
+	local R = BL.R
+	if not R then return end
+	local snap = BL.Snapshot()
+	BL.R = nil
+	BL.Load()
+	if #snap.Steps > 0 or #snap.WaveLog > 0 then
+		table.insert(BL.List, 1, snap)
+		BL.WriteList()
+	end
+	BL.ClearNow()
+end
+-- twice a second from the main loop (does its work once a second)
+function BL.Tick()
+	local R = BL.R
+	if not R then
+		if Cfg.BattleLog and Live.Booted and not Live.Lobby then BL.Begin() end
+		return
+	end
+	local now = os.clock()
+	if now - (BL.TickAt or 0) < 1 then return end
+	BL.TickAt = now
+	local rec = R.Rec
+	if rec.Map == "unknown map" then rec.Map = SR.MapName() end
+	if not rec.Mode then rec.Mode = BL.ModeNow() end
+	if #rec.Loadout == 0 and #AR.Loadout > 0 then rec.Loadout = table.clone(AR.Loadout) end
+	local d = App.Data or {}
+	local w, secs = tonumber(d.Wave), BL.Secs()
+	if w and w ~= R.LastWave then
+		R.LastWave = w
+		table.insert(rec.WaveLog, { W = w, T = secs, Cash = AR.Cash(), Hp = d.Hp, Max = d.Max })
+		if w > (rec.Waves or 0) then rec.Waves = w end
+		R.Rev += 1
+	end
+	local sp = BL.SpeedNow()
+	if sp ~= nil and sp ~= R.LastSpeed then
+		R.LastSpeed = sp
+		table.insert(rec.SpeedLog, { V = sp, T = secs, W = w })
+		R.Rev += 1
+	end
+	rec.Duration, rec.Hp, rec.Max, rec.Cash = secs, d.Hp, d.Max, AR.Cash()
+	if not rec.Result and w and now - (BL.ResultAt or 0) > 5 and not BL.Looking then
+		BL.ResultAt, BL.Looking = now, true
+		task.spawn(function()
+			local ok, res = pcall(BL.FindResult)
+			BL.Looking = false
+			if ok and res and BL.R == R then
+				rec.Result = res
+				R.Rev += 1
+				Con.Event("info", "Battle " .. res .. " at wave " .. tostring(rec.Waves))
+				BL.SaveNow()
+			end
+		end)
+	end
+	-- save it every 10 seconds while something changed (the duration alone doesn't count)
+	if R.Rev ~= R.SavedRev and now - (BL.SavedAt or 0) > 10 then
+		R.SavedRev, BL.SavedAt = R.Rev, now
+		BL.SaveNow()
+	end
+end
+-- every battle: the one being recorded first, then the saved ones (newest first)
+function BL.All()
+	BL.Load()
+	local out = {}
+	if BL.R then table.insert(out, BL.R.Rec) end
+	for _, b in ipairs(BL.List) do table.insert(out, b) end
+	return out
+end
+function BL.Delete(b)
+	local i = table.find(BL.List, b)
+	if i then table.remove(BL.List, i) BL.WriteList() end
+end
+function BL.Title(b) return tostring(b.Map or "unknown map") .. (b.Mode and ("  ·  " .. b.Mode) or "") end
+function BL.Clock(secs)
+	secs = math.floor(tonumber(secs) or 0)
+	if secs >= 3600 then return string.format("%d:%02d:%02d", secs // 3600, secs // 60 % 60, secs % 60) end
+	return string.format("%d:%02d", secs // 60, secs % 60)
+end
+function BL.Counts(b)
+	local c = { place = 0, upgrade = 0, sell = 0, skip = 0, speed = 0 }
+	for _, st in ipairs(b.Steps or {}) do if c[st.K] then c[st.K] += 1 end end
+	return c
+end
+function BL.Summary(b)
+	local c = BL.Counts(b)
+	local parts = { tostring(b.Created or "?"), BL.Clock(b.Duration), "wave " .. tostring(b.Waves or "?") }
+	if b.Result then table.insert(parts, b.Result) end
+	table.insert(parts, string.format("%s, %s, %s", U.Plural(c.place, "tower"), U.Plural(c.upgrade, "upgrade"), U.Plural(c.sell, "sell")))
+	local sp = type(b.SpeedLog) == "table" and b.SpeedLog[#b.SpeedLog]
+	if sp then table.insert(parts, "speed " .. SR.SpeedText(sp.V)) end
+	return table.concat(parts, "  ·  ")
+end
+-- a battle -> a saved strategy (every place, upgrade, sell, skip vote and speed change, in order)
+function BL.ToStrategy(b)
+	local steps = {}
+	for i, st in ipairs(b.Steps or {}) do steps[i] = table.clone(st) end
+	if #steps == 0 then return nil, "nothing was placed, upgraded or sold in this battle" end
+	local waves = 0
+	for _, st in ipairs(steps) do if type(st.Wave) == "number" and st.Wave > waves then waves = st.Wave end end
+	local rec = { Version = 1, Map = b.Map, Mode = b.Mode, Place = b.Place, Created = b.Created, Steps = steps, Waves = waves, FromBattle = true }
+	rec.Name = SR.FreeName(BL.Title(b) .. "  ·  " .. tostring(b.Created or ""))
+	table.insert(SR.Saved, 1, rec)
+	SR.Write()
+	Con.Event("info", "Saved a battle as the strategy " .. rec.Name)
+	return rec
+end
+-- a code for a battle, the same kind as a strategy's
+function BL.Export(b)
+	local rec = table.clone(b)
+	rec.Name = BL.Title(b) .. "  ·  " .. tostring(b.Created or "")
+	return SR.Export(rec)
 end
 
 --// ----------------------------------------------------------
@@ -2698,6 +3479,7 @@ function VS.Send(w)
 	local fn = t.Method == "InvokeServer" and t.Remote.InvokeServer or t.Remote.FireServer
 	VS.Votes += 1
 	VS.Last = w
+	pcall(SR.OnSkip, w)
 	VS.Why = w and ("voted to skip wave " .. w) or "voted to skip"
 	Con.Log("INFO", "auto skip: voted to skip wave " .. tostring(w) .. " (" .. from .. ")")
 	task.spawn(function()
@@ -3688,6 +4470,8 @@ function AJ.Join(label)
 	local steps, why = AJ.Get(label)
 	if not steps then return false, why end
 	AJ.Sent, AJ.SentLabel = os.clock(), label
+	Cfg.LastJoin = { Pick = label, At = os.time() }   -- the battle log uses it as the mode when the game doesn't say
+	Store.Save()
 	AJ.Tries += 1
 	AJ.Why = AJ.WayOf(label) == "Matchmaking" and "looking for players" or "sent - waiting for the teleport"
 	local noun = type(steps[1]) == "table" and steps[1].Key and " step" or " call"
@@ -3987,13 +4771,13 @@ function AR.OnRemote(remote, method, args)
 			local levels = tonumber(args[pIdx + 1])
 			levels = levels and math.clamp(math.floor(levels), 1, 10) or 1
 			for _ = 1, levels do table.insert(AR.Hist[key], args[pIdx]) end
-			if SR.Recording then pcall(SR.OnUpgrade, args[hIdx], args[pIdx], levels) end
+			pcall(SR.OnUpgrade, args[hIdx], args[pIdx], levels)
 		end
 		return
 	end
 	if string.find(l, "sell", 1, true) then
 		if Hash.Looks(args[1]) then
-			if SR.Recording then pcall(SR.OnSell, args[1]) end
+			pcall(SR.OnSell, args[1])
 			pcall(AR.LearnSell, remote, method, args)
 			AR.Sold[tostring(args[1])] = now
 		else
@@ -4025,7 +4809,7 @@ function AR.OnRemote(remote, method, args)
 		end
 		pcall(AR.SaveTpl)
 		local raw = copy[posIdx]
-		if SR.Recording then pcall(SR.OnPlace, copy[nameIdx], raw, rotIdx and copy[rotIdx] or nil) end
+		pcall(SR.OnPlace, copy[nameIdx], raw, rotIdx and copy[rotIdx] or nil)
 		table.insert(AR.Pending, {
 			Name = copy[nameIdx], Raw = raw, Pos = typeof(raw) == "CFrame" and raw.Position or raw,
 			Rot = rotIdx and copy[rotIdx] or nil, T = now,
@@ -5025,8 +5809,8 @@ App.World = U.New("Folder", { Name = "WsprWorld" })
 App.Guis = { App.Root, App.ToastGui, App.Hud }
 App.Tags, App.Lights, App.LightSeen, App.Rows, App.Pages, App.Nav = {}, {}, {}, {}, {}, {}
 App.Visible, App.Mode, App.Frame, App.Query = true, nil, 0, ""
-App.SIZES = { { 920, 580 }, { 1140, 700 } }
-App.SIDE, App.INSP, App.BAR = 224, 292, 32
+App.SIZES = { { 920, 610 }, { 1140, 730 } }
+App.SIDE, App.INSP, App.BAR, App.TITLE = 224, 292, 32, 38
 App.Data = {}   -- what the game shows right now: Wave, Cash, Hp, Max (refreshed twice a second)
 
 --// ----------------------------------------------------------
@@ -5475,6 +6259,12 @@ function App.ICONS.settings(b)
 	return { iconPart(b, 0, 2.5, 16, 2, 1), iconPart(b, 0, 7, 16, 2, 1), iconPart(b, 0, 11.5, 16, 2, 1),
 		iconPart(b, 2, 1, 5, 5, UDim.new(1, 0)), iconPart(b, 9, 5.5, 5, 5, UDim.new(1, 0)), iconPart(b, 5, 10, 5, 5, UDim.new(1, 0)) }
 end
+function App.ICONS.battles(b)
+	return { iconPart(b, 1.5, 0.75, 13, 14.5, 3, 1.5), iconPart(b, 4.5, 4.5, 7, 1.5, 1), iconPart(b, 4.5, 7.5, 7, 1.5, 1), iconPart(b, 4.5, 10.5, 4.5, 1.5, 1) }
+end
+function App.ICONS.theme(b)
+	return { iconPart(b, 0.5, 0.5, 15, 15, UDim.new(1, 0), 1.5), iconPart(b, 3.5, 6.5, 3, 3, UDim.new(1, 0)), iconPart(b, 6.5, 3.5, 3, 3, UDim.new(1, 0)), iconPart(b, 9.5, 6.5, 3, 3, UDim.new(1, 0)) }
+end
 function App.ICONS.about(b)
 	local parts = { iconPart(b, 0.5, 0.5, 15, 15, UDim.new(1, 0), 1.5), iconPart(b, 7, 3.5, 2, 2, 1), iconPart(b, 7, 7, 2, 6, 1) }
 	return parts
@@ -5516,10 +6306,11 @@ App.Side = U.Frame({ Parent = App.Win, BackgroundColor3 = T.Side, BackgroundTran
 U.Corner(14).Parent = App.Side
 U.Frame({ Parent = App.Side, BackgroundColor3 = T.Side, BackgroundTransparency = 0, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0, 14, 1, 0) })
 U.Line(App.Win, true, { Position = UDim2.fromOffset(App.SIDE, 0), BackgroundTransparency = 0.92 })
-App.SideHead = U.Text({ Class = "TextButton", Parent = App.Side, Text = "", Size = UDim2.new(1, 0, 0, 100) })
+App.SideHead = U.Text({ Class = "TextButton", Parent = App.Side, Text = "", Size = UDim2.new(1, 0, 0, 68) })
 
--- content column
+-- content column: a title strip on top (drag it to move; window buttons on the right), then the pages
 App.Content = U.Frame({ Parent = App.Win, Position = UDim2.fromOffset(App.SIDE + 1, 0), Size = UDim2.new(1, -App.SIDE - 1, 1, 0), ClipsDescendants = true })
+App.TitleBar = U.Text({ Class = "TextButton", Parent = App.Content, Text = "", Size = UDim2.new(1, 0, 0, App.TITLE), ZIndex = 5 })
 App.Status = U.Frame({ Parent = App.Content, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, App.BAR) })
 U.Line(App.Status, false, { BackgroundTransparency = 0.93 })
 App.StatusL = U.Text({ Parent = App.Status, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, RichText = true, Position = UDim2.fromOffset(20, 0), Size = UDim2.new(0.4, -20, 1, 0) })
@@ -5571,6 +6362,7 @@ On(S.UserInputService.InputChanged, function(input)
 	end
 end)
 U.Drag(App.SideHead)
+U.Drag(App.TitleBar)
 
 -- fit to the screen, times the interface size you picked in Settings
 function App.Fit()
@@ -5588,30 +6380,58 @@ App.Fit()
 if workspace.CurrentCamera then On(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), App.Fit) end
 
 --// ----------------------------------------------------------
---// TRAFFIC LIGHTS + BRAND
+--// WINDOW BUTTONS (minimise, maximise, close: top right) + BRAND
 --// ----------------------------------------------------------
-App.TL = {}
 App.QuitArmed = 0
-for i, spec in ipairs({ { rgb(255, 95, 87), "×", rgb(90, 10, 5) }, { rgb(254, 188, 46), "–", rgb(100, 60, 0) }, { rgb(40, 200, 64), "+", rgb(0, 80, 10) } }) do
-	local b = U.Text({
-		Class = "TextButton", Parent = App.SideHead, Text = "", Font = T.Black, TextSize = 11, TextColor3 = spec[3],
-		TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = spec[1], BackgroundTransparency = 0,
-		Position = UDim2.fromOffset(18 + (i - 1) * 20, 18), Size = UDim2.fromOffset(12, 12), TextTruncate = Enum.TextTruncate.None,
-	})
-	U.Corner(UDim.new(1, 0)).Parent = b
-	U.Stroke(0.8, Color3.new(0, 0, 0), 1).Parent = b
-	b:SetAttribute("Glyph", spec[2])
-	b.MouseEnter:Connect(function() for _, x in ipairs(App.TL) do x.Text = x:GetAttribute("Glyph") end end)
-	b.MouseLeave:Connect(function() for _, x in ipairs(App.TL) do x.Text = "" end end)
-	App.TL[i] = b
+App.WinBtns = U.Frame({ Parent = App.TitleBar, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 6), Size = UDim2.fromOffset(3 * 40 + 2 * 2, 26), ZIndex = 6 })
+U.List(Enum.FillDirection.Horizontal, 2, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = App.WinBtns
+-- draws the icon from thin frames (the same on every client): "min" a line, "max" four corners, "close" an X
+function App.WinIcon(kind, parent)
+	local box = U.Frame({ Parent = parent, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(10, 10), ZIndex = 8 })
+	local parts = {}
+	local function bar(x, y, w, h, rot)
+		local f = U.Frame({ Parent = box, BackgroundColor3 = T.Sub, BackgroundTransparency = 0, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), Rotation = rot or 0, ZIndex = 8 })
+		table.insert(parts, f)
+	end
+	if kind == "min" then
+		bar(0, 5, 10, 1)
+	elseif kind == "max" then
+		bar(0, 0, 3, 1) bar(0, 0, 1, 3)        -- top left
+		bar(7, 0, 3, 1) bar(9, 0, 1, 3)        -- top right
+		bar(0, 9, 3, 1) bar(0, 7, 1, 3)        -- bottom left
+		bar(7, 9, 3, 1) bar(9, 7, 1, 3)        -- bottom right
+	else
+		bar(-2, 4.5, 14, 1, 45) bar(-2, 4.5, 14, 1, -45)
+	end
+	return function(c) for _, f in ipairs(parts) do f.BackgroundColor3 = c end end
 end
-App.TL[1].MouseButton1Click:Connect(function()
+function App.WinButton(kind, order, cb)
+	local b = U.Text({ Class = "TextButton", Parent = App.WinBtns, Text = "", BackgroundColor3 = T.White, BackgroundTransparency = 1, Size = UDim2.fromOffset(40, 26), LayoutOrder = order, ZIndex = 7 })
+	U.Corner(6).Parent = b
+	local setIcon = App.WinIcon(kind, b)
+	local hover = false
+	local function paint()
+		if kind == "close" and hover then
+			b.BackgroundColor3, b.BackgroundTransparency = rgb(232, 17, 35), 0
+			setIcon(T.White)
+		else
+			b.BackgroundColor3, b.BackgroundTransparency = T.White, hover and 0.92 or 1
+			setIcon(hover and T.Text or T.Sub)
+		end
+	end
+	Theme.Paint(b, paint)
+	b.MouseEnter:Connect(function() hover = true paint() end)
+	b.MouseLeave:Connect(function() hover = false paint() end)
+	b.MouseButton1Click:Connect(function() U.Safe("window button " .. kind, cb) end)
+	return b
+end
+App.WinButton("min", 1, function() App.Minimize() end)
+App.WinButton("max", 2, function() App.SetZoom(not Cfg.Zoomed) end)
+App.WinButton("close", 3, function()
 	if os.clock() - App.QuitArmed < 2.5 then G.Wspr.Unload() return end
 	App.QuitArmed = os.clock()
-	App.Flash("Click the red button again to quit Wspr (or press " .. Cfg.UnloadKey .. ")", T.Bad)
+	App.Flash("Click × again to quit Wspr (or press " .. Cfg.UnloadKey .. ")", T.Bad)
 end)
-App.TL[2].MouseButton1Click:Connect(function() App.Minimize() end)
-App.TL[3].MouseButton1Click:Connect(function() App.SetZoom(not Cfg.Zoomed) end)
 function App.SetZoom(z)
 	Cfg.Zoomed = z and true or false
 	Store.Save()
@@ -5621,19 +6441,19 @@ function App.SetZoom(z)
 end
 
 do
-	local logo = U.Logo(App.SideHead, 36, { Position = UDim2.fromOffset(16, 50) })
+	local logo = U.Logo(App.SideHead, 36, { Position = UDim2.fromOffset(16, 18) })
 	logo.Name = "Logo"
-	U.Text({ Parent = App.SideHead, Text = "Wspr", Font = T.Black, TextSize = 17, TextColor3 = T.Text, Position = UDim2.fromOffset(62, 50), Size = UDim2.fromOffset(80, 20), AutomaticSize = Enum.AutomaticSize.X })
+	U.Text({ Parent = App.SideHead, Text = "Wspr", Font = T.Black, TextSize = 17, TextColor3 = T.Text, Position = UDim2.fromOffset(62, 18), Size = UDim2.fromOffset(0, 20), AutomaticSize = Enum.AutomaticSize.X })
 	local ver = U.Text({
 		Parent = App.SideHead, Text = VERSION, Font = T.Bold, TextSize = 10, TextColor3 = T.Accent, TextXAlignment = Enum.TextXAlignment.Center,
-		BackgroundColor3 = T.Accent, BackgroundTransparency = 0.82, Position = UDim2.fromOffset(126, 52), Size = UDim2.fromOffset(0, 17),
+		BackgroundColor3 = T.Accent, BackgroundTransparency = 0.82, Position = UDim2.fromOffset(62 + U.TextWidth("Wspr", 17, T.Black) + 8, 20), Size = UDim2.fromOffset(0, 17),
 		AutomaticSize = Enum.AutomaticSize.X, TextTruncate = Enum.TextTruncate.None,
 	})
 	U.Corner(UDim.new(1, 0)).Parent = ver
 	U.Pad(0, 6, 0, 6).Parent = ver
 	Theme.Bind(ver, "TextColor3", function() return T.AccentHi end)
 	Theme.Bind(ver, "BackgroundColor3", function() return T.Accent end)
-	U.Text({ Parent = App.SideHead, Text = "Tower Defense X", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Position = UDim2.fromOffset(62, 70), Size = UDim2.fromOffset(150, 16) })
+	U.Text({ Parent = App.SideHead, Text = "Tower Defense X", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Position = UDim2.fromOffset(62, 38), Size = UDim2.fromOffset(150, 16) })
 end
 
 --// ----------------------------------------------------------
@@ -5653,18 +6473,18 @@ function App.TagPill(parent, text, x, y, z)
 end
 App.NAV = {
 	{ "Overview", "overview", "General" }, { "Towers", "towers" }, { "Loadout", "loadout" },
-	{ "Auto-replace", "replace", "Automation" }, { "Abilities", "abilities" }, { "Upgrades", "upgrades" }, { "Strategy", "strategy", nil, "BETA" },
+	{ "Auto-replace", "replace", "Automation" }, { "Abilities", "abilities" }, { "Upgrades", "upgrades" }, { "Strategy", "strategy", nil, "BETA" }, { "Battle log", "battles" },
 	{ "Match", "match", "Match" }, { "Players", "players" },
-	{ "Settings", "settings", "Wspr" }, { "About", "about" },
+	{ "Theme", "theme", "Wspr" }, { "Settings", "settings" }, { "About", "about" },
 }
 if Live.Lobby then
 	-- the lobby has no towers or waves: just what's useful before a match
 	App.NAV = {
-		{ "Auto join", "join", "Lobby", "BETA" }, { "Strategy", "strategy", nil, "BETA" },
-		{ "Settings", "settings", "Wspr" }, { "About", "about" },
+		{ "Auto join", "join", "Lobby", "BETA" }, { "Strategy", "strategy", nil, "BETA" }, { "Battle log", "battles" },
+		{ "Theme", "theme", "Wspr" }, { "Settings", "settings" }, { "About", "about" },
 	}
 end
-App.NavList = U.Frame({ Parent = App.Side, Position = UDim2.fromOffset(10, 104), Size = UDim2.new(1, -20, 1, -180), ClipsDescendants = true })
+App.NavList = U.Frame({ Parent = App.Side, Position = UDim2.fromOffset(10, 72), Size = UDim2.new(1, -20, 1, -148), ClipsDescendants = true })
 App.NavSel = U.Frame({ Parent = App.NavList, BackgroundColor3 = T.Accent, BackgroundTransparency = 0.84, Size = UDim2.new(1, 0, 0, 26), ZIndex = 1 })
 U.Corner(8).Parent = App.NavSel
 Theme.Bind(App.NavSel, "BackgroundColor3", function() return T.Accent end)
@@ -5750,7 +6570,7 @@ App.SideHook = App.SideRow(2, "Remote hook")
 --// ----------------------------------------------------------
 function App.NewPage(name, title, sub)
 	local p = { Name = name }
-	p.Frame = U.Frame({ Parent = App.Content, Size = UDim2.new(1, 0, 1, -App.BAR), Visible = false })
+	p.Frame = U.Frame({ Parent = App.Content, Position = UDim2.fromOffset(0, App.TITLE), Size = UDim2.new(1, 0, 1, -App.BAR - App.TITLE), Visible = false })
 	p.Bar = U.Text({ Class = "TextButton", Parent = p.Frame, Text = "", Size = UDim2.new(1, 0, 0, 64) })
 	U.Drag(p.Bar)
 	p.Title = U.Text({ Parent = p.Bar, Text = title, Font = T.Black, TextSize = 19, TextColor3 = T.Text, Position = UDim2.fromOffset(22, 12), Size = UDim2.new(0.5, -22, 0, 24) })
@@ -5778,8 +6598,8 @@ function App.Go(name)
 	for n, p in pairs(App.Pages) do
 		local show = n == name
 		if show and (changed or not p.Frame.Visible) then
-			p.Frame.Position = UDim2.fromOffset(0, 10)
-			U.Tween(p.Frame, 0.28, { Position = UDim2.fromOffset(0, 0) })
+			p.Frame.Position = UDim2.fromOffset(0, App.TITLE + 10)
+			U.Tween(p.Frame, 0.28, { Position = UDim2.fromOffset(0, App.TITLE) })
 		end
 		p.Frame.Visible = show
 	end
@@ -6300,6 +7120,7 @@ function App.RenderInspector(e)
 		end, nil, 1)
 		if q then
 			U.Button(qa, "Remove", "danger", function()
+				if q.Group then UQ.GroupSkip[tostring(e.Hash)] = true end
 				UQ.Remove(e.Hash)
 				App.QTarget = nil
 				App.Flash("Took " .. e.Name .. " #" .. tostring(e.Hash) .. " off the upgrade queue", T.Sub)
@@ -6732,6 +7553,7 @@ do
 	U.Button(qslot, "Clear", "ghost", function()
 		if #UQ.List == 0 then return end
 		local n = #UQ.List
+		for _, q in ipairs(UQ.List) do if q.Group then UQ.GroupSkip[tostring(q.Hash)] = true end end
 		UQ.List = {}
 		App.QTarget = nil
 		App.SelSig = nil
@@ -6740,9 +7562,17 @@ do
 	App.UQList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.UQList
 	App.UQRows, App.UQSig = {}, nil
-	local how = U.Panel(sc, 3, 6)
+	-- by tower type
+	local gp = U.Panel(sc, 3, 6)
+	U.Section(gp, "Upgrade by tower type", 0)
+	U.Text({ Parent = gp, Text = "Set the levels for a tower type and switch it on: every one of your towers of that type below those levels is queued, towers you place later too. Saved for your next matches.",
+		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
+	App.UQGroupList = U.Frame({ Parent = gp, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
+	U.List(Enum.FillDirection.Vertical, 4).Parent = App.UQGroupList
+	App.UQGroupRows, App.UQGroupSig = {}, nil
+	local how = U.Panel(sc, 4, 6)
 	U.Section(how, "Adding a tower", 0)
-	U.Text({ Parent = how, Text = "Open one of your towers on the Towers page, pick the level you want on each path under Upgrade queue, then press Add to queue. A tower that's sold or dies leaves the queue.",
+	U.Text({ Parent = how, Text = "Open one of your towers on the Towers page, pick the level you want on each path under Upgrade queue, then press Add to queue. A tower that's sold or dies leaves the queue. A tower you add yourself keeps your levels, even if its type has its own.",
 		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 end
 function App.RenderUpgradeQueue()
@@ -6757,7 +7587,7 @@ function App.RenderUpgradeQueue()
 		local r = U.Frame({ Parent = App.UQList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
 		U.Corner(10).Parent = r
 		U.Avatar(r, tostring(i), T.HashColor(q.Hash), 30, { Position = UDim2.new(0, 10, 0.5, -15) })
-		U.Text({ Parent = r, Text = q.Name .. "  #" .. tostring(q.Hash), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(50, 7), Size = UDim2.new(1, -260, 0, 17) })
+		U.Text({ Parent = r, Text = q.Name .. "  #" .. tostring(q.Hash) .. (q.Group and "  ·  by type" or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(50, 7), Size = UDim2.new(1, -260, 0, 17) })
 		local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(50, 25), Size = UDim2.new(1, -260, 0, 15) })
 		local right = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(200, 30) })
 		U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
@@ -6771,6 +7601,8 @@ function App.RenderUpgradeQueue()
 		if i > 1 then U.Button(right, "Up", "ghost", function() moveBy(-1) end, 40, 1) end
 		if i < #UQ.List then U.Button(right, "Down", "ghost", function() moveBy(1) end, 52, 2) end
 		U.Button(right, "Remove", "danger", function()
+			-- a tower from a group isn't added back until you change that group
+			if q.Group then UQ.GroupSkip[tostring(h)] = true end
 			UQ.Remove(h)
 			App.SelSig = nil
 			App.UQSig = nil
@@ -6779,7 +7611,144 @@ function App.RenderUpgradeQueue()
 		table.insert(App.UQRows, { Row = r, Sub = sub, Q = q })
 	end
 end
+-- the tower types to show: your loadout, types you have placed, and types that have saved levels
+function App.UQGroupTypes()
+	local out, seen = {}, {}
+	local function add(name)
+		local key = AR.Key(name)
+		if name and key ~= "" and not seen[key] then
+			seen[key] = true
+			table.insert(out, name)
+		end
+	end
+	for _, n in ipairs(AR.Loadout) do add(n) end
+	for _, e in ipairs(Reg.List) do if e.Mine and e.Name then add(e.Name) end end
+	for _, g in pairs(UQ.Groups()) do add(g.Name) end
+	return out
+end
+-- how many paths a type has (from one of your towers of it), and the best level you have on each
+function App.UQTypeLevels(name)
+	local key, best = AR.Key(name), nil
+	for _, e in ipairs(Reg.List) do
+		if e.Mine and e.Name and AR.Key(e.Name) == key then
+			local lv = AR.ParseLevel(e.Level)
+			if lv then best = AR.MaxLevels(best, lv) end
+		end
+	end
+	return best
+end
+-- "-  n  +" for one path. arr[p] is changed in place, then changed() runs
+function App.LevelStepper(parent, p, arr, order, changed)
+	local box = U.Frame({ Parent = parent, Size = UDim2.fromOffset(96, 30), LayoutOrder = order })
+	U.List(Enum.FillDirection.Horizontal, 4, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = box
+	U.Text({ Parent = box, Text = "P" .. p, Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(18, 30), LayoutOrder = 1 })
+	local val
+	local function show() val.Text = tostring(arr[p]) val.TextColor3 = arr[p] > 0 and T.AccentHi or T.Sub end
+	U.Button(box, "-", nil, function() if arr[p] > 0 then arr[p] -= 1 show() changed() end end, 24, 2)
+	val = U.Text({ Parent = box, Text = "", Font = T.Bold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(18, 30), LayoutOrder = 3 })
+	U.Button(box, "+", nil, function() if arr[p] < UQ.PATH_MAX then arr[p] += 1 show() changed() end end, 24, 4)
+	show()
+	return box
+end
+function App.RenderUQGroups()
+	for _, x in ipairs(App.UQGroupRows) do x.Row:Destroy() end
+	App.UQGroupRows = {}
+	local types = App.UQGroupTypes()
+	if #types == 0 then
+		local f = U.Empty(App.UQGroupList, "No tower types yet", "Your loadout shows here once Wspr has found it.", 1, 92)
+		table.insert(App.UQGroupRows, { Row = f })
+		return
+	end
+	for i, name in ipairs(types) do
+		local g = UQ.Group(name)
+		local have = App.UQTypeLevels(name)
+		local paths = (have and #have) or (g and #g.Target > 0 and #g.Target) or 2
+		local target, first = {}, {}
+		for p = 1, paths do
+			target[p] = (g and tonumber(g.Target[p])) or (have and have[p]) or 0
+			first[p] = (g and type(g.First) == "table" and tonumber(g.First[p])) or 0
+		end
+		local W = 44 + paths * 104 + 48   -- label, steppers, switch
+		local r = U.Frame({ Parent = App.UQGroupList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 88), LayoutOrder = i })
+		U.Corner(10).Parent = r
+		App.TowerIcon(r, name, 32, { Position = UDim2.fromOffset(10, 10) })
+		U.Text({ Parent = r, Text = name, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(52, 9), Size = UDim2.new(1, -64 - W, 0, 17) })
+		local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(52, 27), Size = UDim2.new(1, -64 - W, 0, 15) })
+		local hint = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Position = UDim2.fromOffset(52, 51), Size = UDim2.new(1, -64 - W, 0, 30), TextWrapped = true, TextTruncate = Enum.TextTruncate.None })
+		local function copy(a) local t = {} for p = 1, paths do t[p] = a[p] end return t end
+		local function showHint()
+			local any, differs = false, false
+			for p = 1, paths do
+				if math.min(first[p], target[p]) > 0 then any = true end
+				if math.min(first[p], target[p]) ~= target[p] then differs = true end
+			end
+			hint.Text = (any and differs) and ("Every " .. name .. " reaches First before any goes past it.") or "First is optional: leave it at 0 to go straight to the goal."
+		end
+		local function save()
+			UQ.SetGroup(name, copy(target), nil, copy(first))
+			App.UQSig = nil
+			showHint()
+		end
+		-- goal row
+		local top = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 8), Size = UDim2.fromOffset(W, 30) })
+		U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = top
+		U.Text({ Parent = top, Text = "Goal", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(36, 30), LayoutOrder = 0 })
+		for p = 1, paths do App.LevelStepper(top, p, target, p, save) end
+		local swHolder = U.Frame({ Parent = top, Size = UDim2.fromOffset(40, 22), LayoutOrder = 10 })
+		U.Switch(swHolder, g ~= nil and g.On, function(v)
+			local ng = UQ.SetGroup(name, copy(target), v, copy(first))
+			App.UQSig = nil
+			if v and not UQ.GroupWants(ng) then
+				App.Flash("Pick a goal above 0 for " .. name .. " first", T.Warn)
+			elseif v then
+				local f = UQ.GroupFirst(ng)
+				App.Flash("Every " .. name .. (f and (" goes to " .. UQ.Text(f) .. ", then to ") or " goes up to ") .. UQ.Text(target), T.Good)
+			else
+				App.Flash(name .. ": upgrade by type is off", T.Sub)
+			end
+		end)
+		-- first-step row
+		local bottom = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 48), Size = UDim2.fromOffset(W, 30) })
+		U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = bottom
+		U.Text({ Parent = bottom, Text = "First", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(36, 30), LayoutOrder = 0 })
+		for p = 1, paths do App.LevelStepper(bottom, p, first, p, save) end
+		U.Frame({ Parent = bottom, Size = UDim2.fromOffset(40, 22), LayoutOrder = 10 })   -- lines up with the switch above
+		showHint()
+		table.insert(App.UQGroupRows, { Row = r, Sub = sub, Name = name })
+	end
+end
 App.PageUpdate.Upgrades = function()
+	-- tower types (rebuilt only when the list or the number of paths changes)
+	local gkeys = {}
+	for _, n in ipairs(App.UQGroupTypes()) do
+		local have = App.UQTypeLevels(n)
+		table.insert(gkeys, AR.Key(n) .. ":" .. tostring(have and #have or 0))
+	end
+	local gsig = table.concat(gkeys, "|")
+	if gsig ~= App.UQGroupSig then
+		App.UQGroupSig = gsig
+		App.RenderUQGroups()
+	end
+	for _, x in ipairs(App.UQGroupRows) do
+		if x.Sub and x.Name then
+			local g = UQ.Group(x.Name)
+			local placed, queued = UQ.GroupCounts(x.Name)
+			local state = "off"
+			if g and g.On then
+				if not UQ.GroupWants(g) then
+					state = "on  ·  pick a goal"
+				else
+					local _, there, count, first = UQ.GroupNow(AR.Key(x.Name), g)
+					if first and there < count then
+						state = string.format("first step: %d of %d at %s", there, count, UQ.Text(first))
+					else
+						state = "on  ·  up to " .. UQ.Text(g.Target)
+					end
+				end
+			end
+			x.Sub.Text = string.format("%s  ·  %s  ·  %s", placed > 0 and (placed .. " placed") or "none placed", queued .. " queued", state)
+		end
+	end
 	local keys = {}
 	for _, q in ipairs(UQ.List) do table.insert(keys, tostring(q.Hash)) end
 	local sig = table.concat(keys, "|")
@@ -6852,7 +7821,25 @@ do
 	U.List(Enum.FillDirection.Vertical, 2).Parent = App.SRSteps
 	local saved = U.Panel(sc, 3, 4)
 	U.Section(saved, "Saved strategies", 0)
-	App.OptionSwitch(saved, "Follow the waves", "On: no step before the wave it was recorded in. Off: every step as soon as you can afford it.", "ReplayWaves", 1)
+	App.SRAutoText = U.Text({ Parent = saved, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
+	-- replay settings
+	local rs = U.Panel(sc, 4, 6)
+	U.Section(rs, "Replay settings", 0)
+	App.OptionSwitch(rs, "Follow the waves", "On: no step before the wave it was recorded in. Off: every step as soon as you can afford it.", "ReplayWaves", 1)
+	App.OptionSwitch(rs, "Repeat skip votes", "Votes to skip the same waves the recording skipped. Off while auto skip is on (it does the voting).", "ReplaySkips", 2)
+	App.OptionSwitch(rs, "Repeat game speed", "Sets the game speed (1.5x...) when the recording did.", "ReplaySpeed", 3)
+	App.OptionSwitch(rs, "Skip towers you don't have", "A tower that isn't in your loadout is skipped straight away, with its upgrades.", "ReplaySkipMissing", 4)
+	local _, gslot = U.OptionRow(rs, "Give up on a step after", "A step that keeps failing (not cash: that always waits) is skipped after this long.", 5, 240)
+	local GIVE = { ["15s"] = 15, ["30s"] = 30, ["60s"] = 60, ["Never"] = 0 }
+	local gcur = "30s"
+	for k, v in pairs(GIVE) do if v == (tonumber(Cfg.ReplayGiveUp) or 30) then gcur = k end end
+	U.Segmented(gslot, { "15s", "30s", "60s", "Never" }, gcur, function(v) Cfg.ReplayGiveUp = GIVE[v] or 30 Store.Save() end, 240)
+	local _, pslot = U.OptionRow(rs, "Pause between steps", "Slows the replay down: a short wait after every step.", 6, 240)
+	local GAP = { ["Off"] = 0, ["0.5s"] = 0.5, ["1s"] = 1, ["2s"] = 2 }
+	local pcur = "Off"
+	for k, v in pairs(GAP) do if v == (tonumber(Cfg.ReplayGap) or 0) then pcur = k end end
+	U.Segmented(pslot, { "Off", "0.5s", "1s", "2s" }, pcur, function(v) Cfg.ReplayGap = GAP[v] or 0 Store.Save() end, 240)
+	App.OptionSwitch(rs, "Auto-play only on its own map", "With a strategy set to Auto: on another map, it doesn't start.", "AutoPlayMap", 7)
 	App.SRSaved = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.SRSaved
 	-- import a friend's code
@@ -6872,11 +7859,11 @@ do
 	local ib = U.Button(imp, "Import", "primary", doImport, 90)
 	ib.AnchorPoint = Vector2.new(1, 0)
 	ib.Position = UDim2.fromScale(1, 0)
-	U.Text({ Parent = saved, Text = "Play starts from the first step. Start it at the beginning of a match, on the map it was recorded on. Share copies a code a friend can paste above.", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted,
+	U.Text({ Parent = saved, Text = "Play starts from the first step. Start it at the beginning of a match, on the map it was recorded on. Auto plays it by itself at the start of every match. Share copies a code a friend can paste above. A battle from the Battle log can be saved here too.", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted,
 		TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4 })
 	App.SRStepsRev, App.SRSavedSig = nil, nil
 end
-App.SR_HINT_REC = "Start at the beginning of a match. Every place, upgrade and sell is saved with its wave and cash. Auto-replace putting towers back isn't recorded; upgrades from the upgrade queue are. It saves as it goes, so a match that ends mid-recording keeps it."
+App.SR_HINT_REC = "Start at the beginning of a match. Every place, upgrade, sell, skip vote and game speed change is saved with its wave and cash. Auto-replace putting towers back isn't recorded; upgrades from the upgrade queue are. It saves as it goes, so a match that ends mid-recording keeps it."
 App.SR_HINT_PLAY = "Steps run in order. Each one waits for its wave and your cash, then is checked: a tower has to show up, a level has to go up. A step that can't be done is skipped after a while. Auto-replace still goes first."
 -- one recorded step. note: what's shown on the right instead of the wave and cash (replay status)
 function App.SRStepRow(parent, rec, s, order, state, note)
@@ -6971,7 +7958,9 @@ App.PageUpdate.Strategy = function()
 		if P and App.SRNowLbl then App.SRNowLbl.Text = tostring(P.Why or "") end
 	end
 	SR.Load()
-	local keys = {}
+	App.SRAutoText.Text = Cfg.AutoPlay and ("Auto-play: " .. Cfg.AutoPlay .. " starts by itself at the start of every match" .. (Cfg.AutoPlayMap and " on its own map." or ".") .. " Press Auto again to stop.")
+		or "Auto-play is off. Press Auto on a strategy to play it by itself at the start of every match."
+	local keys = { tostring(Cfg.AutoPlay) }
 	for _, r in ipairs(SR.Saved) do table.insert(keys, r.Name .. #r.Steps) end
 	local sig = table.concat(keys, "|")
 	if sig ~= App.SRSavedSig then
@@ -6983,13 +7972,27 @@ App.PageUpdate.Strategy = function()
 		for i, r in ipairs(SR.Saved) do
 			local row = U.Frame({ Parent = App.SRSaved, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
 			U.Corner(10).Parent = row
-			U.Text({ Parent = row, Text = r.Name .. (r.Imported and "  ·  imported" or "") .. (r.Unfinished and "  ·  unfinished" or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(12, 7), Size = UDim2.new(1, -262, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd })
+			U.Text({ Parent = row, Text = r.Name .. (r.Imported and "  ·  imported" or "") .. (r.FromBattle and "  ·  from a battle" or "") .. (r.Unfinished and "  ·  unfinished" or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(12, 7), Size = UDim2.new(1, -330, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd })
 			local places, ups, sells = 0, 0, 0
 			for _, s in ipairs(r.Steps) do
 				if s.K == "place" then places += 1 elseif s.K == "upgrade" then ups += 1 elseif s.K == "sell" then sells += 1 end
 			end
-			U.Text({ Parent = row, Text = string.format("%s  ·  %s, %s, %s  ·  up to wave %s", tostring(r.Map), U.Plural(places, "tower"), U.Plural(ups, "upgrade"), U.Plural(sells, "sell"), tostring(r.Waves or "?")),
-				Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(12, 25), Size = UDim2.new(1, -262, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })
+			U.Text({ Parent = row, Text = string.format("%s%s  ·  %s, %s, %s  ·  up to wave %s", tostring(r.Map), r.Mode and ("  ·  " .. r.Mode) or "", U.Plural(places, "tower"), U.Plural(ups, "upgrade"), U.Plural(sells, "sell"), tostring(r.Waves or "?")),
+				Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(12, 25), Size = UDim2.new(1, -330, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })
+			local isAuto = Cfg.AutoPlay == r.Name
+			local auto = U.Button(row, "Auto", isAuto and "primary" or "ghost", function()
+				if Cfg.AutoPlay == r.Name then
+					Cfg.AutoPlay = false
+					App.Flash("Auto-play is off", T.Sub)
+				else
+					Cfg.AutoPlay = r.Name
+					App.Flash(r.Name .. " will play by itself at the start of every match", T.Good)
+				end
+				Store.Save()
+				App.SRSavedSig = nil
+				pcall(App.PageUpdate.Strategy)
+			end, 60, nil)
+			auto.Position = UDim2.new(1, -300, 0.5, -15)
 			local armedPlay = 0
 			local play = U.Button(row, "Play", "primary", function()
 				if Live.Lobby then App.Flash("Join a match first, then press Play there", T.Warn) return end
@@ -7027,12 +8030,199 @@ App.PageUpdate.Strategy = function()
 					return
 				end
 				SR.Delete(r)
+				if Cfg.AutoPlay == r.Name then Cfg.AutoPlay = false Store.Save() end
 				App.SRSavedSig = nil
 				App.Flash("Deleted " .. r.Name, T.Sub)
 				pcall(App.PageUpdate.Strategy)
 			end, 76, nil)
 			del.Position = UDim2.new(1, -88, 0.5, -15)
 		end
+	end
+end
+
+--// ==========================================================
+--// PAGE: BATTLE LOG
+--// ==========================================================
+App.PBL = App.ScrollPage("Battle log", "Battle log", "Every match, recorded by itself. Save one as a strategy to play it again.")
+do
+	local sc = App.PBL.Scroll
+	local hero = U.Panel(sc, 1, 10)
+	App.OptionSwitch(hero, "Record every match", "The map, mode, time, game speed, waves, cash and base health, and every place, upgrade, sell and skip vote.", "BattleLog", 1, function(v)
+		if v then pcall(BL.Begin) else pcall(BL.Finish) end
+		App.BLSig = nil
+	end)
+	local _, kslot = U.OptionRow(hero, "Keep the last", "Older battles are deleted. Battles you saved as a strategy stay on the Strategy page.", 2, 200)
+	local cur = tostring(tonumber(Cfg.BattleKeep) or 20)
+	if cur ~= "10" and cur ~= "20" and cur ~= "50" then cur = "20" end
+	U.Segmented(kslot, { "10", "20", "50" }, cur, function(v)
+		Cfg.BattleKeep = tonumber(v) or 20
+		Store.Save()
+		BL.Load()
+		BL.WriteList()
+		App.BLSig = nil
+	end, 200)
+	local list = U.Panel(sc, 2, 4)
+	U.Section(list, "Battles", 0)
+	App.BLList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
+	U.List(Enum.FillDirection.Vertical, 4).Parent = App.BLList
+	App.BLDetPanel = U.Panel(sc, 3, 4)
+	local _, dslot = U.Section(App.BLDetPanel, "Battle", 0, true)
+	App.BLDetTitle = App.BLDetPanel:FindFirstChildWhichIsA("Frame"):FindFirstChildWhichIsA("TextLabel")
+	U.Button(dslot, "Close", "ghost", function() App.BLOpen = nil App.BLDetPanel.Visible = false end, 70, 1)
+	App.BLDet = U.Frame({ Parent = App.BLDetPanel, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
+	U.List(Enum.FillDirection.Vertical, 2).Parent = App.BLDet
+	App.BLDetPanel.Visible = false
+	App.BLRows, App.BLSig = {}, nil
+end
+-- one line of a battle's timeline
+function App.BLLine(parent, order, when, text, color, right)
+	local r = U.Frame({ Parent = parent, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.6, Size = UDim2.new(1, 0, 0, 26), LayoutOrder = order })
+	U.Corner(7).Parent = r
+	U.Text({ Parent = r, Text = when, Font = T.Mono, TextSize = 11, TextColor3 = T.Muted, Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0, 56, 1, 0) })
+	U.Text({ Parent = r, Text = text, Font = T.Font, TextSize = 12, TextColor3 = color or T.Text, Position = UDim2.fromOffset(70, 0), Size = UDim2.new(1, -300, 1, 0) })
+	U.Text({ Parent = r, Text = right or "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Right,
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 0), Size = UDim2.fromOffset(220, 26) })
+	return r
+end
+-- everything about one battle: what it was, then every wave, move and speed change in time order
+function App.BLRenderDetails(b)
+	for _, c in ipairs(App.BLDet:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+	App.BLDetTitle.Text = string.upper(BL.Title(b))
+	local live = BL.R and BL.R.Rec == b
+	local c = BL.Counts(b)
+	local order = 0
+	local function kv(k, v) order += 1 U.KV(App.BLDet, k, v, order) end
+	kv("Map", tostring(b.Map or "?"))
+	kv("Mode", b.Mode or "not shown by the game")
+	kv("Started", tostring(b.Created or "?") .. (live and "  (being recorded)" or ""))
+	kv("Length", BL.Clock(b.Duration))
+	kv("Reached", "wave " .. tostring(b.Waves or "?") .. (b.Result and ("  ·  " .. b.Result) or ""))
+	if b.Hp then kv("Base health at the end", U.Short(b.Hp) .. (b.Max and (" / " .. U.Short(b.Max)) or "")) end
+	if b.Cash then kv("Cash at the end", "$" .. U.Short(b.Cash)) end
+	kv("Loadout", (type(b.Loadout) == "table" and #b.Loadout > 0) and table.concat(b.Loadout, ", ") or "not found")
+	kv("Moves", string.format("%s, %s, %s, %s", U.Plural(c.place, "tower"), U.Plural(c.upgrade, "upgrade"), U.Plural(c.sell, "sell"), U.Plural(c.skip, "skip vote")))
+	local speeds = {}
+	for _, sp in ipairs(b.SpeedLog or {}) do table.insert(speeds, SR.SpeedText(sp.V) .. " at " .. BL.Clock(sp.T)) end
+	kv("Game speed", #speeds > 0 and table.concat(speeds, ", ") or "never changed (as far as Wspr could see)")
+	if b.Players then kv("Players in the server", tostring(b.Players)) end
+	-- the timeline
+	local items = {}
+	for _, w in ipairs(b.WaveLog or {}) do table.insert(items, { T = tonumber(w.T) or 0, Wave = w }) end
+	for _, st in ipairs(b.Steps or {}) do table.insert(items, { T = tonumber(st.T) or 0, Step = st }) end
+	for _, sp in ipairs(b.SpeedLog or {}) do table.insert(items, { T = tonumber(sp.T) or 0, Speed = sp }) end
+	table.sort(items, function(x, y)
+		if x.T ~= y.T then return x.T < y.T end
+		return (x.Wave and 0 or 1) < (y.Wave and 0 or 1)
+	end)
+	order += 1
+	U.Section(App.BLDet, "Timeline", order)
+	local shown = 0
+	for _, it in ipairs(items) do
+		if shown >= 400 then break end
+		shown += 1
+		order += 1
+		local when = BL.Clock(it.T)
+		if it.Wave then
+			local w = it.Wave
+			local hp = w.Hp and (w.Max and w.Max > 0 and (math.floor(w.Hp / w.Max * 100 + 0.5) .. "% base") or (U.Short(w.Hp) .. " base")) or nil
+			App.BLLine(App.BLDet, order, when, "Wave " .. tostring(w.W), T.AccentHi, table.concat({ w.Cash and ("$" .. U.Short(w.Cash)) or "", hp or "" }, hp and w.Cash and "  ·  " or ""))
+		elseif it.Speed then
+			App.BLLine(App.BLDet, order, when, "Game speed: " .. SR.SpeedText(it.Speed.V), T.Info, it.Speed.W and ("wave " .. tostring(it.Speed.W)) or "")
+		else
+			local st = it.Step
+			if st.K ~= "speed" then   -- speed changes show from the speed list above
+				local col = st.K == "place" and T.Good or (st.K == "sell" and T.Bad or (st.K == "skip" and T.Warn or T.Text))
+				App.BLLine(App.BLDet, order, when, SR.Describe(b, st) .. (st.Start and "  (already placed)" or ""), col,
+					(st.Wave ~= nil and ("wave " .. tostring(st.Wave)) or "") .. (st.Cash and ("  ·  $" .. U.Short(st.Cash)) or ""))
+			else
+				shown -= 1
+				order -= 1
+			end
+		end
+	end
+	if #items > shown then
+		order += 1
+		U.Text({ Parent = App.BLDet, Text = "+" .. (#items - shown) .. " more (Save as strategy to see every step on the Strategy page)", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = order })
+	end
+	if #items == 0 then
+		order += 1
+		U.Empty(App.BLDet, "Nothing happened yet", "Waves and moves show up here as they happen.", order, 80)
+	end
+end
+function App.BLOpenBattle(b)
+	App.BLOpen = b
+	App.BLDetRev = BL.R and BL.R.Rec == b and BL.R.Rev or nil
+	App.BLDetPanel.Visible = true
+	App.BLRenderDetails(b)
+end
+function App.BLRenderList(all)
+	for _, r in ipairs(App.BLRows) do r.Row:Destroy() end
+	App.BLRows = {}
+	if #all == 0 then
+		local f = U.Empty(App.BLList, "No battles yet", Cfg.BattleLog and "Play a match and it shows up here." or "Turn on Record every match, then play a match.", 1, 92)
+		table.insert(App.BLRows, { Row = f })
+		return
+	end
+	for i, b in ipairs(all) do
+		local live = BL.R and BL.R.Rec == b
+		local row = U.Frame({ Parent = App.BLList, BackgroundColor3 = live and T.Accent or T.Raised, BackgroundTransparency = live and 0.85 or 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
+		U.Corner(10).Parent = row
+		local dot = U.Frame({ Parent = row, BackgroundColor3 = live and T.Bad or (b.Result == "won" and T.Good or (b.Result == "lost" and T.Warn or T.Muted)), Position = UDim2.new(0, 12, 0.5, -4), Size = UDim2.fromOffset(8, 8) })
+		U.Corner(UDim.new(1, 0)).Parent = dot
+		U.Text({ Parent = row, Text = BL.Title(b) .. (live and "  ·  now" or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(28, 7), Size = UDim2.new(1, -370, 0, 17) })
+		local sub = U.Text({ Parent = row, Text = BL.Summary(b), Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(28, 25), Size = UDim2.new(1, -370, 0, 15) })
+		local right = U.Frame({ Parent = row, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(340, 30) })
+		U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+		U.Button(right, "Open", nil, function() App.BLOpenBattle(b) end, 58, 1)
+		U.Button(right, "Save as strategy", "primary", function()
+			local rec, why = BL.ToStrategy(b)
+			if not rec then App.Flash("Can't save it: " .. tostring(why), T.Warn) return end
+			App.SRSavedSig = nil
+			App.Flash("Saved as " .. rec.Name .. ". Play it from the Strategy page.", T.Good)
+		end, 124, 2)
+		U.Button(right, "Share", nil, function()
+			local ok, code = pcall(BL.Export, b)
+			if not ok then App.Flash("Couldn't make a code: " .. tostring(code), T.Warn) return end
+			local f = (typeof(setclipboard) == "function" and setclipboard) or (typeof(toclipboard) == "function" and toclipboard)
+			if f and pcall(f, code) then
+				App.Flash("Code copied. A friend pastes it on their Strategy page to play this battle.", T.Good)
+			else
+				print("[Wspr] battle code: " .. code)
+				App.Flash("Your executor can't copy: the code is printed in the console (F9)", T.Warn)
+			end
+		end, 58, 3)
+		if not live then
+			local armed = 0
+			U.Button(right, "Delete", "danger", function()
+				if os.clock() - armed > 3 then
+					armed = os.clock()
+					App.Flash("Click Delete again to delete this battle", T.Warn)
+					return
+				end
+				BL.Delete(b)
+				if App.BLOpen == b then App.BLOpen = nil App.BLDetPanel.Visible = false end
+				App.BLSig = nil
+				App.Flash("Deleted the battle", T.Sub)
+			end, 66, 4)
+		end
+		table.insert(App.BLRows, { Row = row, Sub = sub, B = b })
+	end
+end
+App.PageUpdate["Battle log"] = function()
+	local all = BL.All()
+	local keys = {}
+	for _, b in ipairs(all) do table.insert(keys, tostring(b.Id)) end
+	local sig = table.concat(keys, "|")
+	if sig ~= App.BLSig then
+		App.BLSig = sig
+		App.BLRenderList(all)
+	end
+	for _, r in ipairs(App.BLRows) do if r.Sub and r.B then r.Sub.Text = BL.Summary(r.B) end end
+	-- the open battle: the live one follows along (at most every 3 seconds)
+	local b = App.BLOpen
+	if b and BL.R and BL.R.Rec == b and App.BLDetRev ~= BL.R.Rev and os.clock() - (App.BLDetAt or 0) > 3 then
+		App.BLDetRev, App.BLDetAt = BL.R.Rev, os.clock()
+		App.BLRenderDetails(b)
 	end
 end
 
@@ -7709,6 +8899,121 @@ function App.BackToLobby(btn)
 end
 
 --// ==========================================================
+--// PAGE: THEME
+--// ==========================================================
+-- every gui Wspr draws into, for recolouring
+function App.ThemeRoots()
+	local roots = {}
+	for _, g in ipairs(App.Guis) do if g then table.insert(roots, g) end end
+	for _, t in pairs(App.Tags) do if t.Gui then table.insert(roots, t.Gui) end end
+	return roots
+end
+-- switch theme and/or accent live (nil keeps the current one)
+function App.ApplyLook(theme, accent)
+	Theme.Recolor(function()
+		if theme then Cfg.Theme = theme T.SetTheme(theme) end
+		if accent then Cfg.Accent = accent T.SetAccent(accent) end
+	end, App.ThemeRoots())
+	Store.Save()
+	Reg.Dirty = true
+end
+App.PT2 = App.ScrollPage("Theme", "Theme", "Pick a look. It changes straight away and is saved.")
+do
+	local sc = App.PT2.Scroll
+	-- themes
+	local box = U.Panel(sc, 1, 12)
+	local _, nowSlot = U.Section(box, "Colour themes", 0, true)
+	local now = U.Text({ Parent = nowSlot, Text = "", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, 0, 1, 0) })
+	U.Label(box, "Each theme comes with an accent that suits it. You can change the accent below.", 12, T.Sub, T.Regular, 1)
+	local grid = U.Frame({ Parent = box, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
+	U.New("UIGridLayout", { Parent = grid, CellSize = UDim2.new(0.25, -8, 0, 118), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder })
+	local cards = {}
+	for i, th in ipairs(T.THEMES) do
+		local acc = T.FindAccent(th.Accent)[2]
+		-- a tiny Wspr window drawn in that theme's own colours
+		local card = U.Text({ Class = "TextButton", Parent = grid, Text = "", BackgroundColor3 = th.Bg, BackgroundTransparency = 0, LayoutOrder = i, ClipsDescendants = true })
+		card:SetAttribute("WsprFixed", true)
+		U.Corner(10).Parent = card
+		local ring = U.Stroke(0.88, T.White, 1)
+		ring.Parent = card
+		local side = U.Frame({ Parent = card, BackgroundColor3 = th.Side, Size = UDim2.new(0.3, 0, 0, 84) })
+		for n = 0, 3 do
+			local bar = U.Frame({ Parent = side, BackgroundColor3 = n == 1 and acc or th.Muted, BackgroundTransparency = n == 1 and 0 or 0.4, Position = UDim2.fromOffset(8, 12 + n * 15), Size = UDim2.new(1, n == 1 and -12 or -18, 0, 5) })
+			U.Corner(UDim.new(1, 0)).Parent = bar
+		end
+		local panel = U.Frame({ Parent = card, BackgroundColor3 = th.Card, Position = UDim2.new(0.3, 8, 0, 10), Size = UDim2.new(0.7, -16, 0, 64) })
+		U.Corner(6).Parent = panel
+		local l1 = U.Frame({ Parent = panel, BackgroundColor3 = th.Text, Position = UDim2.fromOffset(8, 10), Size = UDim2.new(0.6, 0, 0, 5) })
+		U.Corner(UDim.new(1, 0)).Parent = l1
+		local l2 = U.Frame({ Parent = panel, BackgroundColor3 = th.Sub, BackgroundTransparency = 0.3, Position = UDim2.fromOffset(8, 22), Size = UDim2.new(0.8, -8, 0, 4) })
+		U.Corner(UDim.new(1, 0)).Parent = l2
+		local btn = U.Frame({ Parent = panel, BackgroundColor3 = acc, Position = UDim2.new(0, 8, 1, -22), Size = UDim2.fromOffset(34, 14) })
+		U.Corner(UDim.new(1, 0)).Parent = btn
+		local sw = U.Frame({ Parent = panel, BackgroundColor3 = th.Raised, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 1, -22), Size = UDim2.fromOffset(24, 14) })
+		U.Corner(UDim.new(1, 0)).Parent = sw
+		local knob = U.Frame({ Parent = sw, BackgroundColor3 = th.Sub, Position = UDim2.fromOffset(2, 2), Size = UDim2.fromOffset(10, 10) })
+		U.Corner(UDim.new(1, 0)).Parent = knob
+		local foot = U.Frame({ Parent = card, BackgroundColor3 = th.Raised, Position = UDim2.fromOffset(0, 84), Size = UDim2.new(1, 0, 1, -84) })
+		U.Text({ Parent = foot, Text = th.Name, Font = T.Bold, TextSize = 13, TextColor3 = th.Text, Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -40, 1, 0) })
+		local dot = U.Frame({ Parent = foot, BackgroundColor3 = acc, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(12, 12) })
+		U.Corner(UDim.new(1, 0)).Parent = dot
+		local inner = U.Frame({ Parent = dot, BackgroundColor3 = T.White, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(4, 4), Visible = false })
+		U.Corner(UDim.new(1, 0)).Parent = inner
+		cards[th.Name] = { Ring = ring, Inner = inner }
+		card.MouseEnter:Connect(function() if T.ThemeName ~= th.Name then ring.Transparency = 0.6 end end)
+		card.MouseLeave:Connect(function() if T.ThemeName ~= th.Name then ring.Transparency = 0.88 end end)
+		card.MouseButton1Click:Connect(function()
+			if T.ThemeName == th.Name and T.AccentName == th.Accent then return end
+			App.ApplyLook(th.Name, th.Accent)
+			App.Flash("Theme: " .. th.Name, T.Accent)
+		end)
+	end
+	-- accents
+	local abox = U.Panel(sc, 2, 12)
+	U.Section(abox, "Accent colour", 0)
+	U.Label(abox, "Used for switches, selections, buttons and highlights.", 12, T.Sub, T.Regular, 1)
+	local row = U.Frame({ Parent = abox, Size = UDim2.new(1, 0, 0, 58), LayoutOrder = 2 })
+	U.List(Enum.FillDirection.Horizontal, 6).Parent = row
+	local swatches = {}
+	for i, a in ipairs(T.ACCENTS) do
+		local b = U.Text({ Class = "TextButton", Parent = row, Text = "", Size = UDim2.new(1 / #T.ACCENTS, -6, 1, 0), LayoutOrder = i })
+		local chip = U.Frame({ Parent = b, BackgroundColor3 = a[2], AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 4), Size = UDim2.fromOffset(30, 30) })
+		chip:SetAttribute("WsprFixed", true)
+		U.Corner(UDim.new(1, 0)).Parent = chip
+		local ring = U.Stroke(1, T.Text, 2)
+		ring.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		ring.Parent = chip
+		local name = U.Text({ Parent = b, Text = a[1], Font = T.Font, TextSize = 11, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 40), Size = UDim2.new(1, 0, 0, 14) })
+		swatches[a[1]] = { Ring = ring, Name = name }
+		b.MouseEnter:Connect(function() if T.AccentName ~= a[1] then ring.Transparency = 0.6 end end)
+		b.MouseLeave:Connect(function() if T.AccentName ~= a[1] then ring.Transparency = 1 end end)
+		b.MouseButton1Click:Connect(function()
+			if T.AccentName == a[1] then return end
+			App.ApplyLook(nil, a[1])
+			App.Flash("Accent colour: " .. a[1], T.Accent)
+		end)
+	end
+	-- show which theme and accent are in use
+	Theme.Paint(grid, function()
+		for name, c in pairs(cards) do
+			local on = name == T.ThemeName
+			c.Ring.Color = on and T.Accent or T.White
+			c.Ring.Thickness = on and 2 or 1
+			c.Ring.Transparency = on and 0 or 0.88
+			c.Inner.Visible = on
+		end
+		for name, s in pairs(swatches) do
+			local on = name == T.AccentName
+			s.Ring.Color = T.Text
+			s.Ring.Transparency = on and 0 or 1
+			s.Name.TextColor3 = on and T.Text or T.Sub
+			s.Name.Font = on and T.Bold or T.Font
+		end
+		now.Text = T.ThemeName .. "  ·  " .. T.AccentName
+	end)
+end
+
+--// ==========================================================
 --// PAGE: SETTINGS
 --// ==========================================================
 App.PS = App.ScrollPage("Settings", "Settings", "Saved automatically.")
@@ -7732,26 +9037,8 @@ do
 	-- appearance
 	local look = U.Panel(sc, 1, 10)
 	U.Section(look, "Appearance", 0)
-	local _, aslot = U.OptionRow(look, "Accent colour", "Used for switches, selections and highlights.", 1, 170)
-	App.Swatches = {}
-	for i, a in ipairs(T.ACCENTS) do
-		local b = U.Text({ Class = "TextButton", Parent = aslot, Text = "", BackgroundColor3 = a[2], BackgroundTransparency = 0, Size = UDim2.fromOffset(22, 22), LayoutOrder = i })
-		U.Corner(UDim.new(1, 0)).Parent = b
-		local ring = U.Stroke(1, T.White, 2)
-		ring.Parent = b
-		App.Swatches[a[1]] = ring
-		b.MouseButton1Click:Connect(function()
-			Cfg.Accent = a[1]
-			Store.Save()
-			T.SetAccent(a[1])
-			Theme.Apply()
-			Reg.Dirty = true
-			App.Flash("Accent colour: " .. a[1], T.Accent)
-		end)
-	end
-	Theme.Paint(aslot, function()
-		for name, ring in pairs(App.Swatches) do ring.Transparency = name == T.AccentName and 0 or 1 end
-	end)
+	local _, tslot = U.OptionRow(look, "Theme and colours", "Themes and the accent colour have their own tab now.", 1, 120)
+	U.Button(tslot, "Open Theme", nil, function() App.Go("Theme") end, 110)
 	U.Divider(look, 2)
 	local _, sslot = U.OptionRow(look, "Interface size", "Bigger or smaller window. It always fits your screen.", 3, 220)
 	local SIZES = { ["90%"] = 0.9, ["100%"] = 1, ["110%"] = 1.1, ["125%"] = 1.25 }
@@ -8437,8 +9724,8 @@ function App.Report()
 		pf.Secs, pf.PerFrame, pf.PerSec, pf.Worst, pf.Sent))
 	table.insert(out, string.format("list: modules=%d tables=%d metas=%s swept=%d live=%d gc-objects=%d  |  remote hook=%s calls=%d",
 		#Hash.Sources, #Hash.Registries, tostring(next(Hash.Metas) ~= nil), #Hash.Swept, Hash.Stats.Live, Hash.Stats.Gc, Hash.Stats.Spy, Hash.Stats.Calls))
-	table.insert(out, string.format("settings: file=%s%s%s  ui-scale=%s  accent=%s", tostring(Store.Can),
-		Store.LoadError and ("  load-error=" .. Store.LoadError) or "", Store.Skipped and ("  skipped=" .. Store.Skipped) or "", tostring(Cfg.UIScale), tostring(Cfg.Accent)))
+	table.insert(out, string.format("settings: file=%s%s%s  ui-scale=%s  theme=%s  accent=%s", tostring(Store.Can),
+		Store.LoadError and ("  load-error=" .. Store.LoadError) or "", Store.Skipped and ("  skipped=" .. Store.Skipped) or "", tostring(Cfg.UIScale), tostring(Cfg.Theme), tostring(Cfg.Accent)))
 	table.insert(out, "")
 	table.insert(out, "CONTAINERS")
 	for c, why in pairs(D.Containers) do
@@ -8501,9 +9788,13 @@ function App.Report()
 	for _, g in ipairs(App.Goals) do table.insert(out, "  " .. g.Label .. "  $" .. tostring(App.GoalCost(g))) end
 	table.insert(out, "")
 	table.insert(out, string.format("UPGRADE QUEUE  on=%s  bought=%d", tostring(Cfg.UpgradeQueue), UQ.Bought))
+	for _, g in pairs(UQ.Groups()) do
+		local f = UQ.GroupFirst(g)
+		table.insert(out, string.format("  by type: %s -> %s%s  %s", g.Name, f and (UQ.Text(f) .. " first, then ") or "", UQ.Text(g.Target), g.On and "on" or "off"))
+	end
 	for i, q in ipairs(UQ.List) do
 		local cur = AR.FindByHash(q.Hash)
-		table.insert(out, string.format("  %d. %s #%s  %s -> %s  (%s)", i, q.Name, tostring(q.Hash), cur and tostring(cur.Level) or "?", UQ.Text(q.Target), tostring(q.Why)))
+		table.insert(out, string.format("  %d. %s #%s  %s -> %s  (%s)%s", i, q.Name, tostring(q.Hash), cur and tostring(cur.Level) or "?", UQ.Text(q.Target), tostring(q.Why), q.Group and "  [by type]" or ""))
 	end
 	table.insert(out, "")
 	local P = SR.Play
@@ -8511,6 +9802,11 @@ function App.Report()
 	table.insert(out, string.format("STRATEGY  recording=%s  saved=%d  follow-waves=%s  place-call=%s  sell-call=%s", tostring(SR.Recording), #SR.Saved, tostring(Cfg.ReplayWaves),
 		AR.Tpl and "learned" or (AR.DefaultTpl() and "default" or "none"), AR.SellTpl and "learned" or (AR.SellCall() and "default" or "none")))
 	if SR.Rec then table.insert(out, string.format("  recording %s: %d steps, %d waiting to match", tostring(SR.Rec.Map), #SR.Rec.Steps, #SR.Pending)) end
+	table.insert(out, string.format("  replay: skips=%s  speed=%s  skip-missing=%s  give-up=%ss  gap=%ss  auto-play=%s  own-map=%s", tostring(Cfg.ReplaySkips), tostring(Cfg.ReplaySpeed),
+		tostring(Cfg.ReplaySkipMissing), tostring(Cfg.ReplayGiveUp), tostring(Cfg.ReplayGap), tostring(Cfg.AutoPlay), tostring(Cfg.AutoPlayMap)))
+	local blr = BL.R and BL.R.Rec
+	table.insert(out, string.format("BATTLE LOG  on=%s  saved=%d  keep=%s%s", tostring(Cfg.BattleLog), #BL.List, tostring(Cfg.BattleKeep),
+		blr and string.format("  now: %s, mode %s, wave %s, %d steps, %d speed changes", tostring(blr.Map), tostring(blr.Mode), tostring(blr.Waves), #blr.Steps, #blr.SpeedLog) or ""))
 	if P then
 		table.insert(out, string.format("  replay %s: %s, step %d of %d, %d done, %d skipped  (%s)", P.Rec.Name, P.State, P.I, #P.Rec.Steps, P.Done, P.SkipCount, tostring(P.Why)))
 		for i, why in pairs(P.Skipped) do table.insert(out, string.format("    skipped %d: %s", i, why)) end
@@ -8548,8 +9844,7 @@ function App.SetVisible(v)
 end
 -- after "Reset all settings": apply the defaults to everything that shows
 function App.Rebuild()
-	T.SetAccent(Cfg.Accent)
-	Theme.Apply()
+	Theme.Recolor(function() T.SetTheme(Cfg.Theme) T.SetAccent(Cfg.Accent) end, App.ThemeRoots())
 	for key, sets in pairs(App.Switches) do for _, set in ipairs(sets) do pcall(set, Cfg[key]) end end
 	if App.HudCard then App.HudCard.Position = UDim2.fromOffset(16, 72) end
 	App.Holder.Size = UDim2.fromOffset(App.WinSize())
@@ -8674,7 +9969,9 @@ function App.Tick()
 	App.NavDot("Abilities", Cfg.AutoAbility and T.Good or T.Muted)
 	App.NavBadge("Upgrades", #UQ.List > 0 and tostring(#UQ.List) or nil, (#UQ.List > 0 and Cfg.UpgradeQueue) and T.Accent or nil)
 	App.NavDot("Strategy", SR.Recording and T.Bad or (SR.Playing() and (SR.Play.State == "paused" and T.Warn or T.Good)) or nil)
+	App.NavDot("Battle log", BL.R and T.Bad or nil)   -- red: this match is being recorded
 	pcall(SR.Autosave)
+	pcall(BL.Tick)
 	local okVS, errVS = pcall(VS.Step)
 	if not okVS then Con.Log("WARN", "auto skip: " .. tostring(errVS)) end
 	local nC = AR.Count(D.Containers)
@@ -8753,7 +10050,7 @@ function App.Beat()
 		if not ok then Con.Log("WARN", "sync: " .. tostring(err)) end
 		ok, err = pcall(AR.Track)
 		if not ok then Con.Log("WARN", "auto-replace: " .. tostring(err)) end
-		if SR.Recording then pcall(SR.Track) end
+		pcall(SR.Track)
 	end
 end
 On(S.RunService.Heartbeat, function()
@@ -8777,6 +10074,7 @@ G.Wspr = {
 		G.WsprWatch = nil
 		for _, q in ipairs(AR.Queue) do q.Cancelled = true end
 		if SR.Recording then pcall(SR.Stop) end
+		pcall(BL.SaveNow)   -- the next Wspr files it with the other battles
 		pcall(AJ.StopTeach)
 		pcall(App.Unfocus)
 		pcall(Store.Flush)
@@ -8846,6 +10144,7 @@ if not Live.Lobby then
 	task.spawn(function() if Live.Alive then AR.ScanLoadout() end end)
 	task.spawn(UQ.Loop)
 	task.spawn(SR.PlayLoop)
+	task.spawn(SR.AutoPlayLoop)
 end
 Live.Booted = true
 G.WsprBooting = nil

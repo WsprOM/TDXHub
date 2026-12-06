@@ -18,19 +18,22 @@ Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any
 - **Towers**: your towers with level, health and stats. Sort by hash, name, level or stats, search by name or `#hash`, and click a row to open the inspector.
 - **Loadout**: your loadout towers, which ones auto-replace may place, and the least money to have before it replaces each type.
 - **Auto-replace** and **Abilities**: the switches, this session's numbers and what's waiting and why.
-- **Upgrades**: the upgrade queue. Line up towers and the levels you want, and Wspr buys them as soon as you can afford them.
-- **Strategy** (beta): record a match (every place, upgrade and sell, with its wave and cash), play a saved strategy back in another match, and share strategies with friends as a code.
+- **Upgrades**: the upgrade queue. Line up towers and the levels you want, and Wspr buys them as soon as you can afford them. **Upgrade by tower type** sets levels for a whole type (say every Refractor to 2 · 5, all of them to 2 · 4 first), towers you place later included.
+- **Strategy** (beta): record a match (every place, upgrade, sell, skip vote and game speed change, with its wave and cash), play a saved strategy back in another match, and share strategies with friends as a code. **Replay settings** decide how a strategy plays, and **Auto** plays one by itself at the start of every match.
+- **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to play it again.
 - **Match** and **Players**: the match right now, auto skip, your cash goals, and everyone in your server with their loadout as tower pictures.
-- **Settings**: **Back to the lobby**, accent colour, interface size, tower pictures, tags, glow, status card, notifications, keys, troubleshooting and reset.
+- **Theme**: 8 colour themes (Midnight, Graphite, OLED, Abyss, Forest, Nebula, Ember, Mocha) and 8 accent colours. They change straight away.
+- **Settings**: **Back to the lobby**, interface size, tower pictures, tags, glow, status card, notifications, keys, troubleshooting and reset.
 - **About**: version, what your executor supports, and **Copy report**.
 
 In the lobby the window only has the pages that make sense there:
 
 - **Auto join** (beta): pick Matchmaking, Party or Solo and a mode, and Wspr joins for you after a short countdown. Teach it once, step by step, or use a join someone shared as a code.
 - **Strategy** (beta): look at, share and import strategies. Recording and playing need a match.
-- **Settings** and **About**.
+- **Battle log**: your last matches, to look through or save as strategies.
+- **Theme**, **Settings** and **About**.
 
-The yellow dot at the top-left minimises Wspr to a small pill with live numbers, and the green dot makes the window bigger. Drag the window by the sidebar or any page header.
+The buttons at the top right work like a Windows window: **–** minimises Wspr to a small pill with live numbers, **⛶** makes the window bigger, and **×** closes Wspr (click it twice). Drag the window by the strip along the top, the sidebar or any page header.
 
 ## Changelog
 
@@ -39,6 +42,53 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.8.0
+A new look, a Theme tab, a battle log and more replay settings. Not tested in a match yet.
+
+**New**
+- **Theme tab** (in the Wspr group, above Settings): pick one of 8 colour themes, each shown as a small preview in its own colours. **Midnight** (the old look), **Graphite**, **OLED** (true black), **Abyss** (deep blue), **Forest**, **Nebula** (purple), **Ember** (dark red) and **Mocha** (warm brown). Each comes with a matching accent.
+- **8 accent colours**, now with **Cyan**, **Lime** and **Gold**. Pick any accent with any theme.
+- The whole window changes colour straight away, with no reload. Your theme is saved in `Wspr.json`.
+- **Upgrade by tower type** (Upgrades page): set a **Goal** for a tower type, say Refractor to path 1 = 2 and path 2 = 5, and switch it on. Every Refractor of yours below that goes on the upgrade queue, and so does every new Refractor you place, including ones auto-replace puts back. Each type has its own switch, and the levels are saved for your next matches.
+  - **First** (optional) sets a step every tower of the type must reach before any goes further. With First 2 · 4 and Goal 2 · 5, all your Refractors get to 2 · 4, then each goes on to 2 · 5. A Refractor placed later brings the first step back until it has caught up. The row shows how many are there ("first step: 3 of 5 at 2 · 4"). Leave First at 0 to go straight to the goal.
+  - Upgrades are permanent until a tower is sold or dies, so Wspr only ever buys levels. Setting a lower Goal never downgrades anything: towers that already have it just leave the queue.
+  - A tower you queued yourself keeps your own levels.
+  - Removing a tower from the queue (or **Clear**) keeps it off until you change that type's levels. So does a tower the game refuses to upgrade further, for example because the path is maxed.
+  - Switching a type off takes its towers off the queue.
+  - Queue rows from a type say "by type". A tower from a type reaching its levels goes in the activity log rather than popping up, since there can be many. Copy report lists your types, first steps and goals.
+- **Battle log** (new page, under Strategy, in matches and in the lobby): Wspr records every match by itself from the moment it loads, with no button to press.
+  - What's kept: the map, the mode (when the game shows it, or what auto join joined), the date, how long it lasted, your loadout, players in the server, every wave with your cash and base health, every game speed change, every place / upgrade / sell (yours, the upgrade queue's and a replay's), skip votes, the cash and base health at the end, and whether you won or lost (from the game's victory / defeat screen).
+  - **Open** shows all of that, with a timeline of everything in order.
+  - **Save as strategy** turns the battle into a strategy on the Strategy page, ready to **Play**, set to **Auto** or **Share**. **Share** on a battle copies a strategy code straight away.
+  - The match being played is saved every 10 seconds to `Wspr_battle_now.json`, since a match ends with a teleport and no warning. The next time Wspr loads, it's filed with the others in `Wspr_battles.json`. **Keep the last** 10, 20 or 50 battles; **Record every match** turns it off.
+- **Strategies now include skip votes and game speed changes**. A replay votes to skip the same waves the recording did, and sets the game speed (1.5x...) when the recording did. Codes carry them too.
+  - Only calls that are clearly about the game speed are ever replayed, never anything that sounds like buying or trading.
+  - A skip vote whose wave has already passed is dropped, so a late replay never skips the wrong wave.
+  - Strategy codes with skip votes or speed changes need Wspr 1.8.0 to import.
+- **Replay settings** (Strategy page):
+  - **Follow the waves** (moved here).
+  - **Repeat skip votes** and **Repeat game speed**, each on by default. Skip votes are left to auto skip when it's on.
+  - **Skip towers you don't have**: a tower missing from your loadout is skipped straight away, with its upgrades.
+  - **Give up on a step after** 15s, 30s, 60s or never. Waiting for cash never counts.
+  - **Pause between steps**: off, 0.5s, 1s or 2s.
+  - **Auto-play only on its own map**.
+- **Auto-play**: press **Auto** on a saved strategy and it starts by itself at the start of every match. Wspr waits up to 20 seconds for the map to be known and, with **Auto-play only on its own map**, doesn't play on another map. With auto join in the lobby, Wspr can join, play and record match after match.
+
+**Changed**
+- The red, yellow and green dots are now Windows-style buttons at the top right: **–** minimise, **⛶** bigger window, **×** close. **×** turns red when you hover it and needs a second click to quit.
+- A strip along the top of the window holds those buttons, and you can drag the window by it.
+- The accent picker moved from Settings to the Theme tab.
+- Copy report shows the theme next to the accent, the replay settings, and the battle being recorded.
+- Strategies show their mode next to the map, and the ones made from a battle say so.
+
+**Fixed**
+- The wave number could read wrong, e.g. wave 16 shown as 1800. When there were several numbers on screen near something called "wave", Wspr took the biggest, which could be a wave reward or a timer. Now:
+  - labels named like a reward, bonus, timer, money, "waves left" and similar are ignored;
+  - anything over 999 is never a wave;
+  - when two numbers look alike, the one that follows the last wave wins;
+  - a sudden jump (more than 2 waves up, or going back) only counts once it has stayed for 3 seconds.
+- If it still reads wrong, pin the right source with **Choose source** on the Match page.
 
 ### 1.7.1
 Minimum money for auto-replace. Not tested in a match yet.
