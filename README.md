@@ -43,6 +43,17 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.8.2
+The game speed is built in: nothing to learn. Taken from real solo and party matches, but replay not tested in a match yet.
+
+**New**
+- **Tower Defense X's speed calls are built in.** Wspr already knows the solo call (0.5x / 1.5x, no vote) and the party call (asks everyone to vote). Speed steps in Record, the battle log and replays work without pressing **Learn**. You still need the speed gamepass.
+- **Solo and party swap by themselves.** A strategy recorded alone and replayed with friends asks for a party vote. One recorded in a party and replayed alone changes the speed at once. The step shows `(solo)` or `(party vote)` when it was swapped.
+
+**Changed**
+- Speed steps from these calls read as **1.5x** / **0.5x** (or **off**) in the battle log and step list, instead of "on".
+- The Learn row says the speed is built in. **Learn** is only needed if the game ever changes its speed button. A vote you taught Wspr is still sent after the speed call.
+
 ### 1.8.1
 Learning the game speed. Not tested in a match yet.
 

@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.8.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.8.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -2313,14 +2313,35 @@ function SR.OnRemoteCall(remote, method, args)
 	local enc = SR.EncArgs(args)
 	if not enc then return end
 	SR.ChoiceAt = os.clock()
-	pcall(BL.OnSpeed, args)
+	pcall(BL.OnSpeed, args, path)
 	local vote = (f and f.Vote) and { Remote = f.Vote.Remote, Method = f.Vote.Method, N = f.Vote.N, Args = f.Vote.Args, Gap = f.Vote.Gap } or nil
 	for _, R in ipairs(SR.Recorders()) do
 		SR.Add(R, { K = "speed", Remote = path, Method = method, N = n, Args = enc, Vote = vote })
 	end
 end
+-- TDX's own speed calls, built in (seen in a solo 1.5x, a solo 0.5x and a party 1.5x), so nothing needs learning:
+--   solo:   Remotes.SoloToggleSpeedControl(true, fast)    fast: true = 1.5x, false = 0.5x
+--   party:  Remotes.StartSpeedControlVoteRequest(fast)    asks for the vote
+SR.SPEED_SOLO = "ReplicatedStorage.Remotes.SoloToggleSpeedControl"
+SR.SPEED_PARTY = "ReplicatedStorage.Remotes.StartSpeedControlVoteRequest"
+-- 1.5 / 0.5 for one of those calls (false: the speed turned off), else nil
+function SR.BuiltinSpeed(path, args)
+	if path == SR.SPEED_SOLO then
+		if args[1] == false then return false end
+		if type(args[2]) == "boolean" then return args[2] and 1.5 or 0.5 end
+	elseif path == SR.SPEED_PARTY and type(args[1]) == "boolean" then
+		return args[1] and 1.5 or 0.5
+	end
+	return nil
+end
+-- alone in the match: the speed changes at once (no vote)
+function SR.IsSolo()
+	return #S.Players:GetPlayers() <= 1
+end
 -- the value a speed call sets: the speed picked (0.5 / 1.5), else its first number or true / false
-function SR.SpeedValue(args)
+function SR.SpeedValue(args, path)
+	local known = path and SR.BuiltinSpeed(path, args)
+	if known ~= nil then return known end
 	local _, picked = SR.SpeedArg(args)
 	if picked then return picked end
 	for i = 1, (args.n or #args) do
@@ -2443,7 +2464,7 @@ function SR.SpeedStatus()
 		return string.format("Learning (%ds left): press >>>, pick 0.5x or 1.5x, then vote. Press Done when you've voted.", math.max(0, math.ceil(t.Until - os.clock())))
 	end
 	local f = SR.SpeedFmt()
-	if not f then return "Not learned yet. Press Learn in a match, then change the speed by hand once (you need the speed gamepass)." end
+	if not f then return "Built in for TDX: solo and party 0.5x / 1.5x work with no learning (you need the speed gamepass). Learn only if the game changes its speed button." end
 	return "Learned " .. tostring(f.Learned) .. ": " .. SR.CallText(f.Choice) .. (f.Vote and ("  then the vote  " .. SR.CallText(f.Vote)) or "  (no vote seen: press Learn again and vote too)")
 end
 -- a tower auto-replace put back gets a new hash: keep it tied to the same step
@@ -2592,7 +2613,7 @@ function SR.Describe(rec, s)
 	if s.K == "speed" then
 		local args = { n = tonumber(s.N) or 0 }
 		for i = 1, args.n do local e = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)]) if type(e) == "table" then args[i] = AR.Dec(e) end end
-		return "Game speed: " .. SR.SpeedText(SR.SpeedValue(args)) .. (type(s.Vote) == "table" and "  (and vote)" or "")
+		return "Game speed: " .. SR.SpeedText(SR.SpeedValue(args, s.Remote)) .. (type(s.Vote) == "table" and "  (and vote)" or "")
 	end
 	return tostring(s.K)
 end
@@ -2885,20 +2906,30 @@ end
 -- send a recorded game speed call again (only ever a game speed call, see SR.SpeedOk). true + the speed, or false + why
 function SR.SendSpeed(s)
 	if not Cfg.ReplaySpeed then return true, "off" end
-	local inst = game
-	for part in string.gmatch(tostring(s.Remote or ""), "[^%.]+") do inst = inst and inst:FindFirstChild(part) end
-	if not (inst and inst ~= game and (inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction"))) then return false, "the game speed call isn't in this game" end
 	local args = { n = math.clamp(tonumber(s.N) or 0, 0, 8) }
 	for i = 1, args.n do
 		local e = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)])
 		if type(e) == "table" then args[i] = AR.Dec(e) end
 	end
+	-- recorded in solo, played in a party (or the other way): use that mode's call for the same speed
+	local path, switched = tostring(s.Remote or ""), false
+	local speed = SR.BuiltinSpeed(path, args)
+	if type(speed) == "number" then
+		if SR.IsSolo() and path == SR.SPEED_PARTY then
+			path, args, switched = SR.SPEED_SOLO, { n = 2, true, speed > 1 }, true
+		elseif not SR.IsSolo() and path == SR.SPEED_SOLO then
+			path, args, switched = SR.SPEED_PARTY, { n = 1, speed > 1 }, true
+		end
+	end
+	local inst = game
+	for part in string.gmatch(path, "[^%.]+") do inst = inst and inst:FindFirstChild(part) end
+	if not (inst and inst ~= game and (inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction"))) then return false, "the game speed call isn't in this game" end
 	if not SR.SpeedOk(inst.Name, args, inst:GetFullName()) then return false, "that isn't a game speed call" end
 	local method = inst:IsA("RemoteFunction") and "InvokeServer" or "FireServer"
 	pcall(SR.OnRemoteCall, inst, method, args)   -- the battle log keeps it (Wspr's own calls skip the hook)
 	-- then vote for it: the vote saved with the step, else the one you taught Wspr for this call
 	local f = SR.SpeedFmt()
-	local vote = (type(s.Vote) == "table" and s.Vote) or (f and f.Vote and s.Remote == f.Choice.Remote and f.Vote) or nil
+	local vote = (not switched and type(s.Vote) == "table" and s.Vote) or (f and f.Vote and path == f.Choice.Remote and f.Vote) or nil
 	if vote then task.delay(math.clamp(tonumber(vote.Gap) or 1.5, 0.5, 5), function() if Live.Alive then pcall(SR.SendVote, vote) end end) end
 	task.spawn(function()
 		Perf.Sent()
@@ -2907,7 +2938,7 @@ function SR.SendSpeed(s)
 		AR.Own = nil
 		if not ok then Con.Log("WARN", "replay: game speed: " .. tostring(err)) end
 	end)
-	return true, SR.SpeedText(SR.SpeedValue(args))
+	return true, SR.SpeedText(SR.SpeedValue(args, path)) .. (switched and (SR.IsSolo() and " (solo)" or " (party vote)") or "")
 end
 -- vote for a speed change (the call saved with it)
 function SR.SendVote(v)
@@ -3300,10 +3331,10 @@ function BL.SpeedNow()
 	return nil
 end
 function BL.Secs() return BL.R and math.floor((os.clock() - BL.R.Rec.Started) * 10 + 0.5) / 10 or 0 end
-function BL.OnSpeed(args)
+function BL.OnSpeed(args, path)
 	local R = BL.R
 	if not R then return end
-	local v = SR.SpeedValue(args)
+	local v = SR.SpeedValue(args, path)
 	table.insert(R.Rec.SpeedLog, { V = v, T = BL.Secs(), W = (App.Data or {}).Wave })
 	if v ~= nil then R.LastSpeed = v end
 	R.Rev += 1
