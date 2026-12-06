@@ -45,6 +45,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.13.1
+The replay adapts like the guide does. Everything else is unchanged.
+
+**New**
+- **Use towers I already have** (Replay settings, on by default): start a replay partway through and the towers you already have count as the strategy's first place steps of their kind, each paired with its nearest tower (it doesn't have to be the exact spot). Their place steps are passed, and upgrades they already have are passed too, so the replay picks up where you are. "Replay: using 3 towers you already have".
+- **Tower limits:** when the game won't let you place a step's tower (your team already has the most of it, or you're at the tower limit), the replay skips it after 4 seconds instead of waiting the full give-up time, with that tower's upgrades, sells and abilities. More of that kind are skipped at once while the limit holds. The status shows "skipping it in 3s".
+- **Towers you don't have** were already skipped (Skip towers you don't have); now you get one notice per tower instead of one per step.
+
 ### 1.13.0
 Profiles. Everything else is unchanged.
 

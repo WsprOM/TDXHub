@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.13.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.13.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -86,7 +86,7 @@ local Cfg = {
 	ARSkip = {}, ARMinCash = {}, UQGroups = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
 	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, UpgradeQueue = true, ChainAbilities = true, ReplayWaves = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
-	ReplaySkips = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
+	ReplaySkips = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
 	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join",
@@ -2983,12 +2983,60 @@ function SR.Begin(rec)
 	if not (AR.Tpl or AR.DefaultTpl()) then return false, "Wspr doesn't know how to place towers here yet: place one tower by hand first" end
 	SR.Play = {
 		Rec = rec, I = 1, Map = {}, Bound = {}, Want = {}, Skipped = {}, Gone = {}, Later = {}, Done = 0, SkipCount = 0, Placed = 0,
-		State = "running", Started = os.clock(), Why = "starting",
+		State = "running", Started = os.clock(), Why = "starting", LimitHit = {}, Missing = {},
 	}
 	SR.PlayRev = (SR.PlayRev or 0) + 1
+	-- started partway (or after a restart): the towers you already have count as the first place steps of their kind
+	if Cfg.ReplayCatchUp then
+		local okC, n = pcall(SR.CatchUp, SR.Play)
+		if okC and n > 0 then
+			Con.Log("INFO", "replay: using " .. U.Plural(n, "tower") .. " you already have")
+			App.Flash("Replay: using " .. U.Plural(n, "tower") .. " you already have. Steps they've done are passed.", T.Good)
+		end
+	end
 	Con.Log("INFO", "replay: started " .. rec.Name .. " (" .. #rec.Steps .. " steps, " .. (Cfg.ReplayWaves and "following the waves" or "as fast as cash allows") .. ")")
 	Con.Event("info", "Replaying " .. rec.Name)
 	return true
+end
+-- pair the towers you have now with the strategy's place steps of the same kind: the first steps of that kind,
+-- each with your nearest tower of it (not only one on the exact spot). Their upgrades already bought pass at once
+function SR.CatchUp(P)
+	local byType, n = {}, 0
+	for _, e in ipairs(Reg.List) do
+		if e.Mine and e.Hash ~= nil and e.Name and e.M and not AR.Gone[e.M] and not AR.Limbo[e.M] and not P.Bound[tostring(e.Hash)] then
+			local k = AR.Key(e.Name)
+			byType[k] = byType[k] or {}
+			table.insert(byType[k], { E = e, P = D.Pivot(e.M) })
+		end
+	end
+	for k, free in pairs(byType) do
+		local open = {}
+		for i, st in ipairs(P.Rec.Steps) do
+			if #open >= #free then break end
+			if st.K == "place" and AR.Key(st.Tower) == k then
+				local raw = type(st.Pos) == "table" and AR.Dec(st.Pos)
+				local pos = typeof(raw) == "CFrame" and raw.Position or raw
+				if typeof(pos) == "Vector3" then table.insert(open, { I = i, S = st, Pos = pos, Raw = raw }) end
+			end
+		end
+		local left = {}
+		for i, x in ipairs(open) do left[i] = x end
+		for _ = 1, #open do
+			local bi, bj, bd = nil, nil, math.huge
+			for i, x in pairs(left) do
+				for j, f in pairs(free) do
+					local d = f.P and AR.Flat(f.P, x.Pos) or 1e6
+					if d < bd then bi, bj, bd = i, j, d end
+				end
+			end
+			if not bi then break end
+			local x, f = left[bi], free[bj]
+			SR.Bind(P, x.I, f.E, x.Raw, x.S, false)
+			left[bi], free[bj] = nil, nil
+			n += 1
+		end
+	end
+	return n
 end
 function SR.Pause()
 	local P = SR.Play
@@ -3100,6 +3148,11 @@ function SR.DoPlace(P, s, cur)
 	local raw = AR.Dec(s.Pos)
 	local pos = typeof(raw) == "CFrame" and raw.Position or raw
 	if typeof(pos) ~= "Vector3" then return SR.SkipStep(P, "no spot was saved for it") end
+	-- a tower you already had was given this step when the replay started: nothing to place
+	if P.Map[P.I] ~= nil then
+		if AR.FindByHash(P.Map[P.I]) or SR.BeingReplaced(P.Map[P.I]) then return SR.NextStep(P) end
+		P.Bound[tostring(P.Map[P.I])], P.Map[P.I] = nil, nil   -- it's gone since: place it as recorded
+	end
 	-- already standing there (you placed it, it showed up late, or you restarted the replay): use it
 	local have = SR.FreeTowerAt(P, pos, s.Tower)
 	if have then
@@ -3110,10 +3163,29 @@ function SR.DoPlace(P, s, cur)
 		end
 		return SR.NextStep(P)
 	end
-	if Cfg.ReplaySkipMissing and not cur.Sent and not SR.InLoadout(s.Tower) then return SR.SkipStep(P, s.Tower .. " isn't in your loadout") end
+	if Cfg.ReplaySkipMissing and not cur.Sent and not SR.InLoadout(s.Tower) then
+		local k = AR.Key(s.Tower)
+		local quiet = P.Missing[k]   -- one notice per tower is enough
+		P.Missing[k] = true
+		return SR.SkipStep(P, s.Tower .. " isn't in your loadout", quiet)
+	end
 	if cur.Hold and os.clock() < cur.Hold then P.Why = "placed, waiting for it to show up" return 0.5 end
 	if cur.Sent and cur.Tries >= 3 then return SR.SkipStep(P, "the game took it but the tower never showed up") end
 	local ok, why = AR.CanPlace(s.Tower)
+	local lk = AR.Key(s.Tower)
+	if not ok and why and string.find(why, "limit", 1, true) then
+		-- the game's limit (your team already has the most of it, or the tower limit): skipped after a few
+		-- seconds, with its upgrades. More of that kind are skipped at once while the limit holds
+		cur.LimitAt = cur.LimitAt or os.clock()
+		if P.LimitHit[lk] or os.clock() - cur.LimitAt >= 4 then
+			local quiet = P.LimitHit[lk]
+			P.LimitHit[lk] = true
+			return SR.SkipStep(P, why, quiet)
+		end
+		P.Why = why .. " - skipping it in " .. math.ceil(4 - (os.clock() - cur.LimitAt)) .. "s"
+		return 0.5
+	end
+	if ok then P.LimitHit[lk] = nil end
 	if not ok then
 		if string.find(why, "cash", 1, true) then
 			cur.Since = os.clock()   -- waiting for cash never counts towards giving up
@@ -8904,6 +8976,7 @@ do
 	U.Segmented(pslot, { "Off", "0.5s", "1s", "2s" }, pcur, function(v) Cfg.ReplayGap = GAP[v] or 0 Store.Save() end, 240)
 	App.OptionSwitch(rs, "Auto-play only on its own map", "With a strategy set to Auto: on another map, it doesn't start.", "AutoPlayMap", 9)
 	App.OptionSwitch(rs, "Repeat abilities and tower options", "Uses the abilities you clicked and sets the tower options you picked (an Aviator's flight path, targeting), on the same towers. Waits for an ability's cooldown.", "ReplayActs", 10)
+	App.OptionSwitch(rs, "Use towers I already have", "Started partway through: your towers count as the first place steps of their kind, wherever they stand, and upgrades they have are passed.", "ReplayCatchUp", 11)
 	App.SRSaved = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.SRSaved
 	-- import a friend's code
@@ -11195,8 +11268,8 @@ function App.Report()
 	table.insert(out, string.format("STRATEGY  recording=%s  saved=%d  follow-waves=%s  place-call=%s  sell-call=%s", tostring(SR.Recording), #SR.Saved, tostring(Cfg.ReplayWaves),
 		AR.Tpl and "learned" or (AR.DefaultTpl() and "default" or "none"), AR.SellTpl and "learned" or (AR.SellCall() and "default" or "none")))
 	if SR.Rec then table.insert(out, string.format("  recording %s: %d steps, %d waiting to match", tostring(SR.Rec.Map), #SR.Rec.Steps, #SR.Pending)) end
-	table.insert(out, string.format("  replay: acts=%s  skips=%s  speed=%s  skip-missing=%s  give-up=%ss  gap=%ss  auto-play=%s  own-map=%s", tostring(Cfg.ReplayActs), tostring(Cfg.ReplaySkips), tostring(Cfg.ReplaySpeed),
-		tostring(Cfg.ReplaySkipMissing), tostring(Cfg.ReplayGiveUp), tostring(Cfg.ReplayGap), tostring(Cfg.AutoPlay), tostring(Cfg.AutoPlayMap)))
+	table.insert(out, string.format("  replay: acts=%s  skips=%s  speed=%s  skip-missing=%s  catch-up=%s  give-up=%ss  gap=%ss  auto-play=%s  own-map=%s", tostring(Cfg.ReplayActs), tostring(Cfg.ReplaySkips), tostring(Cfg.ReplaySpeed),
+		tostring(Cfg.ReplaySkipMissing), tostring(Cfg.ReplayCatchUp), tostring(Cfg.ReplayGiveUp), tostring(Cfg.ReplayGap), tostring(Cfg.AutoPlay), tostring(Cfg.AutoPlayMap)))
 	table.insert(out, "  speed: " .. SR.SpeedStatus())
 	local blr = BL.R and BL.R.Rec
 	table.insert(out, string.format("BATTLE LOG  on=%s  saved=%d  keep=%s%s", tostring(Cfg.BattleLog), #BL.List, tostring(Cfg.BattleKeep),
