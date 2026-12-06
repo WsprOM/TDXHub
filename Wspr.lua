@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.7.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.7.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -83,7 +83,7 @@ end
 local Cfg = {
 	ToggleKey = "RightShift", UnloadKey = "End", TowerPics = true, Tags = true, Glow = true, SpyLog = false, AutoReplace = false, ReUpgrade = true, ReplaceSold = false,
 	WaveSource = false, PlaceFormat = false, SellFormat = false, AutoAbility = false, AbilityOff = {}, StatusHud = true, HudPos = false,
-	ARSkip = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
+	ARSkip = {}, ARMinCash = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
 	Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, UpgradeQueue = true, ChainAbilities = true, ReplayWaves = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
 	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join",
@@ -93,6 +93,8 @@ for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or
 -- options whose "off" value is false but whose real value is a table or a string
 local FLEX = { WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", Pinned = "table", WinPos = "table" }
 local LISTS = { AbilityOff = true, ARSkip = true, LoadoutExtra = true }
+-- options that map a name to a number
+local MAPS = { ARMinCash = true }
 local Store = { File = "Wspr.json", OldFile = "Eleven.json" }
 Store.Can = typeof(writefile) == "function" and typeof(readfile) == "function" and typeof(isfile) == "function"
 -- a hand-edited or broken settings file must never break Wspr: only values of the right type are taken
@@ -103,6 +105,11 @@ function Store.Accept(k, v)
 	if LISTS[k] then
 		if type(v) ~= "table" then return false end
 		for i, x in pairs(v) do if type(i) ~= "number" or type(x) ~= "string" then return false end end
+		return true
+	end
+	if MAPS[k] then
+		if type(v) ~= "table" then return false end
+		for i, x in pairs(v) do if type(i) ~= "string" or type(x) ~= "number" then return false end end
 		return true
 	end
 	return type(v) == type(def)
@@ -306,6 +313,15 @@ function U.Short(n)
 	return tostring(math.floor(n + 0.5))
 end
 function U.Plural(n, one, many) return n .. " " .. (n == 1 and one or (many or one .. "s")) end
+-- "5000", "12.5k", "$1,200", "2m" -> a number; "" -> 0; anything else -> nil
+function U.Money(s)
+	local txt = string.lower((string.gsub(tostring(s or ""), "[%s,%$]", "")))
+	if txt == "" then return 0 end
+	local n, suf = string.match(txt, "^(%d+%.?%d*)([km]?)$")
+	n = tonumber(n)
+	if not n then return nil end
+	return math.floor(n * (suf == "k" and 1000 or (suf == "m" and 1000000 or 1)))
+end
 function U.Fmt(v)
 	local t = typeof(v)
 	if t == "number" then
@@ -1609,6 +1625,11 @@ function AR.PlacingFirst()
 	end
 	return false
 end
+-- a re-upgrade is running (one only waiting for your minimum money doesn't count)
+function AR.UpBusy()
+	for job in pairs(AR.UpJobs) do if not job.Min then return true end end
+	return false
+end
 -- the checks TDX runs before it lets you place a tower. ok, or false + the real reason
 function AR.CanPlace(name)
 	local w = AR.Wrapper()
@@ -1703,9 +1724,11 @@ function AR.Reupgrade(q, e)
 				else
 					break
 				end
-				local can, cantWhy = AR.UpCheck(cur.Obj, cur.Name, path)
+				local can, cantWhy = AR.MinCashOk(q.PlaceName, q.Name)
+				job.Min = not can   -- waiting for your minimum: other spending carries on meanwhile
+				if can then can, cantWhy = AR.UpCheck(cur.Obj, cur.Name, path) end
 				if can == false then
-					-- the game would refuse it right now: don't send anything, look again in a second
+					-- below your minimum, or the game would refuse it right now: don't send anything, look again in a second
 					job.Why = cantWhy
 					task.wait(1)
 				else
@@ -1820,7 +1843,7 @@ function UQ.Step()
 		UQ.Drop(q, "is gone, so it was taken off the upgrade queue", T.Warn, "warn")
 		return 0.2
 	end
-	if AR.PlacingFirst() or next(AR.UpJobs) ~= nil then q.Why = "waiting - auto-replace goes first" return 1 end
+	if AR.PlacingFirst() or AR.UpBusy() then q.Why = "waiting - auto-replace goes first" return 1 end
 	local lv = AR.ParseLevel(cur.Level)
 	if not lv then q.Why = "can't read its level" return 2 end
 	local path
@@ -2350,7 +2373,7 @@ function SR.PlayStep()
 		if type(s.Ref) ~= "number" or P.Skipped[s.Ref] or P.Gone[s.Ref] then return SR.SkipStep(P, "its tower (step " .. tostring(s.Ref) .. ") isn't there", true) end
 	end
 	-- replacing dead towers comes first
-	if AR.PlacingFirst() or next(AR.UpJobs) ~= nil then P.Why = "waiting - auto-replace goes first" return 1 end
+	if AR.PlacingFirst() or AR.UpBusy() then P.Why = "waiting - auto-replace goes first" return 1 end
 	-- following the waves: nothing before the wave it was done in. Towers you already had when the recording
 	-- started were placed before that wave, so they go as soon as you can afford them
 	if Cfg.ReplayWaves and not s.Start and type(s.Wave) == "number" then
@@ -4500,7 +4523,9 @@ function AR.Step()
 				-- don't send anything, look again next second
 				q.Why = "spot taken - waiting for it to clear"
 			else
-				local ok, why = AR.CanPlace(q.PlaceName)
+				-- your minimum money for this tower type first, then the game's own checks
+				local ok, why = AR.MinCashOk(q.PlaceName, q.Name)
+				if ok then ok, why = AR.CanPlace(q.PlaceName) end
 				if ok then
 					AR.Placing = q
 					task.spawn(AR.PlaceOne, q)
@@ -4597,6 +4622,31 @@ function AR.SetAllowed(name, on)
 	for i = #Cfg.ARSkip, 1, -1 do if AR.Key(Cfg.ARSkip[i]) == key then table.remove(Cfg.ARSkip, i) end end
 	if not on then table.insert(Cfg.ARSkip, name) end
 	Store.Save()
+end
+-- the money you want to have before Wspr replaces (or re-upgrades) a tower of this type. nil = no minimum
+function AR.MinCash(name)
+	local v = type(Cfg.ARMinCash) == "table" and tonumber(Cfg.ARMinCash[AR.Key(name)]) or nil
+	return (v and v > 0) and v or nil
+end
+function AR.SetMinCash(name, amount)
+	if type(Cfg.ARMinCash) ~= "table" then Cfg.ARMinCash = {} end
+	amount = tonumber(amount)
+	Cfg.ARMinCash[AR.Key(name)] = (amount and amount > 0) and math.floor(amount) or nil
+	Store.Save()
+end
+-- true, or false + why while you have less money than the minimum set for these tower names.
+-- (the reason never says "cash", so a tower waiting for its minimum doesn't hold up other spending)
+function AR.MinCashOk(...)
+	local min = 0
+	for i = 1, select("#", ...) do
+		local n = select(i, ...)
+		if n ~= nil then min = math.max(min, AR.MinCash(n) or 0) end
+	end
+	if min <= 0 then return true end
+	local have = AR.Cash()
+	if not have then return false, "can't read your money (minimum $" .. U.Short(min) .. ")" end
+	if have < min then return false, "waiting until you have $" .. U.Short(min) .. " (your minimum)" end
+	return true
 end
 -- every tower name the game could mean: tower model folders, towers on the map, objects in memory
 function AR.KnownNames()
@@ -6374,7 +6424,7 @@ end
 --// ==========================================================
 --// PAGE: LOADOUT
 --// ==========================================================
-App.PL = App.ScrollPage("Loadout", "Loadout", "Your towers. Switch off the ones auto-replace should leave alone.")
+App.PL = App.ScrollPage("Loadout", "Loadout", "Switch tower types on or off for auto-replace, and set the money to have first.")
 U.Button(App.PL.Tools, "All off", nil, function()
 	for _, n in ipairs(AR.Loadout) do AR.SetAllowed(n, false) end
 	App.RenderLoadout()
@@ -6416,10 +6466,14 @@ do
 	field.FocusLost:Connect(function(enter) if enter then U.Safe("loadout add", addName) end end)
 	U.Section(sc, "Auto-replace these towers", 2)
 	App.LoadoutGrid = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3 })
-	U.New("UIGridLayout", { Parent = App.LoadoutGrid, CellSize = UDim2.new(0.333, -8, 0, 64), CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder })
+	U.New("UIGridLayout", { Parent = App.LoadoutGrid, CellSize = UDim2.new(0.333, -8, 0, 100), CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder })
 	App.LoadoutRows = {}
+	U.Text({ Parent = sc, Text = "Min money: auto-replace waits until you have at least this much before it places or re-upgrades a tower of that type. Leave it empty for no minimum.",
+		Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4 })
 end
 function App.RenderLoadout()
+	-- never rebuild the cards while you're typing in one of them
+	if App.LoadoutTyping then App.LoadoutCountSig = nil return end
 	for _, r in ipairs(App.LoadoutRows) do r:Destroy() end
 	App.LoadoutRows = {}
 	local grid = App.LoadoutGrid
@@ -6436,17 +6490,45 @@ function App.RenderLoadout()
 		local custom = false
 		for _, n in ipairs(Cfg.LoadoutExtra) do if AR.Key(n) == AR.Key(name) then custom = true end end
 		local c = U.Card(grid, i, { AutomaticSize = Enum.AutomaticSize.None })
-		local av = App.TowerIcon(c, name, 40, { Position = UDim2.new(0, 12, 0.5, -20) })
+		local av = App.TowerIcon(c, name, 40, { Position = UDim2.fromOffset(12, 12) })
 		av.Name = "Avatar"
 		U.Text({ Parent = c, Text = name, Font = T.Bold, TextSize = 14, TextColor3 = T.Text, Position = UDim2.fromOffset(60, 13), Size = UDim2.new(1, -116, 0, 18) })
 		U.Text({
 			Parent = c, Text = (placed > 0 and (placed .. " placed") or "none placed") .. (custom and "  ·  added by you" or ""),
 			Font = T.Regular, TextSize = 12, TextColor3 = placed > 0 and T.Sub or T.Muted, Position = UDim2.fromOffset(60, 32), Size = UDim2.new(1, -116, 0, 16),
 		})
-		local holder = U.Frame({ Parent = c, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0), Size = UDim2.fromOffset(40, 22) })
+		local holder = U.Frame({ Parent = c, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0, 32), Size = UDim2.fromOffset(40, 22) })
 		U.Switch(holder, AR.Allowed(name), function(v)
 			AR.SetAllowed(name, v)
 			App.Flash(name .. (v and " will be auto-replaced" or " won't be auto-replaced"), v and T.Good or T.Sub)
+		end)
+		-- minimum money before this tower type is replaced
+		U.Line(c, false, { Position = UDim2.new(0, 12, 0, 62), Size = UDim2.new(1, -24, 0, 1) })
+		U.Text({ Parent = c, Text = "Min money", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(12, 68), Size = UDim2.new(1, -124, 0, 26) })
+		local box = U.Field(c, "none", 96)
+		box.AnchorPoint = Vector2.new(1, 0)
+		box.Position = UDim2.new(1, -14, 0, 67)
+		box.Size = UDim2.fromOffset(96, 26)
+		local function showMin()
+			local m = AR.MinCash(name)
+			box.Text = m and ("$" .. U.Short(m)) or ""
+		end
+		showMin()
+		box.Focused:Connect(function() App.LoadoutTyping = true end)
+		box.FocusLost:Connect(function()
+			App.LoadoutTyping = false
+			local before = AR.MinCash(name) or 0
+			local n = U.Money(box.Text)
+			if n == nil then
+				App.Flash("Type an amount like 5000 or 12.5k, or leave it empty for no minimum", T.Warn)
+				showMin()
+				return
+			end
+			AR.SetMinCash(name, n)
+			showMin()
+			if n ~= before then
+				App.Flash(n > 0 and (name .. " is only replaced once you have $" .. U.Short(n)) or (name .. " has no minimum now"), T.Good)
+			end
 		end)
 		if custom then
 			local x = U.Text({
@@ -8394,7 +8476,10 @@ function App.Report()
 	end
 	table.insert(out, "")
 	table.insert(out, "LOADOUT (" .. tostring(AR.LoadoutFrom) .. ")")
-	for _, n in ipairs(AR.Loadout) do table.insert(out, "  " .. n .. (AR.Allowed(n) and "" or "  (auto-replace off)")) end
+	for _, n in ipairs(AR.Loadout) do
+		local m = AR.MinCash(n)
+		table.insert(out, "  " .. n .. (AR.Allowed(n) and "" or "  (auto-replace off)") .. (m and ("  (min $" .. U.Short(m) .. ")") or ""))
+	end
 	table.insert(out, "")
 	table.insert(out, string.format("AUTO-REPLACE  on=%s  re-upgrade=%s  replace-sold=%s  format=%s  hook=%s  game-checks=%s",
 		tostring(Cfg.AutoReplace), tostring(Cfg.ReUpgrade), tostring(Cfg.ReplaceSold), AR.Tpl and (AR.TplSaved and "saved" or "learned") or "none",

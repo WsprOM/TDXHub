@@ -16,7 +16,7 @@ Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any
 
 - **Overview**: wave, cash, base health and your towers at a glance, auto-replace and auto-ability with their switches, recent activity, and whether Wspr found the game's tower list and remotes.
 - **Towers**: your towers with level, health and stats. Sort by hash, name, level or stats, search by name or `#hash`, and click a row to open the inspector.
-- **Loadout**: your loadout towers and which ones auto-replace may place.
+- **Loadout**: your loadout towers, which ones auto-replace may place, and the least money to have before it replaces each type.
 - **Auto-replace** and **Abilities**: the switches, this session's numbers and what's waiting and why.
 - **Upgrades**: the upgrade queue. Line up towers and the levels you want, and Wspr buys them as soon as you can afford them.
 - **Strategy** (beta): record a match (every place, upgrade and sell, with its wave and cash), play a saved strategy back in another match, and share strategies with friends as a code.
@@ -39,6 +39,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.7.1
+Minimum money for auto-replace. Not tested in a match yet.
+
+**New**
+- **Min money per tower type** (Loadout page): each tower card has a **Min money** box. Type an amount ("5000", "12.5k") and auto-replace waits until you have at least that much before it places or re-upgrades a tower of that type. So with 7 Combat Medics and a minimum of $10k, a dead Medic is only put back once you have $10k. Leave it empty for no minimum. It's saved in `Wspr.json`.
+- While it waits, the Auto-replace page and the status card show "waiting until you have $10k (your minimum)". A tower waiting for its minimum doesn't hold up other towers, the upgrade queue or a replay.
+- Copy report shows each tower type's minimum in the LOADOUT section.
 
 ### 1.7.0
 Tower pictures. Tested in a test copy of a TDX match, not in a live match yet.
