@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.11"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.12"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -95,12 +95,12 @@ local Cfg = {
 	ReplaySkips = true, ReplaySkipTiming = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
-	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false, AutoLobby = false, FarmOn = false, PlayOnce = false, AutoAlso = {}, FarmRun = false, FarmMaxMatches = 0, FarmMaxHours = 0, FarmMaxLosses = 0, FarmWrongMap = "Stay",
+	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false, AutoLobby = false, FarmOn = false, PlayOnce = false, AutoAlso = {}, FarmRun = false, FarmMaxMatches = 0, FarmMaxHours = 0, FarmMaxLosses = 0, FarmWrongMap = "Stay", AutoEquip = true, EquipCall = false, UnequipCall = false,
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
-local FLEX = { MapScreen = "table", PlayOnce = "table", FarmRun = "table", AbilityBarPos = "table", GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
+local FLEX = { MapScreen = "table", PlayOnce = "table", FarmRun = "table", EquipCall = "table", UnequipCall = "table", AbilityBarPos = "table", GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
 local LISTS = { AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
@@ -1270,7 +1270,7 @@ function Hash.InstallSpy()
 	-- match makes (chat, effects, input) pass straight through instead of each starting a thread
 	local watch = setmetatable({}, { __mode = "k" })
 	G.WsprWatch = function(remote)
-		if G.WsprTeach or G.WsprJoinWatch or G.WsprSpeedTeach or G.WsprAimTeach then return true end   -- teaching / joining / learning the speed: every call counts
+		if G.WsprTeach or G.WsprJoinWatch or G.WsprSpeedTeach or G.WsprAimTeach or G.WsprEquipTeach then return true end   -- teaching / joining / learning the speed: every call counts
 		local w = watch[remote]
 		if w == nil then
 			local ok, res = pcall(Hash.Watched, remote)
@@ -1288,6 +1288,7 @@ function Hash.InstallSpy()
 			if G.WsprSpeedTeach then pcall(SR.OnTeachCall, remote, method, args) end
 			if G.WsprAimTeach then pcall(AB.OnAimTeachCall, remote, method, args) end   -- learning an aimed ability (Uber)
 			if G.WsprTeach then pcall(AJ.OnCall, remote, method, args, res) end
+			if G.WsprEquipTeach and App.EQ then pcall(App.EQ.OnCall, remote, method, args) end   -- learning to equip a tower
 			if G.WsprJoinWatch and AJ.Seen then AJ.Seen[remote] = { T = os.clock(), Res = res } end
 		end
 		if Cfg.SpyLog then pcall(Hash.OnRemote, remote, method, args, res) end
@@ -5530,6 +5531,7 @@ function AJ.Step()
 		return
 	end
 	if AJ.Teleporting then AJ.Why = "teleporting..." return end
+	if App.EQ and App.EQ.Busy then AJ.Why = "equipping the strategy's towers first" return end
 	local label = AJ.Target()
 	local way = AJ.WayOf(label)
 	local wait = AJ.WAIT[way] or 30
@@ -7132,6 +7134,497 @@ do
 		pcall(BL.SaveNow)
 		pcall(Store.Flush)
 		task.spawn(App.MV.Click, b)
+	end
+end
+
+--// ----------------------------------------------------------
+--// EQUIP  (the strategy's towers into your loadout, in the lobby)
+--// ----------------------------------------------------------
+-- Two ways. The inventory, untaught: the backpack button opens INVENTORY, the Towers tab, the Search box takes
+-- the tower's name, and the Equip button under its card puts it in (Unequip, in red, takes one out to make room).
+-- Or a call learned once from you (faster, no window): press Learn, then equip any tower by hand. The call that
+-- carried that tower's name just before it showed up in your loadout is kept (Cfg.EquipCall), with the tower (and
+-- its slot, when the call names one) left open; one that took a tower out first is kept too (Cfg.UnequipCall).
+-- Before the farm or Play joins, the missing towers go in, in the place of towers none of the strategies uses
+App.EQ = { TEACH_SECS = 90 }
+do
+	local EQ, MV = App.EQ, App.MV
+	function EQ.Learned() return type(Cfg.EquipCall) == "table" and type(Cfg.EquipCall.Remote) == "string" end
+	-- slot -> tower name (false: empty), when the game keeps the slots on you (LoadoutSlot1..n)
+	function EQ.Slots()
+		local slots, n = {}, 0
+		for k, v in pairs(LP:GetAttributes()) do
+			local i = tonumber(string.match(k, "^LoadoutSlot(%d+)$"))
+			if i then
+				slots[i] = (type(v) == "string" and v ~= "") and v or false
+				n = math.max(n, i)
+			end
+		end
+		return n > 0 and slots or nil, n
+	end
+	function EQ.SlotOf(name, slots)
+		slots = slots or EQ.Slots()
+		if not slots then return nil end
+		for i, v in pairs(slots) do if v and AR.Key(v) == AR.Key(name) then return i end end
+		return nil
+	end
+	function EQ.Has(name)
+		local key = AR.Key(name)
+		for _, n in ipairs(AR.Loadout) do if AR.Key(n) == key then return true end end
+		return false
+	end
+	-- a value of the call, as JSON, with the tower (and its slot) left open
+	function EQ.Tpl(v, name, slot, depth)
+		depth = depth or 0
+		if type(v) == "string" and AR.Key(v) == AR.Key(name) then return { t = "eqtower" } end
+		if type(v) == "number" and slot then
+			if v == slot then return { t = "eqslot", o = 0 } end
+			if v >= 1 and v == slot - 1 then return { t = "eqslot", o = -1 } end
+		end
+		if type(v) == "table" then
+			if depth >= 4 then return nil end
+			local out = {}
+			for k, x in pairs(v) do
+				local ek, ex = AJ.Enc(k, depth + 1), EQ.Tpl(x, name, slot, depth + 1)
+				if not (ek and ex) then return nil end
+				table.insert(out, { ek, ex })
+			end
+			return { t = "tbl", k = out }
+		end
+		return AJ.Enc(v, depth)
+	end
+	function EQ.Dec(e, name, slot)
+		if type(e) ~= "table" then return nil end
+		if e.t == "eqtower" then return name end
+		if e.t == "eqslot" then return slot and (slot + (tonumber(e.o) or 0)) or nil end
+		if e.t == "tbl" then
+			local out = {}
+			for _, kv in ipairs(e.k or {}) do
+				local k = AJ.Dec(kv[1])
+				if k ~= nil then out[k] = EQ.Dec(kv[2], name, slot) end
+			end
+			return out
+		end
+		return AJ.Dec(e)
+	end
+	function EQ.Send(c, name, slot)
+		local remote = AJ.FindRemote(c.Remote)
+		if not remote then return false, "the game's remote " .. tostring(c.Remote) .. " isn't there any more - learn it again" end
+		if c.Slot and not slot then return false, "no slot to put it in" end
+		local args = { n = tonumber(c.N) or 0 }
+		for i = 1, args.n do args[i] = EQ.Dec(type(c.Args) == "table" and (c.Args[i] or c.Args[tostring(i)]) or nil, name, slot) end
+		local ok, err = pcall(function()
+			if c.Method == "InvokeServer" then remote:InvokeServer(table.unpack(args, 1, args.n)) else remote:FireServer(table.unpack(args, 1, args.n)) end
+		end)
+		if ok then Perf.Sent() end
+		return ok, err
+	end
+	-- learning ------------------------------------------------------------
+	function EQ.StartTeach()
+		if not Live.Lobby then return false, "Learn this in the lobby (that's where you equip towers)" end
+		if not AR.Hooked() then return false, "learning needs the remote hook, and this executor doesn't have one" end
+		AR.ScanLoadout()
+		if AR.LoadoutFrom == "not found yet" or #AR.Loadout == 0 then return false, "Wspr can't read your loadout here, so it can't see what you equip" end
+		local before = {}
+		for _, n in ipairs(AR.Loadout) do before[AR.Key(n)] = n end
+		for _, n in ipairs(Cfg.LoadoutExtra or {}) do before[AR.Key(n)] = nil end   -- names you added by hand aren't equipped
+		EQ.Teaching = { Started = os.clock(), Calls = {}, Before = before, Slots = EQ.Slots() }
+		G.WsprEquipTeach = true
+		EQ.Why = "equip any tower by hand now (" .. EQ.TEACH_SECS .. "s)"
+		Con.Log("INFO", "equip: watching for a tower you equip")
+		return true
+	end
+	function EQ.StopTeach(why)
+		EQ.Teaching = nil
+		G.WsprEquipTeach = nil
+		EQ.Why = why
+	end
+	function EQ.OnCall(remote, method, args)
+		local t = EQ.Teaching
+		if not t or #t.Calls > 300 then return end
+		local copy = { n = args.n or #args }
+		for i = 1, copy.n do copy[i] = args[i] end
+		table.insert(t.Calls, { Remote = remote, Method = method, Args = copy, T = os.clock(), Strs = AJ.Strings(copy) })
+	end
+	-- the latest call that carried this tower's name
+	function EQ.CallWith(t, name)
+		local key = AR.Key(name)
+		for i = #t.Calls, 1, -1 do
+			local c = t.Calls[i]
+			for _, str in ipairs(c.Strs) do if AR.Key(str) == key then return c end end
+		end
+		return nil
+	end
+	function EQ.Keep(c, name, slot)
+		local enc = {}
+		for i = 1, c.Args.n do
+			local e = EQ.Tpl(c.Args[i], name, slot)
+			if e == nil and c.Args[i] ~= nil then return nil end
+			enc[i] = e or { t = "nil" }
+		end
+		local okJ, js = pcall(function() return S.HttpService:JSONEncode(enc) end)
+		if not okJ then return nil end
+		return { Remote = c.Remote:GetFullName(), Name = c.Remote.Name, Method = c.Method, N = c.Args.n, Args = enc, Slot = string.find(js, "eqslot", 1, true) ~= nil }
+	end
+	-- twice a second in the lobby while learning: a tower that went in (or came out) of your loadout
+	function EQ.TeachTick()
+		local t = EQ.Teaching
+		if not t then return end
+		local now = os.clock()
+		local left = math.ceil(EQ.TEACH_SECS - (now - t.Started))
+		if left <= 0 then
+			EQ.StopTeach("nothing was equipped - press Learn and try again")
+			App.Flash("Equip: nothing was equipped in " .. EQ.TEACH_SECS .. "s. Press Learn and try again.", T.Warn)
+			return
+		end
+		EQ.Why = "equip any tower by hand now (" .. left .. "s)"
+		if now - (t.ScanAt or 0) < 1 then return end
+		t.ScanAt = now
+		AR.ScanLoadout()
+		local nowSet, added = {}, nil
+		for _, n in ipairs(AR.Loadout) do
+			nowSet[AR.Key(n)] = true
+			if not added and not t.Before[AR.Key(n)] and not table.find(Cfg.LoadoutExtra or {}, n) then added = n end
+		end
+		if not t.Removed then
+			for k, n in pairs(t.Before) do
+				if not nowSet[k] then
+					-- taken out first, to make room: that call is learned too
+					t.Removed = n
+					local c = EQ.CallWith(t, n)
+					if c then t.UnCall, t.Unequip = c, EQ.Keep(c, n, EQ.SlotOf(n, t.Slots)) end
+					break
+				end
+			end
+		end
+		if not added then return end
+		local c = EQ.CallWith(t, added)
+		if not c then
+			EQ.StopTeach("saw " .. added .. " go in, but no call to the game carried its name")
+			App.Flash("Equip: " .. added .. " went in, but Wspr didn't see a call with its name, so it can't equip towers in this game.", T.Warn)
+			return
+		end
+		local keep = EQ.Keep(c, added, EQ.SlotOf(added))
+		if not keep then
+			EQ.StopTeach("couldn't save the call - try again")
+			return
+		end
+		Cfg.EquipCall = keep
+		Cfg.UnequipCall = (t.Unequip and t.UnCall ~= c) and t.Unequip or false
+		Store.Save()
+		pcall(Store.Flush)
+		Con.Log("INFO", "equip: learned " .. keep.Remote .. " (" .. keep.Method .. ", " .. keep.N .. " args" .. (keep.Slot and ", with the slot" or "") .. ")"
+			.. (Cfg.UnequipCall and (", and taking a tower out with " .. Cfg.UnequipCall.Remote) or ""))
+		EQ.StopTeach(nil)
+		App.Flash("Learned equipping (" .. keep.Name .. "). Auto and Play now equip a strategy's missing towers first.", T.Good)
+	end
+	-- the inventory window ----------------------------------------------------
+	EQ.OPEN = { "inventory", "backpack", "bag" }
+	-- the INVENTORY window when it's open: its ScreenGui
+	function EQ.InvRoot()
+		local pg = LP:FindFirstChildOfClass("PlayerGui")
+		if not pg then return nil end
+		local n = 0
+		for _, d in ipairs(pg:GetDescendants()) do
+			n += 1
+			if n > 30000 then break end
+			if (d:IsA("TextLabel") or d:IsA("TextButton")) then
+				local t = MV.Norm(d.Text)
+				if (t == "inventory" or t == "currentloadout") and VS.Shown(d) then return d:FindFirstAncestorOfClass("ScreenGui") or pg end
+			end
+		end
+		return nil
+	end
+	-- the backpack button: named like it (or sitting in a frame that is), or saying it
+	function EQ.OpenButton()
+		local pg = LP:FindFirstChildOfClass("PlayerGui")
+		if not pg then return nil end
+		local n = 0
+		for _, d in ipairs(pg:GetDescendants()) do
+			n += 1
+			if n > 30000 then break end
+			if d:IsA("GuiButton") and VS.Shown(d) then
+				local nm, pn, tx = MV.Norm(d.Name), d.Parent and MV.Norm(d.Parent.Name) or "", MV.Norm(AJ.TextOf(d))
+				for _, w in ipairs(EQ.OPEN) do
+					if string.find(nm, w, 1, true) or tx == w or (pn ~= "" and string.find(pn, w, 1, true) and #tx < 12) then return d end
+				end
+			end
+		end
+		return nil
+	end
+	-- a shown button in the window whose words are exactly these ("towers", "equip", "unequip")
+	function EQ.ButtonSaying(root, words)
+		local n = 0
+		for _, d in ipairs(root:GetDescendants()) do
+			n += 1
+			if n > 30000 then break end
+			if d:IsA("GuiButton") and MV.Norm(AJ.TextOf(d)) == words and VS.Shown(d) then return d end
+		end
+		return nil
+	end
+	function EQ.Search(root, text)
+		local box
+		local n = 0
+		for _, d in ipairs(root:GetDescendants()) do
+			n += 1
+			if n > 30000 then break end
+			if d:IsA("TextBox") and VS.Shown(d) then
+				if string.find(string.lower(d.PlaceholderText), "search", 1, true) then box = d break end
+				box = box or d
+			end
+		end
+		if not box then return false end
+		MV.Type(box, text)
+		task.wait(0.8)   -- the list filters
+		return true
+	end
+	-- the Equip / Unequip button under a tower's card: the one nearest below its name. The button, and true when
+	-- it says Unequip (the tower is in your loadout already)
+	function EQ.CardButton(root, name)
+		local want = MV.Norm(name)
+		local labels, buttons = {}, {}
+		local n = 0
+		for _, d in ipairs(root:GetDescendants()) do
+			n += 1
+			if n > 30000 then break end
+			if (d:IsA("TextLabel") or d:IsA("TextButton")) and MV.Norm(d.Text) == want and VS.Shown(d) then table.insert(labels, d) end
+			if d:IsA("GuiButton") and VS.Shown(d) then
+				local t = MV.Norm(AJ.TextOf(d))
+				if t == "equip" or t == "unequip" then table.insert(buttons, { B = d, Un = t == "unequip" }) end
+			end
+		end
+		local best, bestD = nil, math.huge
+		for _, l in ipairs(labels) do
+			local lc = l.AbsolutePosition + l.AbsoluteSize / 2
+			for _, b in ipairs(buttons) do
+				local bc = b.B.AbsolutePosition + b.B.AbsoluteSize / 2
+				if bc.Y >= lc.Y - 8 then
+					local d = (bc - lc).Magnitude
+					if d < bestD then best, bestD = b, d end
+				end
+			end
+		end
+		if not best then return nil end
+		return best.B, best.Un
+	end
+	-- open the inventory on its Towers tab (yours or Wspr's press). The window's ScreenGui, and whether Wspr opened it
+	function EQ.Open()
+		local root = EQ.InvRoot()
+		local opened = false
+		if not root then
+			local b = EQ.OpenButton()
+			if b then
+				MV.Click(b)
+				opened = true
+				for _ = 1, 8 do
+					task.wait(0.4)
+					root = EQ.InvRoot()
+					if root then break end
+				end
+			end
+			if not root then
+				App.Flash("Open your inventory (the backpack button): Wspr equips the strategy's towers there", T.Accent)
+				EQ.Why = "waiting for you to open the inventory"
+				for _ = 1, 40 do
+					task.wait(0.5)
+					root = EQ.InvRoot()
+					if root then break end
+				end
+			end
+		end
+		if not root then return nil end
+		local tab = EQ.ButtonSaying(root, "towers")
+		if tab then MV.Click(tab) task.wait(0.5) end
+		return root, opened
+	end
+	function EQ.Close(root, opened)
+		EQ.Search(root, "")
+		if not opened then return end
+		local n = 0
+		for _, d in ipairs(root:GetDescendants()) do
+			n += 1
+			if n > 30000 then break end
+			if d:IsA("GuiButton") and VS.Shown(d) then
+				local nm, tx = MV.Norm(d.Name), MV.Norm(AJ.TextOf(d))
+				if string.find(nm, "close", 1, true) or string.find(nm, "exit", 1, true) or tx == "x" or tx == "close" then MV.Click(d) task.wait(0.4) return end
+			end
+		end
+		if EQ.InvRoot() then
+			local b = EQ.OpenButton()   -- the backpack again closes it
+			if b then MV.Click(b) end
+		end
+	end
+	-- one tower through the window: search it, Equip; full -> Unequip a spare, then Equip again
+	function EQ.GuiOne(root, name, needKey)
+		EQ.Search(root, name)
+		local b, un = EQ.CardButton(root, name)
+		if not b then return false, "not in your inventory (not owned?)" end
+		if un then AR.ScanLoadout() return true end
+		MV.Click(b)
+		if EQ.WaitFor(name, 2.5) then return true end
+		local spare = EQ.Spare(needKey)
+		if not spare then return false, "every slot holds a tower the strategies use" end
+		EQ.Search(root, spare)
+		local sb, sun = EQ.CardButton(root, spare)
+		if not (sb and sun) then return false, "couldn't find " .. spare .. "'s Unequip to make room" end
+		MV.Click(sb)
+		task.wait(1)
+		AR.ScanLoadout()
+		EQ.Search(root, name)
+		b = EQ.CardButton(root, name)
+		if not b then return false, "lost its card after making room" end
+		MV.Click(b)
+		if EQ.WaitFor(name, 2.5) then return true, nil, spare end
+		return false, "didn't go in"
+	end
+	-- equipping ---------------------------------------------------------------
+	-- the towers these strategies place (the first strategy's first)
+	function EQ.Needed(recs)
+		local out, seen = {}, {}
+		for _, r in ipairs(recs) do
+			for _, st in ipairs(type(r.Steps) == "table" and r.Steps or {}) do
+				if st.K == "place" and type(st.Tower) == "string" and not seen[AR.Key(st.Tower)] then
+					seen[AR.Key(st.Tower)] = true
+					table.insert(out, st.Tower)
+				end
+			end
+		end
+		return out
+	end
+	function EQ.AutoRecs()
+		local out = {}
+		for _, n in ipairs(SR.AutoNames()) do
+			local r = SR.ByName(n)
+			if r then table.insert(out, r) end
+		end
+		return out
+	end
+	function EQ.Missing(recs)
+		local out = {}
+		for _, n in ipairs(EQ.Needed(recs)) do if not EQ.Has(n) then table.insert(out, n) end end
+		return out
+	end
+	-- will Fix have work to do (and can it)?
+	function EQ.WillFix(recs)
+		if not (Cfg.AutoEquip and Live.Lobby) then return false end
+		if AR.LoadoutFrom == "not scanned yet" then AR.ScanLoadout() end
+		if AR.LoadoutFrom == "not found yet" or #AR.Loadout == 0 then return false end
+		return #EQ.Missing(recs) > 0
+	end
+	function EQ.WaitFor(name, secs)
+		local t0 = os.clock()
+		repeat
+			task.wait(0.5)
+			AR.ScanLoadout()
+			if EQ.Has(name) then return true end
+		until os.clock() - t0 > secs
+		return false
+	end
+	-- a tower in your loadout that none of the strategies uses (the last one), to make room
+	function EQ.Spare(needKey)
+		local extra = {}
+		for _, n in ipairs(Cfg.LoadoutExtra or {}) do extra[AR.Key(n)] = true end
+		for i = #AR.Loadout, 1, -1 do
+			local n = AR.Loadout[i]
+			if not needKey[AR.Key(n)] and not extra[AR.Key(n)] then return n end
+		end
+		return nil
+	end
+	-- equip what's missing (yields a few seconds; auto join waits). true / false, and what it did
+	function EQ.Fix(recs)
+		if EQ.Busy then return false, "already equipping" end
+		EQ.Busy = true
+		local ok, a, b = pcall(EQ.FixRun, recs)
+		EQ.Busy = false
+		if not ok then Con.Log("WARN", "equip: " .. tostring(a)) return false, "Equip failed: " .. tostring(a) end
+		return a, b
+	end
+	function EQ.FixRun(recs)
+		AR.ScanLoadout()
+		local need = EQ.Needed(recs)
+		local needKey = {}
+		for _, n in ipairs(need) do needKey[AR.Key(n)] = true end
+		local missing = EQ.Missing(recs)
+		if #missing == 0 then return true, "All the towers are equipped." end
+		local done, failed = {}, {}
+		if not EQ.Learned() then
+			-- through the inventory window (folds Wspr into its bar meanwhile, so the window is in view)
+			local folded = false
+			if Cfg.JoinMinimize ~= false and not App.Minimized and App.Root.Enabled and App.Holder.Visible then App.Minimize() folded = true end
+			local root, opened = EQ.Open()
+			if not root then
+				if folded and App.Minimized then App.Restore() end
+				EQ.Why = nil
+				return false, "Couldn't open the inventory, so " .. table.concat(missing, ", ") .. (#missing == 1 and " isn't" or " aren't") .. " equipped: the replay skips " .. (#missing == 1 and "it." or "them.")
+			end
+			for _, name in ipairs(missing) do
+				EQ.Why = "equipping " .. name
+				local okG, why, spare = EQ.GuiOne(root, name, needKey)
+				if okG then
+					table.insert(done, name)
+					Con.Log("INFO", "equip: " .. name .. (spare and (" in place of " .. spare) or "") .. " (inventory)")
+				else
+					table.insert(failed, name .. " (" .. tostring(why) .. ")")
+					Con.Log("WARN", "equip: " .. name .. ": " .. tostring(why))
+				end
+			end
+			EQ.Close(root, opened)
+			if folded and App.Minimized then App.Restore() end
+		end
+		local c, u = Cfg.EquipCall, (type(Cfg.UnequipCall) == "table" and Cfg.UnequipCall or nil)
+		for _, name in ipairs(EQ.Learned() and missing or {}) do
+			EQ.Why = "equipping " .. name
+			local slots, n = EQ.Slots()
+			local slot, old
+			if slots then
+				for i = 1, n do if not slots[i] then slot = i break end end   -- an empty slot first
+				if not slot then
+					for i = n, 1, -1 do if slots[i] and not needKey[AR.Key(slots[i])] then slot, old = i, slots[i] break end end
+				end
+			end
+			if slots and not slot then
+				table.insert(failed, name)
+				Con.Log("INFO", "equip: no slot left for " .. name .. " (every slot holds a tower the strategies use)")
+				continue
+			end
+			local okS, err = EQ.Send(c, name, slot)
+			local got = okS and EQ.WaitFor(name, 2.5)
+			if not got and u then
+				-- the game wants the old tower out first
+				local out = old or EQ.Spare(needKey)
+				if out then
+					local outSlot = slot or EQ.SlotOf(out)
+					EQ.Send(u, out, outSlot)
+					task.wait(0.8)
+					okS, err = EQ.Send(c, name, slot or outSlot)
+					got = okS and EQ.WaitFor(name, 2.5)
+				end
+			end
+			if got then
+				table.insert(done, name)
+				Con.Log("INFO", "equip: " .. name .. (old and (" in place of " .. old) or "") .. (slot and (" (slot " .. slot .. ")") or ""))
+			else
+				table.insert(failed, name)
+				Con.Log("WARN", "equip: " .. name .. " didn't go in" .. (err and (" (" .. tostring(err) .. ")") or ""))
+			end
+		end
+		EQ.Why = nil
+		local said = (#done > 0 and ("Equipped " .. table.concat(done, ", ") .. ".") or "")
+			.. (#failed > 0 and ((#done > 0 and " " or "") .. "Couldn't equip " .. table.concat(failed, ", ") .. ": the replay skips " .. (#failed == 1 and "it." or "them.")) or "")
+		return #failed == 0, said
+	end
+	function EQ.Report(ok, said)
+		if not said or said == "" then return end
+		App.Flash(said, ok and T.Good or T.Warn)
+		Con.Event(ok and "info" or "warn", "Equip: " .. said)
+	end
+	-- the Strategy page's line
+	function EQ.Status()
+		if EQ.Teaching then return "Equip: " .. tostring(EQ.Why) end
+		if not EQ.Learned() then return "Equip: through your inventory (backpack, Search, Equip)" .. (Cfg.AutoEquip and "." or " - off.") .. (EQ.Why and ("  " .. EQ.Why) or "") .. " Learn is optional: faster, without the window." end
+		local c = Cfg.EquipCall
+		return "Equip: learned (" .. tostring(c.Name or c.Remote) .. (c.Slot and ", picks the slot" or "") .. (type(Cfg.UnequipCall) == "table" and ", takes a tower out when it must" or "") .. ")."
+			.. (Cfg.AutoEquip and "" or " Off.") .. (EQ.Why and ("  " .. EQ.Why) or "")
 	end
 end
 
@@ -10602,6 +11095,26 @@ do
 	local pcur = "Off"
 	for k, v in pairs(GAP) do if v == (tonumber(Cfg.ReplayGap) or 0) then pcur = k end end
 	U.Segmented(pslot, { "Off", "0.5s", "1s", "2s" }, pcur, function(v) Cfg.ReplayGap = GAP[v] or 0 Store.Save() end, 240)
+	App.OptionSwitch(rs, "Equip the strategy's towers", "In the lobby, Auto and Play put the strategy's missing towers in your loadout before joining, in the place of towers it doesn't use: through your inventory (backpack, Search, Equip), or with the call you let it learn below.", "AutoEquip", 86)
+	local _, eqslot = U.OptionRow(rs, "Learn equipping (optional)", "Faster than the inventory window: press Learn in the lobby, then equip any tower by hand. Wspr keeps the call that did it.", 87, 200)
+	App.EQLearnB = U.Button(eqslot, "Learn", "primary", function()
+		local EQ = App.EQ
+		if EQ.Teaching then
+			EQ.StopTeach("cancelled")
+			App.Flash("Equip learning cancelled", T.Sub)
+		else
+			local ok, why = EQ.StartTeach()
+			App.Flash(ok and "Now equip any tower by hand (take one out first if your loadout is full)" or ("Can't learn: " .. tostring(why)), ok and T.Accent or T.Warn)
+		end
+		pcall(App.PageUpdate.Strategy)
+	end, 110, 1)
+	App.EQForgetB = U.Button(eqslot, "Forget", "ghost", function()
+		Cfg.EquipCall, Cfg.UnequipCall = false, false
+		Store.Save()
+		App.Flash("Forgot the learned call: equipping goes through the inventory again", T.Sub)
+		pcall(App.PageUpdate.Strategy)
+	end, 80, 2)
+	App.EQStatus = U.Text({ Parent = rs, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 88 })
 	App.OptionSwitch(rs, "Auto-play only on its own map", "With a strategy set to Auto: on another map, it doesn't start.", "AutoPlayMap", 90)
 	App.OptionSwitch(rs, "Vote for its map", "In the voting room after joining a mode: votes for the Auto strategy's map and presses Ready. With VIP it chooses the map; without, it votes for new maps until it shows. It finds the map's board by its name and presses E there; if that doesn't work in your game, teach the vote (Developer mode, Teach, Map vote).", "MapVote", 91)
 	App.OptionSwitch(rs, "I have VIP", "Lets the map vote use OVERRIDE MAP: it searches the map and picks it when it isn't on the boards. Off: it only votes and presses CHANGE MAPS, even if you taught OVERRIDE MAP. Leave off without VIP (the button may offer to buy it).", "MapVip", 92)
@@ -10751,6 +11264,11 @@ App.PageUpdate.Strategy = function()
 	SR.Load()
 	if App.MVStatus then App.MVStatus.Text = "Map vote: " .. App.MV.Status() end
 	if App.FarmStatusL then App.FarmStatusL.Text = App.FarmSay() end
+	if App.EQStatus then
+		App.EQStatus.Text = App.EQ.Status()
+		App.EQLearnB.Text = App.EQ.Teaching and "Cancel" or (App.EQ.Learned() and "Learn again" or "Learn")
+		App.EQForgetB.Visible = App.EQ.Learned() and not App.EQ.Teaching
+	end
 	App.SRAutoLobby = nil
 	local autoNames = SR.AutoNames()
 	if Live.Lobby and Cfg.AutoPlay and App.SRAutoText then
@@ -10825,7 +11343,9 @@ App.PageUpdate.Strategy = function()
 						task.delay(0.4, function() App.Flash(r.Name .. " was played on " .. m .. ", the farm joins " .. pm .. " (" .. first.Name .. "): it plays only in a " .. m .. " match.", T.Warn) end)
 					end
 					local miss = App.MissingTowers(r)
-					if miss and #miss > 0 then task.delay(0.8, function() App.Flash("Not equipped: " .. table.concat(miss, ", ") .. ". The replay skips " .. (#miss == 1 and "it." or "them."), T.Warn) end) end
+					if miss and #miss > 0 and Cfg.FarmOn and App.EQ.WillFix(App.EQ.AutoRecs()) then
+						task.spawn(function() App.EQ.Report(App.EQ.Fix(App.EQ.AutoRecs())) end)
+					elseif miss and #miss > 0 then task.delay(0.8, function() App.Flash("Not equipped: " .. table.concat(miss, ", ") .. ". The replay skips " .. (#miss == 1 and "it." or "them."), T.Warn) end) end
 				else
 					SR.SetAuto(r.Name, true)
 					if Live.Lobby then
@@ -11286,7 +11806,10 @@ function App.AutoFarm(r)
 		Con.Event("info", "Auto: " .. r.Name .. " doesn't say which mode it was played in, so auto join uses your pick (" .. Cfg.JoinPick .. ")")
 	end
 	local miss = App.MissingTowers(r)
-	if miss and #miss > 0 then
+	if miss and #miss > 0 and App.EQ.WillFix(App.EQ.AutoRecs()) then
+		task.delay(0.4, function() App.Flash("Equipping " .. table.concat(miss, ", ") .. " before it joins", T.Accent) end)
+		task.spawn(function() App.EQ.Report(App.EQ.Fix(App.EQ.AutoRecs())) end)
+	elseif miss and #miss > 0 then
 		local text = "Not equipped: " .. table.concat(miss, ", ") .. ". Equip " .. (#miss == 1 and "it" or "them") .. " before the match, or the replay skips " .. (#miss == 1 and "it" or "them") .. "."
 		task.delay(0.4, function() App.Flash(text, T.Warn) end)
 		Con.Event("warn", "Auto: " .. r.Name .. ": " .. text)
@@ -11460,6 +11983,17 @@ function App.PlayFromLobby(r)
 	end
 	Store.Save()
 	Store.Flush()   -- the teleport mustn't come before the save
+	if App.EQ.WillFix({ r }) then
+		App.Flash("Play: " .. r.Name .. ". Equipping its towers first...", T.Accent)
+		task.spawn(function()
+			App.EQ.Report(App.EQ.Fix({ r }))
+			if SR.OnceName() == r.Name and Live.Alive and Live.Lobby and not App.Joining() then App.PlayJoin(r, label) end
+		end)
+		return
+	end
+	App.PlayJoin(r, label)
+end
+function App.PlayJoin(r, label)
 	AJ.Reset()
 	local okJ, whyJ = AJ.Join(label)
 	if not okJ then
@@ -13792,6 +14326,7 @@ end
 function App.LobbyTick()
 	App.Data = {}
 	pcall(App.FarmCheck)   -- a limit reached: no next join
+	if App.EQ.Teaching then U.Safe("equip learning", App.EQ.TeachTick) end
 	local okJ, errJ = pcall(AJ.Step)
 	if not okJ then Con.Log("WARN", "auto join: " .. tostring(errJ)) end
 	pcall(App.JoinCheck)
@@ -15298,6 +15833,7 @@ G.Wspr = {
 		G.WsprCapture = nil
 		G.WsprSpeedTeach = nil
 		G.WsprAimTeach = nil
+		G.WsprEquipTeach = nil
 		G.WsprWatch = nil
 		for _, q in ipairs(AR.Queue) do q.Cancelled = true end
 		if SR.Recording then pcall(SR.Stop) end
@@ -15380,6 +15916,7 @@ if Live.Lobby then
 	if not Cfg.AutoPlay and (Cfg.FarmOn or (Cfg.JoinFollowAuto and Cfg.AutoJoin)) and App.FarmOff() then
 		task.delay(1, function() App.Flash("Auto is off, so auto join is off too. Press Auto on a strategy to farm again.", T.Sub) end)
 	end
+	if Cfg.FarmOn and App.EQ.WillFix(App.EQ.AutoRecs()) then task.spawn(function() App.EQ.Report(App.EQ.Fix(App.EQ.AutoRecs())) end) end
 	if Cfg.AutoJoin and AJ.Get(Cfg.JoinPick) then
 		task.delay(1, function() App.Flash("Auto join: " .. Cfg.JoinPick .. " in " .. (tonumber(Cfg.JoinDelay) or 10) .. "s. Cancel is on the Auto join page.", T.Accent) end)
 	end

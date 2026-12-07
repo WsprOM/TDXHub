@@ -45,6 +45,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.12
+Wspr equips the strategy's towers for you.
+
+**Added**
+- **Equip the strategy's towers** (Strategy page, Replay settings; on): before Auto or Play joins from the lobby, the strategy's missing towers go into your loadout, in the place of towers it doesn't use. With several Auto strategies, it equips what all of them need, the first one's towers first. Auto join waits until it's done, and a message says what went in and what couldn't ("Couldn't equip Medic (not in your inventory): the replay skips it"). Back in the lobby between farm matches, it checks again.
+- **Through your inventory, untaught:** Wspr folds into its bar, presses the backpack button, opens the Towers tab, types the tower into Search and presses Equip under its card. With a full loadout it searches a tower none of the strategies uses, presses its Unequip, then Equip again. Afterwards it clears the search and closes the inventory. If it can't find the backpack button, it asks you to open the inventory and carries on from there.
+- **Learn equipping (optional):** faster, without the window. In the lobby press Learn, then equip any tower by hand; Wspr keeps the call that carried that tower's name (with the slot, when the call names one, and the call that took a tower out first, if you did). Forget goes back to the inventory way.
+
 ### 1.16.11
 Farm stop rules: the farm stops by itself.
 
