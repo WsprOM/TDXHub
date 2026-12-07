@@ -45,6 +45,18 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.0
+Map vote: auto join, the map and auto-play now work as one farm.
+
+**Added**
+- **Map vote** (Strategy page, Replay settings: "Vote for its map"). On the map screen after joining a mode, Wspr votes for the map of the strategy set to Auto, then presses Ready (solo, that starts the match straight away). In order:
+  1. The map is on one of the 4 cards: it votes for it.
+  2. Otherwise, with VIP: it presses the choose-map button, types the map into the search box, picks it from the list (it lands on the left card), then votes for it.
+  3. Otherwise: it votes for new maps (up to 6 times) and looks again. In a party everyone has to vote for new maps, so if the map never shows, Wspr stops and leaves the vote to the players (auto-play won't start a strategy on another map).
+- The bar shows **MAP** and what it's doing, a ring flashes on each button it presses, and Wspr folds into the bar while it votes (with "Minimise while joining" on), then comes back when the map screen closes. Auto-play waits while the map screen is up, so the strategy starts on the right map.
+- **Teach the map screen once** (Settings, Developer mode, Teach, **Map screen**): press Teach on the map screen after joining a mode, then follow the bar: the vote-for-new-maps button, the VIP choose button, the search box, a map in the list, Vote on a card, Ready. Skip what you don't have (without VIP, skipping the choose button skips the search box and the list too). **Forget it** clears it.
+- **Follow the Auto-play strategy** (Auto join page): auto join joins the mode the Auto strategy was recorded in (Matchmaking, Party or Solo as picked above), instead of the row you picked. If that mode can't be joined yet, it joins your pick as before.
+
 ### 1.15.4
 Steadier matches: who spends the cash, smoother frames, and a clean unload.
 

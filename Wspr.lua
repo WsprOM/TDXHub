@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.15.4"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -95,12 +95,12 @@ local Cfg = {
 	ReplaySkips = true, ReplaySkipTiming = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
-	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true,
+	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false,
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
-local FLEX = { AbilityBarPos = "table", GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
+local FLEX = { MapScreen = "table", AbilityBarPos = "table", GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
 local LISTS = { AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
@@ -3614,6 +3614,7 @@ function SR.AutoPlayLoop()
 	while Live.Alive and os.clock() - t0 < 60 do
 		task.wait(2)
 		if not Cfg.AutoPlay or SR.Playing() or SR.Recording then return end
+		if App.MV.Pending() then t0 = os.clock() continue end   -- the map screen is up: wait for the map
 		SR.Load()
 		local rec
 		for _, r in ipairs(SR.Saved) do if r.Name == Cfg.AutoPlay then rec = r break end end
@@ -5336,6 +5337,17 @@ function AJ.Join(label)
 	end)
 	return true
 end
+-- what auto join joins: what you picked, or (Follow the Auto-play strategy) that strategy's mode, the way you picked
+function AJ.Target()
+	if not (Cfg.JoinFollowAuto and Cfg.AutoPlay) then return Cfg.JoinPick end
+	SR.Load()
+	local mode
+	for _, r in ipairs(SR.Saved) do if r.Name == Cfg.AutoPlay then mode = r.Mode end end
+	if type(mode) ~= "string" or mode == "" then return Cfg.JoinPick end
+	if AJ.Get(mode) and AJ.WayOf(mode) == AJ.WayOf(Cfg.JoinPick) then return mode end
+	local label = AJ.LabelFor(AJ.WayOf(Cfg.JoinPick), AJ.ModeOf(mode))
+	return AJ.Get(label) and label or Cfg.JoinPick
+end
 function AJ.Reset()
 	AJ.CountFrom, AJ.Sent, AJ.Tries, AJ.Cancelled, AJ.StopWhy = os.clock(), nil, 0, false, nil
 end
@@ -5410,7 +5422,7 @@ function AJ.Step()
 		return
 	end
 	if AJ.Teleporting then AJ.Why = "teleporting..." return end
-	local label = Cfg.JoinPick
+	local label = AJ.Target()
 	local way = AJ.WayOf(label)
 	local wait = AJ.WAIT[way] or 30
 	if AJ.Sent and not AJ.Cancelled then
@@ -6223,6 +6235,347 @@ function AR.PlaceOne(q)
 		q.Next = os.clock() + 3
 		Con.Log("WARN", "auto-replace placement: " .. tostring(err))
 	end
+end
+
+--// ----------------------------------------------------------
+--// MAP VOTE  (the map screen after joining a mode: 4 map cards with Vote, Ready, a vote for new maps, and for VIP a
+--// button to choose any map with a search box). Taught once by pressing those buttons while Wspr watches. Then, with
+--// a strategy set to Auto-play, Wspr votes for that strategy's map: on a card already -> vote + Ready; else VIP:
+--// choose it, search it, pick it (it lands on the left card) -> vote + Ready; else vote for new maps and look again
+--// ----------------------------------------------------------
+App.MV = { Rerolls = 0, MAX_REROLL = 6, Why = nil }
+do
+local MV = App.MV
+MV.STAGES = {
+	{ Key = "Change", Say = "press the button that votes for new maps (Skip if there isn't one)" },
+	{ Key = "Choose", Say = "press the VIP button to choose a map (Skip without VIP)" },
+	{ Key = "Search", Say = "click the map search box", Box = true },
+	{ Key = "Pick", Say = "click a map in the list" },
+	{ Key = "Vote", Say = "press Vote on a map card" },
+	{ Key = "Ready", Say = "press Ready" },
+}
+function MV.Taught() return type(Cfg.MapScreen) == "table" and Cfg.MapScreen or nil end
+-- "Crossroads", "Cross-roads " -> "crossroads"
+function MV.Norm(s) return (string.gsub(string.lower(tostring(s or "")), "[^%w]", "")) end
+-- the map Wspr goes for: the Auto-play strategy's
+function MV.Target()
+	if not Cfg.AutoPlay then return nil end
+	SR.Load()
+	for _, r in ipairs(SR.Saved) do
+		if r.Name == Cfg.AutoPlay then
+			return (type(r.Map) == "string" and r.Map ~= "" and r.Map ~= "unknown map") and r.Map or nil
+		end
+	end
+	return nil
+end
+-- every piece of text in a frame (its own name too), for finding the map's name on a card
+function MV.Texts(inst)
+	local out = { inst.Name }
+	if inst:IsA("TextLabel") or inst:IsA("TextButton") then table.insert(out, inst.Text) end
+	for _, d in ipairs(inst:GetDescendants()) do
+		if #out >= 40 then break end
+		if d:IsA("TextLabel") or d:IsA("TextButton") then table.insert(out, d.Text) end
+	end
+	return out
+end
+function MV.Has(inst, map)
+	local want = MV.Norm(map)
+	if want == "" then return false end
+	for _, t in ipairs(MV.Texts(inst)) do
+		local plain = string.gsub(tostring(t), "<[^>]+>", "")
+		if MV.Norm(plain) == want then return true end
+	end
+	return false
+end
+-- the game's things at a taught path (any class)
+function MV.Walk(id, depth)
+	local pg = LP:FindFirstChildOfClass("PlayerGui")
+	if not (pg and type(id) == "table" and type(id.Path) == "table" and #id.Path > 0) then return {} end
+	local level = { pg }
+	for i = 1, depth or #id.Path do
+		local nxt = {}
+		for _, inst in ipairs(level) do
+			for _, c in ipairs(inst:GetChildren()) do if c.Name == id.Path[i] then table.insert(nxt, c) end end
+		end
+		level = nxt
+		if #level == 0 then break end
+	end
+	return level
+end
+-- the Vote buttons of the map cards on screen (the taught one and the ones like it next to it)
+-- the taught button by its path only (cheap enough to look twice a second)
+function MV.Quick(id)
+	local first
+	for _, o in ipairs(MV.Walk(id)) do
+		if o:IsA("GuiButton") then
+			if AJ.TextOf(o) == id.Text then return o end
+			first = first or o
+		end
+	end
+	return first
+end
+-- deep: also search the whole screen by its text (slow: only now and then)
+function MV.Cards(id, deep)
+	local base = MV.Quick(id) or (deep and AJ.FindButton(id)) or nil
+	if not base then return {} end
+	local name, all = base.Name, {}
+	local root = base.Parent
+	for _ = 1, 5 do
+		if not root then break end
+		all = {}
+		for _, d in ipairs(root:GetDescendants()) do if d.Name == name and d:IsA("GuiButton") then table.insert(all, d) end end
+		if #all >= 2 then break end
+		root = root.Parent
+	end
+	if #all < 2 then all = { base } end
+	local shown = {}
+	for _, b in ipairs(all) do if VS.Shown(b) then table.insert(shown, b) end end
+	return shown
+end
+-- the card a Vote button belongs to: the biggest frame around it that holds no other Vote button
+function MV.CardOf(b, all)
+	local card, cur = b, b.Parent
+	for _ = 1, (#all >= 2 and 5 or 2) do   -- one card only: don't climb into the frame that holds every map
+		if not cur or cur:IsA("LayerCollector") then break end
+		for _, o in ipairs(all) do if o ~= b and o:IsDescendantOf(cur) then return card end end
+		card, cur = cur, cur.Parent
+	end
+	return card
+end
+function MV.Click(b)
+	if App.PressMark then pcall(App.PressMark, b) end
+	return AJ.Press(b)
+end
+-- the map is on a card: vote for it, then Ready
+function MV.VoteFor(map, taught)
+	local all = MV.Cards(taught.Vote, true)
+	for _, b in ipairs(all) do
+		if MV.Has(MV.CardOf(b, all), map) then
+			MV.Why = "voting for " .. map
+			MV.Click(b)
+			task.wait(0.7)
+			local ready = taught.Ready and AJ.FindButton(taught.Ready)
+			if ready and VS.Shown(ready) then MV.Click(ready) end
+			MV.Voted = true
+			MV.Why = "voted for " .. map .. (ready and " and pressed Ready" or "")
+			Con.Log("INFO", "map vote: " .. MV.Why)
+			Con.Event("info", "Map vote: " .. MV.Why)
+			return true
+		end
+	end
+	return false
+end
+-- type into the game's search box (its filter runs on the text changing, or on Enter)
+function MV.Type(box, text)
+	pcall(function() box:CaptureFocus() end)
+	box.Text = text
+	task.wait(0.15)
+	pcall(function() box:ReleaseFocus(true) end)
+end
+function MV.FindBox(id)
+	for _, o in ipairs(MV.Walk(id)) do if o:IsA("TextBox") then return o end end
+	-- renamed: the first search box shown in the same screen
+	for _, root in ipairs(MV.Walk(id, 1)) do
+		for _, d in ipairs(root:GetDescendants()) do if d:IsA("TextBox") and VS.Shown(d) then return d end end
+	end
+	return nil
+end
+-- the map in the VIP list: a button in the taught list whose name or text is the map's name, exactly
+function MV.FindPick(id, map)
+	local roots = MV.Walk(id, #id.Path - 1)
+	for _, r in ipairs(roots) do
+		for _, root in ipairs({ r, r.Parent }) do
+			if root then
+				for _, d in ipairs(root:GetDescendants()) do
+					if d:IsA("GuiButton") and VS.Shown(d) and (MV.Norm(d.Name) == MV.Norm(map) or MV.Has(d, map)) then return d end
+				end
+			end
+		end
+	end
+	return nil
+end
+-- VIP: choose the map, search it, pick it. true once it's picked (then it's on the left card)
+function MV.Vip(map, taught)
+	local c = AJ.FindButton(taught.Choose)
+	if not (c and VS.Shown(c)) then return false, "the VIP choose button isn't on screen" end
+	MV.Why = "VIP: choosing " .. map
+	MV.Click(c)
+	task.wait(0.9)
+	if taught.Search then
+		local box = MV.FindBox(taught.Search)
+		if box then MV.Type(box, map) task.wait(0.9) end
+	end
+	local p = taught.Pick and MV.FindPick(taught.Pick, map)
+	if not p then return false, map .. " isn't in the VIP list" end
+	MV.Click(p)
+	task.wait(1.2)
+	return true
+end
+function MV.Run(map, taught)
+	if MV.VoteFor(map, taught) then return end
+	if taught.Choose and not MV.TriedVip then
+		MV.TriedVip = true
+		local ok, why = MV.Vip(map, taught)
+		if ok and MV.VoteFor(map, taught) then return end
+		Con.Log("INFO", "map vote: VIP didn't work (" .. tostring(why or "it didn't show on a card") .. ")")
+	end
+	if taught.Change and MV.Rerolls < MV.MAX_REROLL then
+		local b = AJ.FindButton(taught.Change)
+		if b and VS.Shown(b) then
+			MV.Rerolls += 1
+			MV.Why = map .. " isn't on the cards - voting for new maps (" .. MV.Rerolls .. " of " .. MV.MAX_REROLL .. ")"
+			MV.Click(b)
+			task.wait(3)   -- the new cards come in
+			return
+		end
+	end
+	MV.Voted = true   -- nothing else to try: leave the vote to the players (auto-play won't start on another map)
+	MV.Why = map .. " isn't on the cards" .. (MV.Rerolls > 0 and (" after " .. U.Plural(MV.Rerolls, "new set")) or "") .. " - not voting"
+	Con.Event("warn", "Map vote: " .. MV.Why)
+end
+-- the map screen is up and Wspr is (or will be) voting on it: auto-play waits for the map
+function MV.Pending()
+	return Cfg.MapVote and MV.Taught() ~= nil and MV.Up and not MV.Done and true or false
+end
+-- twice a second in a match
+function MV.Step()
+	if MV.Teaching then MV.TeachTick() return end
+	local taught = MV.Taught()
+	if Live.Lobby or MV.Done or not (Cfg.MapVote and taught and taught.Vote) then MV.Up = false return end
+	local deep = os.clock() - (MV.DeepAt or 0) > 4
+	if deep then MV.DeepAt = os.clock() end
+	local cards = MV.Cards(taught.Vote, deep)
+	if #cards == 0 then
+		MV.Up = false
+		if MV.Seen then
+			MV.Done, MV.Why = true, MV.Voted and MV.Why or "the map screen closed"
+			-- the vote folded the window: bring it back for the match
+			if MV.Min then MV.Min = nil if App.Minimized then App.Restore() end end
+		elseif os.clock() - Live.Start > 120 then
+			MV.Done, MV.Why = true, "no map screen this match"
+		else
+			MV.Why = "waiting for the map screen"
+		end
+		return
+	end
+	MV.Seen, MV.Up = true, true
+	local map = MV.Target()
+	if not map then MV.Why = "no map to pick: set a strategy that knows its map to Auto" return end
+	-- watch it vote from the bar (Minimise while joining, on the Auto join page)
+	if not MV.MinTried then
+		MV.MinTried = true
+		if Cfg.JoinMinimize ~= false and not App.Minimized and App.Root.Enabled and App.Holder.Visible then MV.Min = true App.Minimize() end
+	end
+	if MV.Busy or MV.Voted then return end
+	MV.Busy = true
+	task.spawn(function()
+		local ok, err = pcall(MV.Run, map, taught)
+		MV.Busy = false
+		if not ok then Con.Log("WARN", "map vote: " .. tostring(err)) MV.Voted = true MV.Why = "error - see the log" end
+	end)
+end
+function MV.Status()
+	local taught = MV.Taught()
+	if not taught then return "Not taught yet: Settings, Developer mode, Teach, Map screen (on the map screen after joining a mode)." end
+	if not Cfg.MapVote then return "Off." end
+	local map = MV.Target()
+	if not map then return "No map to pick: set a strategy that knows its map to Auto." end
+	return (MV.Why and (MV.Why .. ".") or ("Votes for " .. map .. " on the next map screen.")) .. (taught.Choose and "  VIP choose: on." or "")
+end
+
+-- teaching: press each thing on the map screen while Wspr watches (Skip what you don't have)
+function MV.StartTeach()
+	if Live.Lobby then return false, "Join a mode first: the map screen comes after the teleport. Open this page there." end
+	local st = {}
+	for _, s in ipairs(MV.STAGES) do table.insert(st, { Key = s.Key, Say = s.Say, Box = s.Box }) end
+	MV.Teaching = { Cur = 1, Stages = st, LastAct = os.clock() }
+	MV.Why = "step 1 of " .. #st .. ": " .. st[1].Say
+	if not App.Minimized then App.TeachMin = true App.Minimize() end
+	return true
+end
+function MV.EndTeach()
+	MV.Teaching = nil
+	MV.Why = nil
+	if App.TeachMin then
+		App.TeachMin = nil
+		if App.Minimized then App.Restore() end
+	end
+	pcall(App.Go, "Teach")
+end
+function MV.CancelTeach()
+	if not MV.Teaching then return end
+	MV.EndTeach()
+	App.Flash("Stopped teaching the map screen. Nothing from this try was kept.", T.Sub)
+end
+function MV.Finish()
+	local t = MV.Teaching
+	local out = {}
+	for _, st in ipairs(t.Stages) do if st.Id then out[st.Key] = st.Id end end
+	if not out.Vote then
+		MV.EndTeach()
+		App.Flash("Didn't get the Vote button, so nothing was kept. Press Teach and try again.", T.Warn)
+		return
+	end
+	Cfg.MapScreen = out
+	Store.Save()
+	pcall(Store.Flush)
+	local n = 0
+	for _ in pairs(out) do n += 1 end
+	Con.Log("INFO", "map vote: learned the map screen (" .. n .. " of " .. #t.Stages .. " buttons)")
+	MV.EndTeach()
+	App.Flash("Learned the map screen" .. (out.Choose and " with VIP choose" or "") .. ". Switch on Vote for its map on the Strategy page.", T.Good)
+end
+function MV.Advance()
+	local t = MV.Teaching
+	t.Cur += 1
+	t.LastAct = os.clock()
+	-- no VIP: the search box and the list come with it
+	if t.Stages[2].Skipped and t.Cur <= 4 then
+		while t.Cur <= 4 do t.Stages[t.Cur].Skipped = true t.Cur += 1 end
+	end
+	if t.Cur > #t.Stages then MV.Finish() end
+end
+function MV.SkipStage()
+	local t = MV.Teaching
+	if not t or t.Cur > #t.Stages then return end
+	t.Stages[t.Cur].Skipped = true
+	MV.Advance()
+end
+function MV.OnClick(pos)
+	local t = MV.Teaching
+	if not t or t.Cur > #t.Stages then return end
+	if App.OverWspr and App.OverWspr(pos) then return end
+	local st = t.Stages[t.Cur]
+	local hit
+	if st.Box then
+		local pg = LP:FindFirstChildOfClass("PlayerGui")
+		local ok, list = pcall(function() return pg:GetGuiObjectsAtPosition(pos.X, pos.Y) end)
+		for _, o in ipairs(ok and list or {}) do
+			if o:IsA("TextBox") then hit = o break end
+		end
+	else
+		hit = AJ.ButtonAt(pos)
+	end
+	if not hit then return end
+	local now = os.clock()
+	if t.LastHit == hit and now - (t.LastClick or 0) < 0.5 then return end
+	local id = AJ.ButtonId(hit)
+	if not id then return end
+	t.LastHit, t.LastClick = hit, now
+	st.Id = id
+	Con.Log("INFO", "map vote: " .. st.Key .. " is " .. AJ.Short(id.Text) .. " (" .. table.concat(id.Path, ".") .. ")")
+	MV.Advance()
+end
+function MV.TeachTick()
+	local t = MV.Teaching
+	local left = math.ceil(120 - (os.clock() - t.LastAct))
+	if left <= 0 then
+		MV.EndTeach()
+		App.Flash("Teaching stopped: nothing pressed for two minutes. Press Teach to start again.", T.Warn)
+		return
+	end
+	if t.Cur <= #t.Stages then MV.Why = "map screen: step " .. t.Cur .. " of " .. #t.Stages .. ": " .. t.Stages[t.Cur].Say .. " (" .. left .. "s)" end
+end
 end
 
 --// ----------------------------------------------------------
@@ -8942,7 +9295,7 @@ do
 		{ "Play again", "The end-of-match button, so endless farming can start the next match by itself." },
 		{ "Back to lobby", "Leave a finished match by itself, for auto join to pick the next one." },
 		{ "Ready / start early", "Start the first wave without waiting for the timer." },
-		{ "Map and difficulty vote", "Vote for the same map and difficulty every time." },
+		{ "Difficulty vote", "Vote for the same difficulty every time (the map vote is built: Map screen, above)." },
 		{ "Other gamepasses", "Speed or perks from other gamepasses (like a 2x speed), learned like the game speed." },
 		{ "Rewards", "Claim daily rewards and quests from the lobby." },
 	}
@@ -8959,6 +9312,26 @@ end
 if not Live.Lobby then
 	local _, _, st = App.TeachCard(10, "Game modes", "Modes for auto join are taught in the lobby: open this page there.", nil)
 	st.Text = ""
+end
+do
+	local c, _, st = App.TeachCard(15, "Map screen",
+		"The map vote after joining a mode: Wspr learns its buttons, then votes for your Auto strategy's map by itself.",
+		"Do it on the map screen, right after joining a mode. Press Teach, then follow the steps in Wspr's bar: the vote-for-new-maps button, the VIP choose button, the search box, a map in the list, Vote on a card, then Ready. Skip what you don't have (no VIP: skip the choose button and the next two go with it).")
+	App.MVTeachSt = st
+	local row = U.Frame({ Parent = c, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
+	U.List(Enum.FillDirection.Horizontal, 8).Parent = row
+	App.MVTeachBtn = U.Button(row, "Teach", "primary", function()
+		if App.MV.Teaching then App.MV.CancelTeach() return end
+		local ok, why = App.MV.StartTeach()
+		if not ok then App.Flash(why, T.Warn) return end
+		App.Flash("Teaching the map screen: follow the steps in Wspr's bar.", T.Accent)
+	end, 90, 1)
+	U.Button(row, "Forget it", "ghost", function()
+		if not App.MV.Taught() then return end
+		Cfg.MapScreen = false
+		Store.Save()
+		App.Flash("Forgot the map screen", T.Sub)
+	end, 100, 2)
 end
 App.PageUpdate.Teach = function()
 	if App.AJTeachBtn then
@@ -8978,6 +9351,17 @@ App.PageUpdate.Teach = function()
 	if App.SRSpeedStatus then
 		App.SRSpeedStatus.Text = SR.SpeedStatus()
 		App.SRLearn.Text = SR.SpeedTeach and "Done" or (SR.SpeedFmt() and "Learn again" or "Learn")
+	end
+	if App.MVTeachSt then
+		local taught = App.MV.Taught()
+		local bits = {}
+		for _, s in ipairs(App.MV.STAGES) do
+			local on = taught and taught[s.Key] ~= nil
+			table.insert(bits, col(on and T.Good or T.Muted) .. (on and "● " or "○ ") .. "</font>" .. s.Key)
+		end
+		App.MVTeachSt.Text = App.MV.Teaching and (col(T.Accent) .. U.Esc(App.MV.Why or "") .. "</font>") or table.concat(bits, "   ")
+		local want = App.MV.Teaching and "Cancel" or "Teach"
+		if App.MVTeachBtn.Text ~= want then App.MVTeachBtn.Text = want end
 	end
 	if App.TeachAim then
 		local n = 0
@@ -9663,6 +10047,8 @@ do
 	for k, v in pairs(GAP) do if v == (tonumber(Cfg.ReplayGap) or 0) then pcur = k end end
 	U.Segmented(pslot, { "Off", "0.5s", "1s", "2s" }, pcur, function(v) Cfg.ReplayGap = GAP[v] or 0 Store.Save() end, 240)
 	App.OptionSwitch(rs, "Auto-play only on its own map", "With a strategy set to Auto: on another map, it doesn't start.", "AutoPlayMap", 90)
+	App.OptionSwitch(rs, "Vote for its map", "On the map screen after joining: votes for the Auto strategy's map and presses Ready. With VIP it chooses the map; without, it votes for new maps until it shows. Teach the map screen once first (Developer mode, Teach).", "MapVote", 91)
+	App.MVStatus = U.Text({ Parent = rs, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 92 })
 	App.OptionSwitch(rs, "Repeat abilities and tower options", "Uses the abilities you clicked and sets the tower options you picked (an Aviator's flight path, targeting), on the same towers. Waits for an ability's cooldown.", "ReplayActs", 100)
 	App.OptionSwitch(rs, "Use towers I already have", "Started partway through: your towers count as the first place steps of their kind, wherever they stand, and upgrades they have are passed.", "ReplayCatchUp", 110)
 	App.SRSaved = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
@@ -9786,6 +10172,7 @@ App.PageUpdate.Strategy = function()
 	App.SRSpeedStatus.Text = SR.SpeedStatus()
 	App.SRLearn.Text = SR.SpeedTeach and "Done" or (SR.SpeedFmt() and "Learn again" or "Learn")
 	SR.Load()
+	if App.MVStatus then App.MVStatus.Text = "Map vote: " .. App.MV.Status() end
 	App.SRAutoText.Text = Cfg.AutoPlay and ("Auto-play: " .. Cfg.AutoPlay .. " starts by itself at the start of every match" .. (Cfg.AutoPlayMap and " on its own map." or ".") .. " Press Auto again to stop.")
 		or "Auto-play is off. Press Auto on a strategy to play it by itself at the start of every match."
 	local keys = { tostring(Cfg.AutoPlay) }
@@ -10099,14 +10486,17 @@ if Live.Lobby then
 			return
 		end
 		if AJ.Cancelled then AJ.Reset() end   -- after a cancel, Join now starts over (and auto join carries on from it)
-		local ok, why = AJ.Join(Cfg.JoinPick)
-		App.Flash(ok and ("Joining " .. Cfg.JoinPick) or ("Can't join: " .. tostring(why)), ok and T.Good or T.Warn)
+		local pickNow = AJ.Target()
+		local ok, why = AJ.Join(pickNow)
+		App.Flash(ok and ("Joining " .. pickNow) or ("Can't join: " .. tostring(why)), ok and T.Good or T.Warn)
 		pcall(App.PageUpdate["Auto join"])
 	end, 100, 2)
 	local _, wslot = U.OptionRow(hero, "Play", "Play Group (Matchmaking or Party), or Play Solo.", 2, 300)
 	U.Glow(App.AJJoin, function() return T.Accent end, 12, 0.68)
 	App.AJWaySet = U.Segmented(wslot, AJ.WAYS, AJ.WayOf(Cfg.JoinPick), function(way) App.AJWay(way) end, 300)
 	App.OptionSwitch(hero, "Join automatically", "In the lobby, Wspr joins what you picked below after the countdown.", "AutoJoin", 3,
+		function() AJ.Reset() pcall(App.PageUpdate["Auto join"]) end)
+	App.OptionSwitch(hero, "Follow the Auto-play strategy", "Joins the mode the Auto-play strategy was recorded in (the way you picked above). On the map screen Wspr votes for its map (Strategy page).", "JoinFollowAuto", 6,
 		function() AJ.Reset() pcall(App.PageUpdate["Auto join"]) end)
 	App.OptionSwitch(hero, "Minimise while joining", "Wspr folds into its small bar so you can watch it press the game's menus. The bar shows each step and has Cancel.", "JoinMinimize", 5)
 	local _, dslot = U.OptionRow(hero, "Countdown", "Time to cancel before it joins.", 4, 180)
@@ -11598,9 +11988,13 @@ do
 	end
 	App.HudTeach = {
 		action("SKIP STEP", "ghost", 1, 76, function()
+			if App.MV.Teaching then App.MV.SkipStage() pcall(App.UpdateMiniHud) return end
 			if AJ.Teaching and AJ.Teaching.Guided then AJ.SkipStage() pcall(App.UpdateMiniHud) end
 		end),
-		action("CANCEL", "danger", 2, 66, function() if AJ.Teaching then App.AJCancelTeach() else App.AJCancelJoin() end end),
+		action("CANCEL", "danger", 2, 66, function()
+			if App.MV.Teaching then App.MV.CancelTeach() return end
+			if AJ.Teaching then App.AJCancelTeach() else App.AJCancelJoin() end
+		end),
 	}
 	-- expand: back to the full window
 	local ex = U.Text({ Class = "TextButton", Parent = right, Text = "", BackgroundColor3 = T.White, BackgroundTransparency = 1, Size = UDim2.fromOffset(26, 26), LayoutOrder = 3, ZIndex = 22 })
@@ -11750,7 +12144,11 @@ function App.UpdateMiniHud(force)
 	end
 	local P = SR.Play
 	local state
-	if SR.Recording and SR.Rec then
+	if not Live.Lobby and App.MV.Teaching then
+		state = col(T.Accent) .. U.Esc(App.MV.Why or "") .. "</font>"
+	elseif not Live.Lobby and App.MV.Up and not App.MV.Done and App.MV.Why then
+		state = col(T.Accent) .. "<b>MAP</b> " .. U.Esc(App.MV.Why) .. "</font>"
+	elseif SR.Recording and SR.Rec then
 		state = col(T.Bad) .. "● REC " .. #SR.Rec.Steps .. "</font>"
 	elseif SR.Playing() and P and P.Rec then
 		local n = #P.Rec.Steps
@@ -11769,14 +12167,15 @@ function App.UpdateMiniHud(force)
 	if state then table.insert(parts, state) end
 	App.HudBarText.Text = table.concat(parts, mute .. "  ·  </font>")
 	-- teaching: Skip step and Cancel instead of the two switches. Joining: Cancel
-	local teaching = AJ.Teaching ~= nil
+	local mvTeach = App.MV.Teaching ~= nil
+	local teaching = AJ.Teaching ~= nil or mvTeach
 	local joining = not teaching and App.Joining()
 	if App.HudPills then for _, b in ipairs(App.HudPills) do b.Visible = not (teaching or joining) end end
 	if App.HudTeach then
-		App.HudTeach[1].Visible = teaching and AJ.Teaching.Guided and true or false
+		App.HudTeach[1].Visible = mvTeach or (AJ.Teaching and AJ.Teaching.Guided and true) or false
 		App.HudTeach[2].Visible = teaching or joining
 	end
-	local w = (Live.Lobby and (teaching or joining)) and 620 or App.MINI_W
+	local w = ((Live.Lobby and (teaching or joining)) or mvTeach or (App.MV.Up and not App.MV.Done)) and 620 or App.MINI_W
 	if App.HudBar.Size.X.Offset ~= w then
 		if App.HudBar.Visible then U.Tween(App.HudBar, 0.25, { Size = UDim2.fromOffset(w, App.MINI_H) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 		else App.HudBar.Size = UDim2.fromOffset(w, App.MINI_H) end
@@ -12483,6 +12882,8 @@ function App.Tick()
 	pcall(SR.Autosave)
 	pcall(BL.Tick)
 	pcall(SR.TeachTick)
+	local okMV, errMV = pcall(App.MV.Step)
+	if not okMV then Con.Log("WARN", "map vote: " .. tostring(errMV)) end
 	local okVS, errVS = pcall(VS.Step)
 	if not okVS then Con.Log("WARN", "auto skip: " .. tostring(errVS)) end
 	local nC = AR.Count(D.Containers)
@@ -14050,6 +14451,17 @@ do
 		for _, r in ipairs(rem:GetChildren()) do if Hash.Watched(r) then table.insert(names, r.Name) end end
 		if #names > 0 then Con.Log("INFO", "tower remotes: " .. table.concat(names, ", ")) end
 	end
+end
+if not Live.Lobby then
+	-- teaching the map screen: which of the game's buttons you press
+	On(S.UserInputService.InputBegan, function(input)
+		if not App.MV.Teaching then return end
+		local ty = input.UserInputType
+		if ty == Enum.UserInputType.MouseButton1 or ty == Enum.UserInputType.Touch then
+			local ok, err = pcall(App.MV.OnClick, Vector2.new(input.Position.X, input.Position.Y))
+			if not ok then Con.Log("WARN", "map vote: " .. tostring(err)) end
+		end
+	end)
 end
 if Live.Lobby then
 	pcall(function() On(LP.OnTeleport, AJ.OnTeleport) end)
