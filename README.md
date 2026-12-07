@@ -45,6 +45,15 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.16
+Teaching the inventory button works, and the bar drags from anywhere.
+
+**Fixed**
+- **"That click didn't open the inventory" when it did.** Wspr looked for the word INVENTORY on screen and gave up after the first 30,000 things on your screen (TDX's lobby has more). Now Teach also learns the window your click opened: the biggest window that wasn't on screen before the click. From then on, that window being on screen is how Wspr knows the inventory is open. Without it, it reads every screen of the game for INVENTORY, Current loadout, or a Search box with Equip / Unequip buttons. It waits 4s for the window to open.
+- **The bar drags from anywhere on it** (its text too), the release is always caught, and it no longer jumps back while you drag it as it grows. A click without moving still opens the window.
+
+If you taught the inventory button before this version, press Teach again so Wspr learns the window too.
+
 ### 1.16.15
 Nothing Wspr tells you is cut off any more.
 

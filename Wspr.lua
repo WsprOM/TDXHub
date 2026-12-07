@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.15"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.16"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -7327,16 +7327,81 @@ do
 	-- the inventory window ----------------------------------------------------
 	EQ.OPEN = { "inventory", "backpack", "bag" }
 	-- the INVENTORY window when it's open: its ScreenGui
+	-- a GuiObject's middle is on the screen (a window can slide away instead of hiding)
+	function EQ.OnScreen(g)
+		local vp = App.Root.AbsoluteSize
+		local c = g.AbsolutePosition + g.AbsoluteSize / 2
+		return c.X >= 0 and c.Y >= -60 and c.X <= vp.X and c.Y <= vp.Y
+	end
+	-- an object again by its path from PlayerGui (the first shown one of that name at the end)
+	function EQ.ByPath(path)
+		local level = { LP:FindFirstChildOfClass("PlayerGui") }
+		for _, name in ipairs(path) do
+			local nxt = {}
+			for _, inst in ipairs(level) do
+				for _, c in ipairs(inst:GetChildren()) do if c.Name == name then table.insert(nxt, c) end end
+			end
+			level = nxt
+			if #level == 0 then return nil end
+		end
+		for _, o in ipairs(level) do if o:IsA("GuiObject") and VS.Shown(o) then return o end end
+		return level[1]
+	end
+	-- the game's big windows on screen now (more than half the screen each way), to see which one a click opened
+	function EQ.BigWindows()
+		local pg = LP:FindFirstChildOfClass("PlayerGui")
+		local out = {}
+		if not pg then return out end
+		local vp = App.Root.AbsoluteSize
+		for _, sg in ipairs(pg:GetChildren()) do
+			if sg:IsA("LayerCollector") and sg.Enabled then
+				local n = 0
+				for _, d in ipairs(sg:GetDescendants()) do
+					n += 1
+					if n > 60000 then break end
+					if d:IsA("GuiObject") and d.Visible and d.AbsoluteSize.X > vp.X * 0.45 and d.AbsoluteSize.Y > vp.Y * 0.45 and VS.Shown(d) and EQ.OnScreen(d) then out[d] = true end
+				end
+			end
+		end
+		return out
+	end
+	-- the biggest one that wasn't there before
+	function EQ.NewWindow(before)
+		local best, area = nil, 0
+		for g in pairs(EQ.BigWindows()) do
+			if not before[g] then
+				local a = g.AbsoluteSize.X * g.AbsoluteSize.Y
+				if a > area or (a == area and best and best:IsDescendantOf(g)) then best, area = g, a end
+			end
+		end
+		return best
+	end
+	-- the inventory window when it's open (its ScreenGui): the window you taught, else its words on screen
+	-- (INVENTORY, Current loadout, or a Search box with Equip / Unequip buttons), looked for in every screen of the game
 	function EQ.InvRoot()
 		local pg = LP:FindFirstChildOfClass("PlayerGui")
 		if not pg then return nil end
-		local n = 0
-		for _, d in ipairs(pg:GetDescendants()) do
-			n += 1
-			if n > 30000 then break end
-			if (d:IsA("TextLabel") or d:IsA("TextButton")) then
-				local t = MV.Norm(d.Text)
-				if (t == "inventory" or t == "currentloadout") and VS.Shown(d) then return d:FindFirstAncestorOfClass("ScreenGui") or pg end
+		local id = Cfg.InvOpen
+		if type(id) == "table" and type(id.Win) == "table" then
+			local w = EQ.ByPath(id.Win)
+			if w and w:IsA("GuiObject") and VS.Shown(w) and EQ.OnScreen(w) then return w:FindFirstAncestorOfClass("LayerCollector") or w end
+			return nil
+		end
+		for _, sg in ipairs(pg:GetChildren()) do
+			if sg:IsA("LayerCollector") and sg.Enabled then
+				local n, search, equip = 0, false, false
+				for _, d in ipairs(sg:GetDescendants()) do
+					n += 1
+					if n > 60000 then break end
+					if d:IsA("TextLabel") or d:IsA("TextButton") then
+						local t = MV.Norm(string.gsub(d.ContentText ~= "" and d.ContentText or d.Text, "<[^>]+>", ""))
+						if (t == "inventory" or t == "currentloadout") and VS.Shown(d) and EQ.OnScreen(d) then return sg end
+						if (t == "equip" or t == "unequip") and not equip and VS.Shown(d) and EQ.OnScreen(d) then equip = true end
+					elseif d:IsA("TextBox") and not search and string.find(string.lower(d.PlaceholderText), "search", 1, true) and VS.Shown(d) and EQ.OnScreen(d) then
+						search = true
+					end
+					if search and equip then return sg end
+				end
 			end
 		end
 		return nil
@@ -7348,7 +7413,7 @@ do
 		local n = 0
 		for _, d in ipairs(pg:GetDescendants()) do
 			n += 1
-			if n > 30000 then break end
+			if n > 80000 then break end
 			if d:IsA("GuiButton") and VS.Shown(d) then
 				local nm, pn, tx = MV.Norm(d.Name), d.Parent and MV.Norm(d.Parent.Name) or "", MV.Norm(AJ.TextOf(d))
 				for _, w in ipairs(EQ.OPEN) do
@@ -7363,7 +7428,7 @@ do
 		local n = 0
 		for _, d in ipairs(root:GetDescendants()) do
 			n += 1
-			if n > 30000 then break end
+			if n > 80000 then break end
 			if d:IsA("GuiButton") and MV.Norm(AJ.TextOf(d)) == words and VS.Shown(d) then return d end
 		end
 		return nil
@@ -7373,7 +7438,7 @@ do
 		local n = 0
 		for _, d in ipairs(root:GetDescendants()) do
 			n += 1
-			if n > 30000 then break end
+			if n > 80000 then break end
 			if d:IsA("TextBox") and VS.Shown(d) then
 				if string.find(string.lower(d.PlaceholderText), "search", 1, true) then box = d break end
 				box = box or d
@@ -7392,7 +7457,7 @@ do
 		local n = 0
 		for _, d in ipairs(root:GetDescendants()) do
 			n += 1
-			if n > 30000 then break end
+			if n > 80000 then break end
 			if (d:IsA("TextLabel") or d:IsA("TextButton")) and MV.Norm(d.Text) == want and VS.Shown(d) then table.insert(labels, d) end
 			if d:IsA("GuiButton") and VS.Shown(d) then
 				local t = MV.Norm(AJ.TextOf(d))
@@ -7418,7 +7483,7 @@ do
 	function EQ.TeachOpen()
 		if not Live.Lobby then return false, "teach this in the lobby" end
 		if EQ.InvRoot() then return false, "close the inventory first, then press Teach" end
-		EQ.OpenTeaching = { Started = os.clock() }
+		EQ.OpenTeaching = { Started = os.clock(), Before = EQ.BigWindows(), BeforeAt = os.clock() }
 		EQ.OpenFolded = false
 		if not App.Minimized and App.Root.Enabled and App.Holder.Visible then App.Minimize() EQ.OpenFolded = true end
 		return true
@@ -7456,15 +7521,26 @@ do
 		local t = EQ.OpenTeaching
 		if not t then return end
 		if not t.Id then
-			if os.clock() - t.Started > 60 then EQ.EndOpenTeach("Nothing clicked in a minute: press Teach and try again.", T.Warn) end
+			if os.clock() - t.Started > 60 then EQ.EndOpenTeach("Nothing clicked in a minute: press Teach and try again.", T.Warn) return end
+			-- what's on screen before your click, kept fresh (so the window your click opens stands out)
+			if os.clock() - (t.BeforeAt or 0) > 1 then t.Before, t.BeforeAt = EQ.BigWindows(), os.clock() end
 			return
 		end
-		if EQ.InvRoot() then
-			Cfg.InvOpen = t.Id
+		-- your click opened a big window (the inventory): learned, with that window, so Wspr knows when it's open
+		local win = EQ.NewWindow(t.Before or {})
+		local words = not win and EQ.InvRoot()
+		if win or words then
+			local id = t.Id
+			if win then
+				local wid = AJ.ButtonId(win)
+				id.Win = wid and wid.Path or nil
+				Con.Log("INFO", "equip: the inventory window is " .. (wid and table.concat(wid.Path, ".") or win:GetFullName()))
+			end
+			Cfg.InvOpen = id
 			Store.Save()
 			pcall(Store.Flush)
-			EQ.EndOpenTeach("Learned how to open your inventory. Wspr presses it to equip towers (you can close the inventory).", T.Good)
-		elseif os.clock() - t.At > 3 then
+			EQ.EndOpenTeach("Learned how to open your inventory. Wspr presses it to equip towers (you can close the inventory now).", T.Good)
+		elseif os.clock() - t.At > 4 then
 			-- that click didn't open it: wait for the next one
 			Con.Log("INFO", "equip: that didn't open the inventory - waiting for the next click")
 			t.Id, t.At = nil, nil
@@ -7481,17 +7557,7 @@ do
 			local b = AJ.FindButton(id)
 			if b then return b end
 		end
-		local level = { LP:FindFirstChildOfClass("PlayerGui") }
-		for _, name in ipairs(id.Path) do
-			local nxt = {}
-			for _, inst in ipairs(level) do
-				for _, c in ipairs(inst:GetChildren()) do if c.Name == name then table.insert(nxt, c) end end
-			end
-			level = nxt
-			if #level == 0 then return nil end
-		end
-		for _, o in ipairs(level) do if o:IsA("GuiObject") and VS.Shown(o) then return o end end
-		return level[1]
+		return EQ.ByPath(id.Path)
 	end
 	function EQ.Open()
 		local root = EQ.InvRoot()
@@ -7528,7 +7594,7 @@ do
 		local n = 0
 		for _, d in ipairs(root:GetDescendants()) do
 			n += 1
-			if n > 30000 then break end
+			if n > 80000 then break end
 			if d:IsA("GuiButton") and VS.Shown(d) then
 				local nm, tx = MV.Norm(d.Name), MV.Norm(AJ.TextOf(d))
 				if string.find(nm, "close", 1, true) or string.find(nm, "exit", 1, true) or tx == "x" or tx == "close" then MV.Click(d) task.wait(0.4) return end
@@ -7549,7 +7615,7 @@ do
 		local n = 0
 		for _, d in ipairs(root:GetDescendants()) do
 			n += 1
-			if n > 30000 then break end
+			if n > 80000 then break end
 			if d:IsA("TextLabel") and VS.Shown(d) then
 				local t = MV.Norm(d.Text)
 				if #t > 1 and not EQ.NOT_NAMES[t] then table.insert(labels, d) end
@@ -13671,7 +13737,7 @@ function App.Restore()
 	App.Morph(bp, bs, wp, ws, App.MINI_H / 2, U.RADIUS.Window, 0.36, open)
 end
 function App.ClampMiniHud(ease)
-	if not App.HudBar then return end
+	if not App.HudBar or App.MiniDrag then return end   -- not while you're dragging it
 	local vp = App.Root.AbsoluteSize
 	if vp.X <= 0 then return end
 	local p, w = App.HudBar.Position, App.HudBar.Size.X.Offset
@@ -13682,27 +13748,38 @@ end
 App.Root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() if App.Minimized then App.ClampMiniHud() end end)
 -- drag: it follows the pointer with a short glide and lifts a little while held. A press that doesn't
 -- move is a click: it opens the window
-App.HudBarGrip.InputBegan:Connect(function(input)
+-- (held anywhere on the bar: its text and its empty space too; the buttons on it still click)
+function App.MiniDragEnd()
+	local d = App.MiniDrag
+	App.MiniDrag = nil
+	if not d then return end
+	if not d.Moved then App.Restore() return end
+	U.Tween(App.HudBarScale, 0.2, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	-- settle where the pointer let go (kept on screen), and remember it
+	local vp = App.Root.AbsoluteSize
+	local p, w = d.Target or App.HudBar.Position, App.HudBar.Size.X.Offset
+	local x, y = math.clamp(p.X.Offset, 0, math.max(0, vp.X - w)), math.clamp(p.Y.Offset, 0, math.max(0, vp.Y - App.HudBar.Size.Y.Offset))
+	U.Tween(App.HudBar, 0.2, { Position = UDim2.fromOffset(x, y) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	Cfg.MiniHudPos = { x, y }
+	Store.Save()
+end
+function App.MiniDragBegin(input)
 	if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+	if App.MiniDrag then return end
 	local from = Vector2.new(input.Position.X, input.Position.Y)
 	App.MiniDrag = { From = from, Pos = App.HudBar.Position, Moved = false }
 	local c
 	c = input.Changed:Connect(function()
 		if input.UserInputState ~= Enum.UserInputState.End then return end
 		c:Disconnect()
-		local d = App.MiniDrag
-		App.MiniDrag = nil
-		if not d then return end
-		if not d.Moved then App.Restore() return end
-		U.Tween(App.HudBarScale, 0.2, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-		-- settle where the pointer let go (kept on screen), and remember it
-		local vp = App.Root.AbsoluteSize
-		local p, w = d.Target or App.HudBar.Position, App.HudBar.Size.X.Offset
-		local x, y = math.clamp(p.X.Offset, 0, math.max(0, vp.X - w)), math.clamp(p.Y.Offset, 0, math.max(0, vp.Y - App.HudBar.Size.Y.Offset))
-		U.Tween(App.HudBar, 0.2, { Position = UDim2.fromOffset(x, y) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-		Cfg.MiniHudPos = { x, y }
-		Store.Save()
+		App.MiniDragEnd()
 	end)
+end
+App.HudBarGrip.InputBegan:Connect(App.MiniDragBegin)
+App.HudBarText.InputBegan:Connect(App.MiniDragBegin)
+-- the release, however it comes (some inputs never report their own end)
+On(S.UserInputService.InputEnded, function(input)
+	if App.MiniDrag and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then App.MiniDragEnd() end
 end)
 On(S.UserInputService.InputChanged, function(input)
 	local d = App.MiniDrag
