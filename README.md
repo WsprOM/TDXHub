@@ -49,9 +49,11 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 **Added**
 - **Events tab modes:** the Teach page's Game modes card has "The mode is on: Modes / Events". Pick Events for a past event mode, and teaching adds a step after Change mode: pick the EVENTS tab. Joining presses it too. Teaching an Events mode for Matchmaking also works out Party (and the other way round), but not the usual modes.
 - **Join it with Matchmaking / Party / Solo** on the same card, so you choose how the mode you teach is joined right there.
+- **Cancel while teaching:** the bar shows **SKIP STEP** and **CANCEL** while you teach auto join (in place of the REPLACE / ABILITY pills), and the Teach page's Teach button turns into **Cancel**. Cancelling keeps nothing from that try and brings the window back. The Auto join page's Cancel does the same.
 
 **Fixed**
 - **The "?" card closed right away** when the mouse moved on the "?". It now follows the mouse's hover on the "?" and the card first, and its position check counts the top bar either way.
+- **REPLACE / ABILITY on the bar** glowed as a soft box behind them. Now the pill itself lights up while it's on: an accent fill, white text and dot, and a border that slowly breathes.
 
 ### 1.15.0
 Teaching moves behind Developer mode.

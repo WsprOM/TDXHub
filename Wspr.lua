@@ -8892,6 +8892,10 @@ if not Live.Lobby then
 	st.Text = ""
 end
 App.PageUpdate.Teach = function()
+	if App.AJTeachBtn then
+		local want = AJ.Teaching and "Cancel" or "Teach"
+		if App.AJTeachBtn.Text ~= want then App.AJTeachBtn.Text = want end
+	end
 	local function col(c) return '<font color="' .. T.Hex(c) .. '">' end
 	local function line(name, ok, how)
 		return col(ok and T.Good or T.Muted) .. (ok and "● " or "○ ") .. "</font>" .. name .. col(T.Muted) .. "  ·  " .. how .. "</font>"
@@ -10005,9 +10009,7 @@ if Live.Lobby then
 	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
 	App.AJCancel = U.Button(right, "Cancel", "danger", function()
 		if AJ.Teaching then
-			AJ.AbortTeach()
-			App.TeachDone()
-			App.Flash("Stopped teaching. Nothing from this try was kept.", T.Sub)
+			App.AJCancelTeach()
 		else
 			AJ.Cancel()
 			App.Flash("Auto join cancelled", T.Sub)
@@ -10072,6 +10074,7 @@ if Live.Lobby then
 	App.AJCustom = U.Field(other, "Another mode, like Halloween 2026", 200, 1)
 	App.AJCustom.Size = UDim2.new(1, -100, 0, 30)
 	local tb = U.Button(other, "Teach", "primary", function()
+		if AJ.Teaching then App.AJCancelTeach() return end
 		local name = (string.gsub(App.AJCustom.Text, "^%s*(.-)%s*$", "%1"))
 		if name == "" then App.Flash("Type the mode's name first, as the game shows it", T.Warn) return end
 		local way = App.AJTeachWay or AJ.WayOf(Cfg.JoinPick)
@@ -10081,6 +10084,7 @@ if Live.Lobby then
 	end, 90)
 	tb.AnchorPoint = Vector2.new(1, 0)
 	tb.Position = UDim2.fromScale(1, 0)
+	App.AJTeachBtn = tb
 
 	local share = U.Panel(sc, 4, 8)
 	U.Section(share, "Share what you taught", 0)
@@ -10116,6 +10120,16 @@ if Live.Lobby then
 	copy.AnchorPoint = Vector2.new(1, 0)
 	copy.Position = UDim2.fromScale(1, 0)
 	App.AJSig = nil
+end
+-- stop teaching: nothing from this try is kept, and the window comes back if teaching folded it
+function App.AJCancelTeach()
+	if not AJ.Teaching then return end
+	AJ.AbortTeach()
+	App.TeachDone()
+	App.Flash("Stopped teaching. Nothing from this try was kept.", T.Sub)
+	AJ.Rev = (AJ.Rev or 0) + 1
+	pcall(App.PageUpdate["Auto join"])
+	pcall(App.PageUpdate.Teach)
 end
 function App.AJStartTeach(label, opts)
 	opts = opts or { Events = AJ.IsEvent(label) }
@@ -11407,26 +11421,56 @@ do
 		local t = U.Mono(U.Text({ Parent = b, Text = label, Font = T.Bold, TextSize = 10, TextColor3 = T.Muted, Position = UDim2.fromOffset(20, 0), Size = UDim2.new(1, -24, 1, 0), ZIndex = 23 }), true)
 		local on = Cfg[key] and true or false
 		local hover = false
-		local glow
+		-- on, the pill itself lights up: an accent fill and a border that slowly breathes
+		local breath
+		local function breathe(want)
+			if want and not breath then
+				st.Transparency = 0
+				local ok, tw = pcall(function()
+					return S.TweenService:Create(st, TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 0.55 })
+				end)
+				if ok and tw then breath = tw tw:Play() end
+			elseif not want and breath then
+				breath:Cancel()
+				breath = nil
+			end
+		end
 		local function paint(animate)
 			local q, o = Enum.EasingStyle.Quint, Enum.EasingDirection.Out
 			local tt = animate and 0.16 or 0
-			U.Tween(b, tt, { BackgroundColor3 = on and T.Accent or T.Raised, BackgroundTransparency = on and (hover and 0.7 or 0.78) or (hover and 0.25 or 0.4) }, q, o)
-			U.Tween(st, tt, { Color = on and T.Accent or T.White, Transparency = on and 0.45 or 0.9 }, q, o)
-			U.Tween(dot, tt, { BackgroundColor3 = on and T.Accent or T.Muted }, q, o)
-			U.Tween(t, tt, { TextColor3 = on and T.AccentHi or (hover and T.Text or T.Muted) }, q, o)
-			if glow then glow(animate) end
+			U.Tween(b, tt, { BackgroundColor3 = on and T.Accent or T.Raised, BackgroundTransparency = on and (hover and 0.3 or 0.42) or (hover and 0.25 or 0.4) }, q, o)
+			st.Color = on and T.AccentHi or T.White
+			breathe(on)
+			if not on then U.Tween(st, tt, { Transparency = 0.9 }, q, o) end
+			U.Tween(dot, tt, { BackgroundColor3 = on and T.White or T.Muted }, q, o)
+			U.Tween(t, tt, { TextColor3 = on and T.White or (hover and T.Text or T.Muted) }, q, o)
 		end
 		Theme.Paint(b, function() paint(false) end)
-		glow = U.Glow(b, function() return T.Accent end, 6, 0.72, function() return on end)
 		App.BindSwitch(key, function(v) v = v and true or false if v ~= on then on = v paint(true) end end)
 		b.MouseEnter:Connect(function() hover = true paint(true) end)
 		b.MouseLeave:Connect(function() hover = false paint(true) end)
 		b.MouseButton1Click:Connect(function() App.SetOption(key, not Cfg[key]) end)
 		return b
 	end
-	pill("AutoReplace", "REPLACE", 1)
-	pill("AutoAbility", "ABILITY", 2)
+	App.HudPills = { pill("AutoReplace", "REPLACE", 1), pill("AutoAbility", "ABILITY", 2) }
+	-- while teaching auto join: Skip step and Cancel
+	local function action(label, kind, order, w, cb)
+		local b = U.Text({ Class = "TextButton", Parent = right, Text = "", BackgroundColor3 = kind == "danger" and T.Bad or T.Raised, BackgroundTransparency = kind == "danger" and 0.8 or 0.4, Size = UDim2.fromOffset(w, 22), LayoutOrder = order, ZIndex = 22, Visible = false })
+		U.Corner(UDim.new(1, 0)).Parent = b
+		local st = U.Stroke(kind == "danger" and 0.5 or 0.9, kind == "danger" and T.Bad or T.White, 1)
+		st.Parent = b
+		local t = U.Mono(U.Text({ Parent = b, Text = label, Font = T.Bold, TextSize = 10, TextColor3 = kind == "danger" and T.Bad or T.Text, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 23 }), true)
+		b.MouseEnter:Connect(function() U.Tween(b, 0.15, { BackgroundTransparency = kind == "danger" and 0.65 or 0.2 }) end)
+		b.MouseLeave:Connect(function() U.Tween(b, 0.15, { BackgroundTransparency = kind == "danger" and 0.8 or 0.4 }) end)
+		b.MouseButton1Click:Connect(function() U.Safe("bar " .. label, cb) end)
+		return b
+	end
+	App.HudTeach = {
+		action("SKIP STEP", "ghost", 1, 76, function()
+			if AJ.Teaching and AJ.Teaching.Guided then AJ.SkipStage() pcall(App.UpdateMiniHud) end
+		end),
+		action("CANCEL", "danger", 2, 66, function() App.AJCancelTeach() end),
+	}
 	-- expand: back to the full window
 	local ex = U.Text({ Class = "TextButton", Parent = right, Text = "", BackgroundColor3 = T.White, BackgroundTransparency = 1, Size = UDim2.fromOffset(26, 26), LayoutOrder = 3, ZIndex = 22 })
 	U.Corner(UDim.new(1, 0)).Parent = ex
@@ -11589,6 +11633,13 @@ function App.UpdateMiniHud(force)
 	end
 	if state then table.insert(parts, state) end
 	App.HudBarText.Text = table.concat(parts, mute .. "  ·  </font>")
+	-- teaching: Skip step and Cancel instead of the two switches
+	local teaching = AJ.Teaching ~= nil
+	if App.HudPills then for _, b in ipairs(App.HudPills) do b.Visible = not teaching end end
+	if App.HudTeach then
+		App.HudTeach[1].Visible = teaching and AJ.Teaching.Guided and true or false
+		App.HudTeach[2].Visible = teaching
+	end
 	local w = (Live.Lobby and AJ.Teaching) and 620 or App.MINI_W
 	if App.HudBar.Size.X.Offset ~= w then
 		if App.HudBar.Visible then U.Tween(App.HudBar, 0.25, { Size = UDim2.fromOffset(w, App.MINI_H) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
