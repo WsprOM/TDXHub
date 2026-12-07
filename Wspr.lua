@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -6247,8 +6247,8 @@ App.MV = { Rerolls = 0, MAX_REROLL = 6, Why = nil }
 do
 local MV = App.MV
 MV.STAGES = {
-	{ Key = "Change", Say = "press the button that votes for new maps (Skip if there isn't one)" },
-	{ Key = "Choose", Say = "press the VIP button to choose a map (Skip without VIP)" },
+	{ Key = "Change", Say = "press the vote-for-new-maps button (Skip if none)" },
+	{ Key = "Choose", Say = "press the VIP choose-map button (Skip if no VIP)" },
 	{ Key = "Search", Say = "click the map search box", Box = true },
 	{ Key = "Pick", Say = "click a map in the list" },
 	{ Key = "Vote", Say = "press Vote on a map card" },
@@ -6574,7 +6574,7 @@ function MV.TeachTick()
 		App.Flash("Teaching stopped: nothing pressed for two minutes. Press Teach to start again.", T.Warn)
 		return
 	end
-	if t.Cur <= #t.Stages then MV.Why = "map screen: step " .. t.Cur .. " of " .. #t.Stages .. ": " .. t.Stages[t.Cur].Say .. " (" .. left .. "s)" end
+	if t.Cur <= #t.Stages then MV.Why = "step " .. t.Cur .. "/" .. #t.Stages .. ": " .. t.Stages[t.Cur].Say .. " (" .. left .. "s)" end
 end
 end
 
@@ -11928,7 +11928,8 @@ do
 	App.HudBarGrip = U.Text({ Class = "TextButton", Parent = App.HudBar, Text = "", Size = UDim2.fromScale(1, 1), ZIndex = 21 })
 	U.Logo(App.HudBar, 22, { Position = UDim2.fromOffset(9, 8) })
 	local RIGHT = 6 + 72 + 6 + 72 + 6 + 26 + 8
-	App.HudBarText = U.Text({ Parent = App.HudBar, Text = "", RichText = true, Font = T.Mono, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(40, 0), Size = UDim2.new(1, -40 - RIGHT, 1, 0) })
+	App.HudBarText = U.Text({ Parent = App.HudBar, Text = "", RichText = true, Font = T.Mono, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(40, 0), Size = UDim2.new(1, -40 - RIGHT, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd })
+	App.HudRight = RIGHT
 	local right = U.Frame({ Parent = App.HudBar, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.fromOffset(RIGHT - 6, 26), ZIndex = 22 })
 	U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
 	-- a status pill you click to switch the feature on / off (in step with every other switch for it)
@@ -12175,7 +12176,16 @@ function App.UpdateMiniHud(force)
 		App.HudTeach[1].Visible = mvTeach or (AJ.Teaching and AJ.Teaching.Guided and true) or false
 		App.HudTeach[2].Visible = teaching or joining
 	end
-	local w = ((Live.Lobby and (teaching or joining)) or mvTeach or (App.MV.Up and not App.MV.Done)) and 620 or App.MINI_W
+	local w = App.MINI_W
+	if (Live.Lobby and (teaching or joining)) or mvTeach or (App.MV.Up and not App.MV.Done) then
+		-- as wide as its text needs (a step to do mustn't be cut off), in 40px steps so a ticking countdown
+		-- doesn't make it twitch; at least 620, never wider than the screen
+		local plain = string.gsub(App.HudBarText.Text, "<[^>]+>", "")
+		local need = 40 + U.TextWidth(plain, 12, T.Mono) + (App.HudRight or 196) + 16
+		w = math.max(620, math.ceil(need / 40) * 40)
+		local vp = App.Root.AbsoluteSize.X
+		if vp > 0 then w = math.min(w, math.floor(vp - 16)) end
+	end
 	if App.HudBar.Size.X.Offset ~= w then
 		if App.HudBar.Visible then U.Tween(App.HudBar, 0.25, { Size = UDim2.fromOffset(w, App.MINI_H) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 		else App.HudBar.Size = UDim2.fromOffset(w, App.MINI_H) end
