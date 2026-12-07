@@ -45,6 +45,16 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.10
+Map-aware farming: Auto on a strategy for each map, and the farm plays whichever map comes up.
+
+**Added**
+- **Auto on several strategies.** Press Auto on a strategy for each map you farm. The first one you pressed decides the mode auto join joins (the Strategy page marks it "AUTO (joins its mode)"); the others say "Also farming Crossroads: it plays when Crossroads comes up". Press Auto on one to take it out; taking out the last one stops the farm as before.
+- **The voting room votes for any of their maps.** Wspr looks at the boards once and votes for the first of your maps that's there, so it rerolls with CHANGE MAPS only when none of them is up (far fewer rerolls, and less waiting on everyone's vote in a party). VIP chooses the first strategy's map. The bar says "none of your 3 maps is on the boards - CHANGE MAPS (2)" while it looks.
+- **The match plays the strategy for its map.** Once the map loads, the Auto strategy recorded on it starts. On a map none of them is for it doesn't play (with "Auto-play only on its own map" off, the first one plays).
+- **Only strategies for the joined difficulty count.** A strategy played on Hard isn't voted for or played in an Easy match (Wspr warns when you add one like that). Strategies that don't say their mode count everywhere.
+- In the lobby, the Strategy page's Auto line lists every map it votes for and every tower the farm's strategies need that isn't equipped.
+
 ### 1.16.9
 Play in the lobby plays a strategy from the start, and VIP only when you say so.
 

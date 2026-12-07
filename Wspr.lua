@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.9"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.10"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -95,7 +95,7 @@ local Cfg = {
 	ReplaySkips = true, ReplaySkipTiming = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
-	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false, AutoLobby = false, FarmOn = false, PlayOnce = false,
+	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false, AutoLobby = false, FarmOn = false, PlayOnce = false, AutoAlso = {},
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
@@ -3638,28 +3638,88 @@ function SR.OnceName()
 	if os.time() - (tonumber(o.At) or 0) > 900 then return nil end
 	return o.Name
 end
--- the strategy this match is for: Play from the lobby first, else the Auto one
+-- the strategy this match is for: Play from the lobby first, else the first Auto one
 function SR.FarmName()
 	return SR.OnceName() or (Cfg.AutoPlay or nil)
+end
+-- THE FARM SET: Auto can be on several strategies, one per map. Cfg.AutoPlay is the first (its mode is the one
+-- auto join joins), Cfg.AutoAlso the others. In the voting room Wspr votes for any of their maps on the boards
+-- (fewer CHANGE MAPS), and the match plays the one for the map that loaded
+function SR.AutoNames()
+	local out = {}
+	if type(Cfg.AutoPlay) == "string" then table.insert(out, Cfg.AutoPlay) end
+	for _, n in ipairs(type(Cfg.AutoAlso) == "table" and Cfg.AutoAlso or {}) do
+		if type(n) == "string" and not table.find(out, n) then table.insert(out, n) end
+	end
+	return out
+end
+function SR.IsAuto(name) return table.find(SR.AutoNames(), name) ~= nil end
+function SR.ByName(name)
+	SR.Load()
+	for _, r in ipairs(SR.Saved) do if r.Name == name then return r end end
+	return nil
+end
+-- Auto on / off for one strategy: on adds it at the end (the first stays first); off takes it out
+function SR.SetAuto(name, on)
+	local names = SR.AutoNames()
+	local i = table.find(names, name)
+	if on and not i then table.insert(names, name) elseif not on and i then table.remove(names, i) end
+	Cfg.AutoPlay = names[1] or false
+	Cfg.AutoAlso = { table.unpack(names, 2) }
+	Store.Save()
+end
+-- the difficulty a strategy was played on ("Easy"), nil when it doesn't say
+function SR.ModeOfRec(r)
+	local m = (type(r.Join) == "string" and r.Join) or (type(r.Mode) == "string" and r.Mode ~= "" and r.Mode) or nil
+	return m and AJ.ModeOf(m) or nil
+end
+function SR.KnowsMap(r) return type(r.Map) == "string" and r.Map ~= "" and r.Map ~= "unknown map" end
+-- the strategies that fit this match: Play from the lobby is the only one; else the Auto ones played on the
+-- difficulty auto join joined (one that doesn't say fits any; none fitting: all of them)
+function SR.MatchRecs(once)
+	once = once or SR.OnceName()
+	local recs = {}
+	for _, n in ipairs(once and { once } or SR.AutoNames()) do
+		local r = SR.ByName(n)
+		if r then table.insert(recs, r) end
+	end
+	if once or #recs < 2 then return recs end
+	local joined = BL.JoinNow()
+	local want = joined and AJ.ModeOf(joined) or nil
+	if not want then return recs end
+	local out = {}
+	for _, r in ipairs(recs) do
+		local m = SR.ModeOfRec(r)
+		if not m or m == want then table.insert(out, r) end
+	end
+	return #out > 0 and out or recs
 end
 function SR.AutoPlayLoop()
 	local t0 = os.clock()
 	while Live.Alive and os.clock() - t0 < 60 do
 		task.wait(2)
-		local name = SR.FarmName()
-		if not name or SR.Playing() or SR.Recording then return end
+		if not SR.FarmName() or SR.Playing() or SR.Recording then return end
 		if App.MV.Pending() or App.MV.ScreenUp() then t0 = os.clock() continue end   -- still in the voting room: wait for the map
-		SR.Load()
-		local rec
-		for _, r in ipairs(SR.Saved) do if r.Name == name then rec = r break end end
-		local once = SR.OnceName() == name
-		if once then Cfg.PlayOnce = false Store.Save() end   -- once: this match only
-		if not rec then Con.Log("WARN", "auto-play: no saved strategy is called " .. tostring(name)) return end
 		local now = SR.MapName()
 		-- wait for the map to be known (up to 20s) so the map check means something
 		if now ~= "unknown map" or os.clock() - t0 > 20 then
-			if Cfg.AutoPlayMap and SR.MapDiffers(rec) then
-				Con.Event("info", "Auto-play: " .. rec.Name .. " is for " .. tostring(rec.Map) .. ", this is " .. now .. " - not playing it")
+			local onceName = SR.OnceName()
+			if onceName then Cfg.PlayOnce = false Store.Save() end   -- once: this match only
+			local once = onceName ~= nil
+			local recs = SR.MatchRecs(onceName)
+			if #recs == 0 then Con.Log("WARN", "auto-play: no saved strategy is called " .. tostring(onceName or Cfg.AutoPlay)) return end
+			-- the one for this map; on an unknown map the first; on another map none (unless the map check is off)
+			local rec
+			if now ~= "unknown map" then
+				for _, r in ipairs(recs) do if SR.KnowsMap(r) and App.MV.Norm(r.Map) == App.MV.Norm(now) then rec = r break end end
+				if not rec then for _, r in ipairs(recs) do if not SR.KnowsMap(r) then rec = r break end end end
+			end
+			if not rec and (now == "unknown map" or not Cfg.AutoPlayMap) then rec = recs[1] end
+			if not rec then
+				local maps = {}
+				for _, r in ipairs(recs) do table.insert(maps, tostring(r.Map)) end
+				Con.Event("info", (#recs == 1 and ("Auto-play: " .. recs[1].Name .. " is for " .. maps[1]) or ("Auto-play: no Auto strategy is for " .. now .. " (" .. table.concat(maps, ", ") .. ")"))
+					.. ", this is " .. now .. " - not playing")
 				return
 			end
 			local ok, why = SR.Begin(rec)
@@ -6304,18 +6364,21 @@ MV.STAGES = {
 function MV.Taught() return type(Cfg.MapScreen) == "table" and Cfg.MapScreen or nil end
 -- "Crossroads", "Cross-roads " -> "crossroads"
 function MV.Norm(s) return (string.gsub(string.lower(tostring(s or "")), "[^%w]", "")) end
--- the map Wspr goes for: the strategy Play was pressed on in the lobby, else the Auto-play one
-function MV.Target()
-	local name = SR.FarmName()
-	if not name then return nil end
-	SR.Load()
-	for _, r in ipairs(SR.Saved) do
-		if r.Name == name then
-			return (type(r.Map) == "string" and r.Map ~= "" and r.Map ~= "unknown map") and r.Map or nil
+-- the maps Wspr votes for: the strategy Play was pressed on in the lobby, else the Auto ones (first one first)
+function MV.Targets()
+	local out, seen = {}, {}
+	for _, r in ipairs(SR.MatchRecs()) do
+		if SR.KnowsMap(r) and not seen[MV.Norm(r.Map)] then
+			seen[MV.Norm(r.Map)] = true
+			table.insert(out, r.Map)
 		end
 	end
-	return nil
+	return out
 end
+-- the map VIP chooses, and the one named when there's only one: the first
+function MV.Target() return MV.Targets()[1] end
+-- "Crossroads isn't" / "none of your 3 maps is" (... on the boards): for the bar and the console
+function MV.SayMaps(maps) return #maps == 1 and (tostring(maps[1]) .. " isn't") or ("none of your " .. #maps .. " maps is") end
 -- every piece of text in a frame (its own name too), for finding the map's name on a card
 function MV.Texts(inst)
 	local out = { inst.Name }
@@ -6673,8 +6736,43 @@ end
 -- VIP is used only while "I have VIP" is on (teaching OVERRIDE MAP switches it on; switched off, the normal way
 -- is used even with OVERRIDE MAP taught). Without VIP the button may offer to buy it, so Wspr never presses it then
 function MV.HasVip() return Cfg.MapVip == true end
-function MV.Run(map, taught)
-	if MV.VoteFor(map, taught) then return end
+-- which of the maps is on a board near you (the first one in the list that is): one look through the boards
+function MV.OnBoards(maps, taught)
+	if taught.Vote then
+		local all = MV.Voters(taught.Vote, true)
+		for _, map in ipairs(maps) do
+			for _, b in ipairs(all) do if MV.Has(b, map) or MV.Has(MV.CardOf(b, all), map) then return map end end
+		end
+	end
+	if #maps == 1 then return maps[1] end   -- the vote looks for its board itself
+	local want, seen = {}, {}
+	for _, m in ipairs(maps) do want[MV.Norm(m)] = true end
+	for _, root in ipairs({ LP:FindFirstChildOfClass("PlayerGui"), workspace }) do
+		if root then
+			local n = 0
+			for _, d in ipairs(root:GetDescendants()) do
+				n += 1
+				if n > 60000 then break end
+				if d:IsA("TextLabel") or d:IsA("TextButton") then
+					local t = MV.Norm((string.gsub(d.Text, "<[^>]+>", "")))
+					if want[t] and not seen[t] then
+						local sg = d:FindFirstAncestorOfClass("SurfaceGui") or d:FindFirstAncestorOfClass("BillboardGui")
+						local part = sg and (sg.Adornee or sg.Parent)
+						if part and part:IsA("BasePart") and MV.Near(part) then seen[t] = true end
+					end
+				end
+			end
+		end
+	end
+	for _, m in ipairs(maps) do if seen[MV.Norm(m)] then return m end end
+	return nil
+end
+function MV.Run(maps, taught)
+	if type(maps) ~= "table" then maps = { maps } end
+	local map = maps[1]
+	local on = MV.OnBoards(maps, taught)
+	if on and #maps > 1 then Con.Log("INFO", "map vote: " .. on .. " is on the boards (one of your " .. #maps .. " maps)") end
+	if on and MV.VoteFor(on, taught) then return end
 	if MV.HasVip(taught) and not MV.TriedVip then
 		MV.TriedVip = true
 		local ok, why = MV.Vip(map, taught)
@@ -6689,13 +6787,13 @@ function MV.Run(map, taught)
 		if b then have, need = MV.Count(b) end
 		if MV.Rerolls > 0 and need and need > 1 and have and have < need then
 			MV.Voted = true
-			MV.Why = map .. " isn't on the boards - new maps need everyone's vote (" .. have .. "/" .. need .. ")"
+			MV.Why = MV.SayMaps(maps) .. " on the boards - new maps need everyone's vote (" .. have .. "/" .. need .. ")"
 			Con.Event("warn", "Map vote: " .. MV.Why)
 			return
 		end
 		if MV.Live(b) then
 			MV.Rerolls += 1
-			MV.Why = map .. " isn't on the boards - CHANGE MAPS (" .. MV.Rerolls .. ")"
+			MV.Why = MV.SayMaps(maps) .. " on the boards - CHANGE MAPS (" .. MV.Rerolls .. ")"
 			MV.SeenAt = os.clock()   -- still working on it: the 4-minute stop counts from the last new set
 			MV.Act(b)
 			task.wait(3)   -- the new boards come in
@@ -6703,7 +6801,7 @@ function MV.Run(map, taught)
 		end
 	end
 	MV.Voted = true   -- nothing else to try: leave the vote to the players (auto-play won't start on another map)
-	MV.Why = map .. " isn't on the boards" .. (MV.Rerolls > 0 and (" after " .. U.Plural(MV.Rerolls, "new set")) or "") .. " - not voting"
+	MV.Why = MV.SayMaps(maps) .. " on the boards" .. (MV.Rerolls > 0 and (" after " .. U.Plural(MV.Rerolls, "new set")) or "") .. " - not voting"
 		.. (MV.Rerolls >= MV.MAX_REROLL and " (does the strategy's map name match the board's?)" or "")
 	Con.Event("warn", "Map vote: " .. MV.Why)
 end
@@ -6769,8 +6867,8 @@ function MV.Step()
 		return
 	end
 	MV.Seen, MV.Up = true, true
-	local map = MV.Target()
-	if not map then MV.Why = "no map to pick: set a strategy that knows its map to Auto" return end
+	local maps = MV.Targets()
+	if #maps == 0 then MV.Why = "no map to pick: set a strategy that knows its map to Auto" return end
 	-- watch it vote from the bar (Minimise while joining, on the Auto join page)
 	if not MV.MinTried then
 		MV.MinTried = true
@@ -6779,17 +6877,17 @@ function MV.Step()
 	if MV.Busy or MV.Voted then return end
 	MV.Busy = true
 	task.spawn(function()
-		local ok, err = pcall(MV.Run, map, taught)
+		local ok, err = pcall(MV.Run, maps, taught)
 		MV.Busy = false
 		if not ok then Con.Log("WARN", "map vote: " .. tostring(err)) MV.Voted = true MV.Why = "error - see the log" end
 	end)
 end
 function MV.Status()
 	if not Cfg.MapVote then return "Off." end
-	local map = MV.Target()
-	if not map then return "No map to pick: set a strategy that knows its map to Auto." end
-	local taught = MV.Taught() or {}
-	return (MV.Why and (MV.Why .. ".") or ("Votes for " .. map .. " in the next voting room.")) .. (MV.HasVip(taught) and "  VIP: on." or "")
+	local maps = MV.Targets()
+	if #maps == 0 then return "No map to pick: set a strategy that knows its map to Auto." end
+	local which = #maps == 1 and maps[1] or ("any of " .. table.concat(maps, ", ") .. " (the first one with VIP)")
+	return (MV.Why and (MV.Why .. ".") or ("Votes for " .. which .. " in the next voting room.")) .. (MV.HasVip() and "  VIP: on." or "")
 end
 
 -- teaching: press each thing in the voting room while Wspr watches (Skip what you don't have)
@@ -10634,21 +10732,30 @@ App.PageUpdate.Strategy = function()
 	SR.Load()
 	if App.MVStatus then App.MVStatus.Text = "Map vote: " .. App.MV.Status() end
 	App.SRAutoLobby = nil
+	local autoNames = SR.AutoNames()
 	if Live.Lobby and Cfg.AutoPlay and App.SRAutoText then
-		local rec
-		for _, r in ipairs(SR.Saved) do if r.Name == Cfg.AutoPlay then rec = r end end
+		local rec = SR.ByName(Cfg.AutoPlay)
 		if rec then
-			local bits = { "Auto: " .. rec.Name }
+			local bits = { "Auto: " .. rec.Name .. (#autoNames > 1 and (" +" .. (#autoNames - 1) .. " more") or "") }
 			table.insert(bits, Cfg.JoinFollowAuto and ("joins " .. AJ.Target()) or "auto join uses your pick")
-			if type(rec.Map) == "string" and rec.Map ~= "unknown map" then table.insert(bits, (Cfg.MapVote and "votes for " or "map vote off: ") .. rec.Map) end
-			local miss = App.MissingTowers(rec)
-			if miss and #miss > 0 then table.insert(bits, "NOT EQUIPPED: " .. table.concat(miss, ", ")) end
+			local maps, miss, seen = {}, {}, {}
+			for _, n in ipairs(autoNames) do
+				local r = SR.ByName(n)
+				if r then
+					if SR.KnowsMap(r) and not table.find(maps, r.Map) then table.insert(maps, r.Map) end
+					for _, t in ipairs(App.MissingTowers(r) or {}) do if not seen[t] then seen[t] = true table.insert(miss, t) end end
+				end
+			end
+			if #maps > 0 then table.insert(bits, (Cfg.MapVote and (#maps > 1 and "votes for any of " or "votes for ") or "map vote off: ") .. table.concat(maps, ", ")) end
+			if #miss > 0 then table.insert(bits, "NOT EQUIPPED: " .. table.concat(miss, ", ")) end
 			App.SRAutoLobby = table.concat(bits, "  ·  ")
 		end
 	end
-	App.SRAutoText.Text = (Live.Lobby and Cfg.AutoPlay and App.SRAutoLobby) and App.SRAutoLobby or Cfg.AutoPlay and ("Auto-play: " .. Cfg.AutoPlay .. " starts by itself at the start of every match" .. (Cfg.AutoPlayMap and " on its own map." or ".") .. " Press Auto again to stop.")
+	local autoSay = #autoNames > 1 and ("Auto-play: " .. #autoNames .. " strategies (" .. table.concat(autoNames, ", ") .. "). The one for the map that loads starts by itself at the start of every match. Press Auto on one to take it out.")
+		or (Cfg.AutoPlay and ("Auto-play: " .. Cfg.AutoPlay .. " starts by itself at the start of every match" .. (Cfg.AutoPlayMap and " on its own map." or ".") .. " Press Auto again to stop. Press Auto on strategies for other maps too, and the farm plays whichever map comes up."))
+	App.SRAutoText.Text = (Live.Lobby and Cfg.AutoPlay and App.SRAutoLobby) and App.SRAutoLobby or autoSay
 		or "Auto-play is off. Press Auto on a strategy to play it by itself at the start of every match."
-	local keys = { tostring(Cfg.AutoPlay) }
+	local keys = { table.concat(autoNames, ",") }
 	for _, r in ipairs(SR.Saved) do table.insert(keys, r.Name .. #r.Steps) end
 	local sig = table.concat(keys, "|")
 	if sig ~= App.SRSavedSig then
@@ -10661,7 +10768,8 @@ App.PageUpdate.Strategy = function()
 			local row = U.Frame({ Parent = App.SRSaved, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
 			U.Corner(10).Parent = row
 			U.HoverBorder(row)
-			U.Text({ Parent = row, Text = r.Name .. (r.Imported and "  ·  imported" or "") .. (r.FromBattle and "  ·  from a battle" or "") .. (r.Unfinished and "  ·  unfinished" or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(12, 7), Size = UDim2.new(1, -400, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd })
+			local isAuto = SR.IsAuto(r.Name)
+			U.Text({ Parent = row, Text = r.Name .. (isAuto and ((Cfg.AutoPlay == r.Name and #autoNames > 1) and "  ·  AUTO (joins its mode)" or "  ·  AUTO") or "") .. (r.Imported and "  ·  imported" or "") .. (r.FromBattle and "  ·  from a battle" or "") .. (r.Unfinished and "  ·  unfinished" or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(12, 7), Size = UDim2.new(1, -400, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd })
 			local places, ups, sells = 0, 0, 0
 			for _, s in ipairs(r.Steps) do
 				if s.K == "place" then places += 1 elseif s.K == "upgrade" then ups += 1 elseif s.K == "sell" then sells += 1 end
@@ -10670,13 +10778,27 @@ App.PageUpdate.Strategy = function()
 				Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(12, 25), Size = UDim2.new(1, -400, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })
 			local guide = U.Button(row, "Guide", "primary", function() App.StartGuide(r, r.Name) end, 64, nil)
 			guide.Position = UDim2.new(1, -372, 0.5, -15)
-			local isAuto = Cfg.AutoPlay == r.Name
 			local auto = U.Button(row, "Auto", isAuto and "primary" or "ghost", function()
-				if Cfg.AutoPlay == r.Name then
-					Cfg.AutoPlay = false
-					App.Flash(App.FarmOff() and "Auto-play is off, and so are auto join and back to lobby" or "Auto-play is off", T.Sub)
+				if SR.IsAuto(r.Name) then
+					SR.SetAuto(r.Name, false)
+					if not Cfg.AutoPlay then
+						App.Flash(App.FarmOff() and "Auto-play is off, and so are auto join and back to lobby" or "Auto-play is off", T.Sub)
+					else
+						App.Flash("Auto is off for " .. r.Name .. ". Still farming: " .. table.concat(SR.AutoNames(), ", "), T.Sub)
+					end
+				elseif Cfg.AutoPlay then
+					-- one more for the farm: it plays when its map comes up
+					SR.SetAuto(r.Name, true)
+					local first = SR.ByName(Cfg.AutoPlay)
+					local pm, m = first and SR.ModeOfRec(first), SR.ModeOfRec(r)
+					App.Flash("Also farming " .. r.Name .. (SR.KnowsMap(r) and (": it plays when " .. r.Map .. " comes up") or ": it doesn't know its map, so it plays only on a map none of the others is for"), T.Good)
+					if pm and m and pm ~= m then
+						task.delay(0.4, function() App.Flash(r.Name .. " was played on " .. m .. ", the farm joins " .. pm .. " (" .. first.Name .. "): it plays only in a " .. m .. " match.", T.Warn) end)
+					end
+					local miss = App.MissingTowers(r)
+					if miss and #miss > 0 then task.delay(0.8, function() App.Flash("Not equipped: " .. table.concat(miss, ", ") .. ". The replay skips " .. (#miss == 1 and "it." or "them."), T.Warn) end) end
 				else
-					Cfg.AutoPlay = r.Name
+					SR.SetAuto(r.Name, true)
 					if Live.Lobby then
 						Store.Save()
 						App.AutoFarm(r)
@@ -10728,7 +10850,11 @@ App.PageUpdate.Strategy = function()
 					return
 				end
 				SR.Delete(r)
-				if Cfg.AutoPlay == r.Name then Cfg.AutoPlay = false App.FarmOff() Store.Save() end
+				if SR.IsAuto(r.Name) then
+					SR.SetAuto(r.Name, false)
+					if not Cfg.AutoPlay then App.FarmOff() end
+					Store.Save()
+				end
 				App.SRSavedSig = nil
 				App.Flash("Deleted " .. r.Name, T.Sub)
 				pcall(App.PageUpdate.Strategy)
