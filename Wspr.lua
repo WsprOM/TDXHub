@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.16"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.17"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -7446,37 +7446,68 @@ do
 		end
 		if not box then return false end
 		MV.Type(box, text)
-		task.wait(0.8)   -- the list filters
+		task.wait(1)   -- the list filters
 		return true
 	end
 	-- the Equip / Unequip button under a tower's card: the one nearest below its name. The button, and true when
 	-- it says Unequip (the tower is in your loadout already)
-	function EQ.CardButton(root, name)
-		local want = MV.Norm(name)
-		local labels, buttons = {}, {}
+	-- the words a label shows (rich text tags out)
+	function EQ.Plain(d)
+		local t = d.ContentText ~= "" and d.ContentText or d.Text
+		return (string.gsub(t, "<[^>]+>", ""))
+	end
+	-- every Equip / Unequip on screen: the word (At, where it is) and what to press for it (B). The word's own
+	-- button when it has one; a button around it only when that's about the word's size (the card itself can be a
+	-- button: pressing it opens the tower, not Equip), else the word itself (pressed where it is on screen)
+	function EQ.Targets(root)
+		local out = {}
 		local n = 0
 		for _, d in ipairs(root:GetDescendants()) do
 			n += 1
 			if n > 80000 then break end
-			if (d:IsA("TextLabel") or d:IsA("TextButton")) and MV.Norm(d.Text) == want and VS.Shown(d) then table.insert(labels, d) end
-			if d:IsA("GuiButton") and VS.Shown(d) then
-				local t = MV.Norm(AJ.TextOf(d))
-				if t == "equip" or t == "unequip" then table.insert(buttons, { B = d, Un = t == "unequip" }) end
-			end
-		end
-		local best, bestD = nil, math.huge
-		for _, l in ipairs(labels) do
-			local lc = l.AbsolutePosition + l.AbsoluteSize / 2
-			for _, b in ipairs(buttons) do
-				local bc = b.B.AbsolutePosition + b.B.AbsoluteSize / 2
-				if bc.Y >= lc.Y - 8 then
-					local d = (bc - lc).Magnitude
-					if d < bestD then best, bestD = b, d end
+			if (d:IsA("TextLabel") or d:IsA("TextButton")) and VS.Shown(d) then
+				local t = MV.Norm(EQ.Plain(d))
+				if t == "equip" or t == "unequip" then
+					local b = d:IsA("GuiButton") and d or nil
+					if not b then
+						local up = d:FindFirstAncestorWhichIsA("GuiButton")
+						if up and up.AbsoluteSize.Y <= d.AbsoluteSize.Y * 3 + 24 and up.AbsoluteSize.X <= d.AbsoluteSize.X * 4 + 60 then b = up end
+					end
+					table.insert(out, { B = b or d, At = d, Un = t == "unequip" })
 				end
 			end
 		end
-		if not best then return nil end
-		return best.B, best.Un
+		return out
+	end
+	-- the labels showing this tower's name
+	function EQ.NameLabels(root, name)
+		local want = MV.Norm(name)
+		local out = {}
+		local n = 0
+		for _, d in ipairs(root:GetDescendants()) do
+			n += 1
+			if n > 80000 then break end
+			if (d:IsA("TextLabel") or d:IsA("TextButton")) and MV.Norm(EQ.Plain(d)) == want and VS.Shown(d) then table.insert(out, d) end
+		end
+		return out
+	end
+	-- the Equip / Unequip under a tower's card: the one nearest below (or beside) its name. What to press, whether
+	-- it says Unequip (in your loadout already), and how many names / buttons were seen (for the console)
+	function EQ.CardButton(root, name)
+		local labels, targets = EQ.NameLabels(root, name), EQ.Targets(root)
+		local best, bestD = nil, math.huge
+		for _, l in ipairs(labels) do
+			local lc = l.AbsolutePosition + l.AbsoluteSize / 2
+			for _, tg in ipairs(targets) do
+				local bc = tg.At.AbsolutePosition + tg.At.AbsoluteSize / 2
+				if bc.Y >= lc.Y - 8 then
+					local d = (bc - lc).Magnitude
+					if d < bestD then best, bestD = tg, d end
+				end
+			end
+		end
+		if not best then return nil, nil, #labels, #targets end
+		return best.B, best.Un, #labels, #targets
 	end
 	-- open the inventory on its Towers tab (yours or Wspr's press). The window's ScreenGui, and whether Wspr opened it
 	-- teaching the button that opens the inventory (your loadout in the lobby): the next thing you click
@@ -7617,12 +7648,11 @@ do
 			n += 1
 			if n > 80000 then break end
 			if d:IsA("TextLabel") and VS.Shown(d) then
-				local t = MV.Norm(d.Text)
+				local t = MV.Norm(EQ.Plain(d))
 				if #t > 1 and not EQ.NOT_NAMES[t] then table.insert(labels, d) end
-			elseif d:IsA("GuiButton") and VS.Shown(d) and MV.Norm(AJ.TextOf(d)) == "unequip" then
-				table.insert(uns, d)
 			end
 		end
+		for _, tg in ipairs(EQ.Targets(root)) do if tg.Un then table.insert(uns, tg.At) end end
 		local out = {}
 		for _, b in ipairs(uns) do
 			local bc = b.AbsolutePosition + b.AbsoluteSize / 2
@@ -7634,7 +7664,7 @@ do
 					if dd < bestD then best, bestD = l, dd end
 				end
 			end
-			if best and not table.find(out, best.Text) then table.insert(out, best.Text) end
+			if best and not table.find(out, EQ.Plain(best)) then table.insert(out, EQ.Plain(best)) end
 		end
 		return out
 	end
@@ -7651,9 +7681,11 @@ do
 	-- one tower through the window: search it; Unequip already: it's in. Equip; full -> Unequip a tower none of
 	-- the strategies uses, then Equip again. ok, why, the tower it replaced, and whether it was in already
 	function EQ.GuiOne(root, name, needKey)
-		EQ.Search(root, name)
-		local b, un = EQ.CardButton(root, name)
-		if not b then return false, "not in your inventory (not owned?)" end
+		if not EQ.Search(root, name) then Con.Log("INFO", "equip: no Search box in the inventory - looking through the whole list") end
+		local b, un, nl, nt = EQ.CardButton(root, name)
+		Con.Log("INFO", "equip: " .. name .. ": " .. tostring(nl) .. " name label(s), " .. tostring(nt) .. " Equip/Unequip on screen -> "
+			.. (b and ((un and "it says Unequip (in already)" or "pressing Equip") .. " (" .. b.ClassName .. " " .. b.Name .. ")") or "no card"))
+		if not b then return false, (nl or 0) == 0 and "its card isn't in your inventory (not owned, or another name?)" or "no Equip button by its card" end
 		if un then return true, nil, nil, true end
 		MV.Click(b)
 		if EQ.GuiIn(root, name) then return true end
@@ -7765,7 +7797,8 @@ do
 			end
 			for _, name in ipairs(missing) do
 				EQ.Why = "equipping " .. name
-				local okG, why, spare, wasIn = EQ.GuiOne(root, name, needKey)
+				local okP, okG, why, spare, wasIn = pcall(EQ.GuiOne, root, name, needKey)
+				if not okP then okG, why = false, "error: " .. tostring(okG) end
 				if okG and wasIn then
 					had += 1
 				elseif okG then

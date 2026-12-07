@@ -45,6 +45,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.17
+Equipping finds the Equip under each card.
+
+**Fixed**
+- **It searched one tower, didn't equip it, and joined.** Wspr looked for a button that says exactly "Equip"; most likely in TDX the word sits on a card that is itself a button, so it pressed the card (opening the tower) and the rest of the search had nothing to work with. Now it finds the word Equip / Unequip wherever it is and presses the word's own button (or the word itself, where it is on screen), never the whole card.
+- Every tower is tried even if one goes wrong, and the console says, for each tower, how many name labels and Equip / Unequip it saw and what it pressed ("equip: Medic: 1 name label(s), 6 Equip/Unequip on screen -> pressing Equip").
+- The list gets a second to filter after typing in Search.
+
 ### 1.16.16
 Teaching the inventory button works, and the bar drags from anywhere.
 
