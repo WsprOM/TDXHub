@@ -45,6 +45,10 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.4
+**Fixed**
+- **The map vote pressed E on the board next to the map.** After finding the board with the map's name, Wspr took the first E it found in the folder that holds all the boards, which could be the neighbour's. Now it takes the E closest to the board with the name (only the room's "Vote" prompts when they say so), and the console (F9) logs which one and how far it is.
+
 ### 1.16.3
 **Fixed**
 - **The replay knows the voting room.** After joining a mode you go to a voting room in the match's own server, vote there, then get moved onto the map. A replay started in the room (Play or Auto-play) now waits there: "waiting for the map - still in the voting room", then "waiting for the map to load" until the map is known or a wave counts, then it starts. Before, it ran through its steps in the room, where nothing can be placed. If Wspr can't name the map, it goes anyway 3 minutes after you leave the room.

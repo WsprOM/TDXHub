@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.3"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.4"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -6507,39 +6507,54 @@ end
 -- the map is on a card: vote for it, then Ready
 -- the room's board showing this map (the 4 boards: a map picture, its NAME in big letters, the difficulty,
 -- VOTES: n), and the E prompt that votes for it. The name is drawn by a SurfaceGui on the board (in the world, or
--- in your PlayerGui pointed at the board). Only boards near you count
+-- in your PlayerGui pointed at the board). Only boards near you count. The E is the one CLOSEST to the board
+-- with the name: the first E under a shared folder can be the next board's
+function MV.PromptPos(p)
+	local at = p.Parent
+	if at and at:IsA("BasePart") then return at.Position end
+	if at and at:IsA("Attachment") then return at.WorldPosition end
+	if at and at:IsA("Model") then local ok, cf = pcall(function() return at:GetPivot() end) return ok and cf.Position or nil end
+	return nil
+end
 function MV.Board(map)
 	local want = MV.Norm(map)
 	if want == "" then return nil end
-	local function check(d)
-		if not (d:IsA("TextLabel") or d:IsA("TextButton")) then return nil end
-		if MV.Norm((string.gsub(d.Text, "<[^>]+>", ""))) ~= want then return nil end
-		local sg = d:FindFirstAncestorOfClass("SurfaceGui") or d:FindFirstAncestorOfClass("BillboardGui")
-		local part = sg and (sg.Adornee or sg.Parent)
-		if not (part and part:IsA("BasePart")) or not MV.Near(part) then return nil end
-		local cur = part
-		for _ = 1, 4 do
-			if not cur or cur == workspace then break end
-			local p = cur:FindFirstChildWhichIsA("ProximityPrompt", true)
-			if p and p.Enabled then return p, part end
-			cur = cur.Parent
-		end
-		return nil, part
-	end
-	local board
+	local boards, prompts = {}, {}
 	for _, root in ipairs({ LP:FindFirstChildOfClass("PlayerGui"), workspace }) do
 		if root then
 			local n = 0
 			for _, d in ipairs(root:GetDescendants()) do
 				n += 1
 				if n > 60000 then break end
-				local p, part = check(d)
-				if p then return p, part end
-				board = board or part
+				if d:IsA("ProximityPrompt") then
+					if d.Enabled and root == workspace and MV.Near(d) then
+						local pos = MV.PromptPos(d)
+						if pos then table.insert(prompts, { P = d, Pos = pos }) end
+					end
+				elseif (d:IsA("TextLabel") or d:IsA("TextButton")) and MV.Norm((string.gsub(d.Text, "<[^>]+>", ""))) == want then
+					local sg = d:FindFirstAncestorOfClass("SurfaceGui") or d:FindFirstAncestorOfClass("BillboardGui")
+					local part = sg and (sg.Adornee or sg.Parent)
+					if part and part:IsA("BasePart") and MV.Near(part) and not table.find(boards, part) then table.insert(boards, part) end
+				end
 			end
 		end
 	end
-	return nil, board
+	if #boards == 0 then return nil end
+	-- the room's vote prompts say so ("Vote"): when some do, only those
+	local votes = {}
+	for _, q in ipairs(prompts) do
+		if string.find(MV.Norm(q.P.ActionText .. " " .. q.P.ObjectText), "vote", 1, true) then table.insert(votes, q) end
+	end
+	if #votes > 0 then prompts = votes end
+	local best, bestPart, bestD = nil, boards[1], math.huge
+	for _, part in ipairs(boards) do
+		for _, q in ipairs(prompts) do
+			local d = (q.Pos - part.Position).Magnitude
+			if d < bestD then best, bestPart, bestD = q.P, part, d end
+		end
+	end
+	if best then Con.Log("INFO", string.format("map vote: %s's board -> the E %.1f studs from it (%s)", map, bestD, best:GetFullName())) end
+	return best, bestPart
 end
 -- a short glow on the board Wspr votes on, so you can see it
 function MV.Glow(part)
