@@ -6768,19 +6768,51 @@ end
 -- the floating help card: one for all "?" badges, on the toast layer so no scroll area clips it. It sits
 -- under the badge (above it near the bottom of the screen) and always inside the screen
 U.TIP_W = 300
--- it stays open while the mouse is on the "?" or on the card itself (a short grace covers the gap between
--- them), and closes once it's on neither. A click on the "?" pins it open until the next click anywhere
-U.TipOverBadge, U.TipOverCard, U.TipPinned, U.TipGen = false, false, false, 0
-function U.TipHide()
-	if U.Tip then U.Tip.Visible = false end
-	U.TipFor, U.TipPinned, U.TipOverCard = nil, false, false
+-- the card shows while the mouse is on the "?" or on the card itself (a short grace covers the gap between
+-- them) and closes once it's on neither. It fades, slides and grows in, and fades out
+U.TipOpen, U.TipGen = false, 0
+function U.TipInside(o, pos, pad)
+	if not (o and o.Parent) then return false end
+	pad = pad or 0
+	local a, z = o.AbsolutePosition, o.AbsoluteSize
+	return pos.X >= a.X - pad and pos.X <= a.X + z.X + pad and pos.Y >= a.Y - pad and pos.Y <= a.Y + z.Y + pad
 end
-function U.TipLater()
+-- where the pointer is, in the same space as the card (that layer ignores the top bar inset)
+function U.TipPointer(input)
+	if input and input.UserInputType == Enum.UserInputType.Touch then
+		local inset = Vector2.zero
+		pcall(function() inset = S.GuiService:GetGuiInset() end)
+		return Vector2.new(input.Position.X, input.Position.Y) + inset
+	end
+	return S.UserInputService:GetMouseLocation()
+end
+function U.TipHide(now)
 	U.TipGen += 1
+	U.TipPending = false
+	U.TipOpen, U.TipFor = false, nil
+	local tip = U.Tip
+	if not (tip and tip.Visible) then return end
+	if now then tip.Visible = false return end
 	local gen = U.TipGen
-	task.delay(0.3, function()
-		if gen ~= U.TipGen or U.TipPinned then return end
-		if not U.TipOverBadge and not U.TipOverCard then U.TipHide() end
+	local q, i = Enum.EasingStyle.Quad, Enum.EasingDirection.In
+	U.Tween(tip, 0.12, { BackgroundTransparency = 1 }, q, i)
+	U.Tween(U.TipBody, 0.12, { TextTransparency = 1 }, q, i)
+	U.Tween(U.TipHead, 0.12, { TextTransparency = 1 }, q, i)
+	U.Tween(U.TipStroke, 0.12, { Transparency = 1 }, q, i)
+	U.Tween(U.TipScale, 0.12, { Scale = 0.96 }, q, i)
+	task.delay(0.13, function() if gen == U.TipGen and not U.TipOpen then tip.Visible = false end end)
+end
+-- close it shortly, unless the mouse is back on the "?" or the card by then
+function U.TipLater()
+	if U.TipPending then return end   -- one check at a time: moving the mouse doesn't keep pushing it back
+	U.TipPending = true
+	local gen = U.TipGen
+	task.delay(0.25, function()
+		if gen ~= U.TipGen then return end
+		U.TipPending = false
+		if not U.TipOpen then return end
+		local pos = U.TipPointer()
+		if not U.TipInside(U.TipFor, pos, 2) and not U.TipInside(U.Tip, pos, 2) then U.TipHide() end
 	end)
 end
 function U.TipShow(anchor)
@@ -6788,34 +6820,35 @@ function U.TipShow(anchor)
 	if type(text) ~= "string" or text == "" or not anchor.Parent then return end
 	local tip = U.Tip
 	if not (tip and tip.Parent) then
-		tip = U.Frame({ Parent = App.ToastGui, BackgroundTransparency = 0, Size = UDim2.fromOffset(U.TIP_W, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 80, Visible = false })
+		tip = U.Frame({ Parent = App.ToastGui, BackgroundTransparency = 1, Size = UDim2.fromOffset(U.TIP_W, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 80, Visible = false })
 		U.Corner(10).Parent = tip
-		U.Stroke(0.85, T.White, 1).Parent = tip
+		U.TipStroke = U.Stroke(0.85, T.White, 1)
+		U.TipStroke.Parent = tip
+		U.TipScale = U.New("UIScale", { Parent = tip, Scale = 1 })
 		U.Pad(10, 12, 11, 12).Parent = tip
 		U.List(Enum.FillDirection.Vertical, 4).Parent = tip
 		U.TipHead = U.Text({ Parent = tip, Text = "", Font = T.Bold, TextSize = 10, TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 13), ZIndex = 81, LayoutOrder = 1 })
 		U.TipBody = U.Text({ Parent = tip, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Text, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), ZIndex = 81, LayoutOrder = 2 })
 		tip.Active = true
-		tip.MouseEnter:Connect(function() U.TipOverCard = true end)
-		tip.MouseLeave:Connect(function() U.TipOverCard = false U.TipLater() end)
-		-- a pinned card closes on a click anywhere else
+		tip.MouseLeave:Connect(function() if U.TipOpen then U.TipLater() end end)
+		-- the mouse moved off both without a leave event (it happens when things overlap): close it too
+		S.UserInputService.InputChanged:Connect(function(input)
+			if not U.TipOpen or input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+			local pos = U.TipPointer(input)
+			if not U.TipInside(U.TipFor, pos, 14) and not U.TipInside(U.Tip, pos, 14) then U.TipLater() end
+		end)
+		-- a tap or click anywhere else closes it (touch has no mouse to move away)
 		S.UserInputService.InputBegan:Connect(function(input)
-			if not (U.Tip and U.Tip.Visible and U.TipPinned) then return end
+			if not U.TipOpen then return end
 			local t = input.UserInputType
 			if t ~= Enum.UserInputType.MouseButton1 and t ~= Enum.UserInputType.Touch then return end
-			local pos = Vector2.new(input.Position.X, input.Position.Y)
-			local function inside(o)
-				if not o then return false end
-				local a, z = o.AbsolutePosition, o.AbsoluteSize
-				return pos.X >= a.X and pos.X <= a.X + z.X and pos.Y >= a.Y and pos.Y <= a.Y + z.Y
-			end
-			if not inside(U.Tip) and not inside(U.TipFor) then U.TipHide() end
+			local pos = U.TipPointer(input)
+			if not U.TipInside(U.Tip, pos) and not U.TipInside(U.TipFor, pos) then U.TipHide() end
 		end)
 		U.Tip = tip
 	end
 	-- colours read now, so a theme change since last time shows
 	tip.BackgroundColor3 = T.GlassBottom or T.Card
-	tip.BackgroundTransparency = 0.03
 	U.TipBody.TextColor3 = T.Text
 	U.TipHead.TextColor3 = T.Muted
 	local head = anchor:GetAttribute("WsprTipTitle")
@@ -6827,24 +6860,36 @@ function U.TipShow(anchor)
 	local h = (ok and sz.Y or math.ceil(#text / 48) * 15) + 21 + (U.TipHead.Visible and 17 or 0)
 	local screen = App.ToastGui.AbsoluteSize
 	local ap, as = anchor.AbsolutePosition, anchor.AbsoluteSize
-	local x = ap.X + as.X + 12
-	if x + U.TIP_W > screen.X - 8 then x = ap.X - U.TIP_W - 12 end
+	-- beside the "?" (right, else left), so the pointer on it doesn't cover the text
+	local x, from = ap.X + as.X + 12, -8
+	if x + U.TIP_W > screen.X - 8 then x, from = ap.X - U.TIP_W - 12, 8 end
 	x = math.clamp(x, 8, math.max(8, screen.X - U.TIP_W - 8))
 	local y = math.clamp(ap.Y - 8, 8, math.max(8, screen.Y - h - 8))
-	tip.Position = UDim2.fromOffset(x, y)
-	if U.TipFor ~= anchor then U.TipPinned = false end
-	U.TipFor = anchor
+	local was = U.TipOpen and tip.Visible
 	U.TipGen += 1
-	if not tip.Visible then
-		tip.Visible = true
-		tip.BackgroundTransparency = 1
-		U.TipBody.TextTransparency, U.TipHead.TextTransparency = 1, 1
-		U.Tween(tip, 0.12, { BackgroundTransparency = 0.03 })
-		U.Tween(U.TipBody, 0.12, { TextTransparency = 0 })
-		U.Tween(U.TipHead, 0.12, { TextTransparency = 0 })
+	U.TipPending = false
+	U.TipOpen, U.TipFor = true, anchor
+	local q, o = Enum.EasingStyle.Quint, Enum.EasingDirection.Out
+	if was then
+		-- already showing (moved to another "?"): glide over
+		U.Tween(tip, 0.18, { Position = UDim2.fromOffset(x, y) }, q, o)
+		return
 	end
+	-- in: from a little toward the "?", slightly small and see-through
+	tip.Position = UDim2.fromOffset(x + from, y)
+	U.TipScale.Scale = 0.94
+	if not tip.Visible then
+		tip.BackgroundTransparency = 1
+		U.TipBody.TextTransparency, U.TipHead.TextTransparency, U.TipStroke.Transparency = 1, 1, 1
+	end
+	tip.Visible = true
+	U.Tween(tip, 0.2, { Position = UDim2.fromOffset(x, y), BackgroundTransparency = 0.03 }, q, o)
+	U.Tween(U.TipScale, 0.2, { Scale = 1 }, q, o)
+	U.Tween(U.TipBody, 0.2, { TextTransparency = 0 }, q, o)
+	U.Tween(U.TipHead, 0.2, { TextTransparency = 0 }, q, o)
+	U.Tween(U.TipStroke, 0.2, { Transparency = 0.85 }, q, o)
 end
--- a small round "?" badge; hovering it shows text in the help card (clicking toggles it, for touch).
+-- a small round "?" badge; hovering it shows text in the help card (a tap shows it too, for touch).
 -- change it later with badge:SetAttribute("WsprTip", text)
 function U.Help(parent, text, props, title)
 	props = props or {}
@@ -6868,20 +6913,13 @@ function U.Help(parent, text, props, title)
 		U.Tween(st, 0.15, { Color = on and T.Accent or T.White, Transparency = on and 0.25 or 0.8 })
 		U.Tween(b, 0.15, { TextColor3 = on and T.Text or T.Muted, BackgroundTransparency = on and 0.88 or 0.94 })
 	end
-	b.MouseEnter:Connect(function() hot(true) U.TipOverBadge = true U.TipShow(b) end)
+	b.MouseEnter:Connect(function() hot(true) U.TipShow(b) end)
 	b.MouseLeave:Connect(function()
 		hot(false)
-		U.TipOverBadge = false
 		if U.TipFor == b then U.TipLater() end
 	end)
-	-- a click pins it open (click again, or anywhere else, to close)
 	b.MouseButton1Click:Connect(function()
-		if U.TipFor == b and U.Tip and U.Tip.Visible and U.TipPinned then
-			U.TipHide()
-		else
-			U.TipShow(b)
-			U.TipPinned = true
-		end
+		if not (U.TipOpen and U.TipFor == b) then U.TipShow(b) end
 	end)
 	return b
 end
@@ -7712,7 +7750,7 @@ function App.ScrollPage(name, title, sub)
 	return p
 end
 function App.Go(name)
-	U.TipHide()
+	U.TipHide(true)
 	if not (App.Pages[name] and App.Nav[name]) then name = App.NAV[1][1] end
 	local changed = Cfg.Page ~= name
 	Cfg.Page = name

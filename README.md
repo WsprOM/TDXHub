@@ -52,6 +52,7 @@ Smoother, with a little glow, and filters for the long lists.
 - **Filter boxes:** What to join (Auto join), Choose which towers (Auto-replace) and Upgrade by tower type (Upgrade queue) have a small Filter box in their header. Typing shows only the rows that match, as you type; the × clears it. When nothing matches, the list says so.
 
 **Changed**
+- **The "?" help card** closes as soon as your mouse is off both the "?" and the card, clicked or not (a tap anywhere else closes it on touch). It fades, slides and grows in (0.2s) and fades out.
 - **Switches** slide their knob and fade their colour in 0.16s (Quint, out).
 - **The sidebar's selection** slides to the page you pick (Quint, out).
 - **Soft glow:** Record, Join now and Import (Strategy and Profiles) have a soft accent glow behind them, switches glow while they're on, and the sidebar's Tower list and Remote hook dots glow in their colour while they're live.
@@ -60,7 +61,7 @@ Smoother, with a little glow, and filters for the long lists.
 Less text, faster lists. Looks only: nothing Wspr does changed.
 
 **Changed**
-- **Help moved into "?" badges:** the how-to paragraphs on Strategy, Abilities, Upgrade queue, Battle log and Auto-replace are now a small round "?" beside the section title. Hover it for a floating card with the full text, beside the "?" so your pointer doesn't cover it, always kept on screen. The card stays open while your mouse is on the "?" or on the card, and closes when it's on neither. Click the "?" to keep it open until you click again. Strategy's "?" sits beside the page title and changes between the recording and replay how-to.
+- **Help moved into "?" badges:** the how-to paragraphs on Strategy, Abilities, Upgrade queue, Battle log and Auto-replace are now a small round "?" beside the section title. Hover it for a floating card with the full text, beside the "?" so your pointer doesn't cover it, always kept on screen. The card stays open while your mouse is on the "?" or on the card, and closes when it's on neither. Strategy's "?" sits beside the page title and changes between the recording and replay how-to.
 - **Long option descriptions** keep their one line and get a "?" beside the title with the whole text.
 - **The "Adding a tower" card** on the Upgrade queue page is gone: its text is the Queue section's "?".
 - **Compact tower rows:** Choose which towers, the upgrade queue and Upgrade by tower type rows are about 25% shorter, so more towers fit without scrolling.
