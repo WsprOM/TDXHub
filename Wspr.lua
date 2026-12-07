@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.13.5"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.13.6"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -6622,6 +6622,117 @@ function U.TopHighlight(card, inset)
 	task.defer(fit)
 	return line
 end
+-- a soft glow behind a control: an image drawn under it (in a Folder next to it, so list layouts leave it
+-- alone) and kept centred on it as it moves. color: a function for its colour. lit: a function saying
+-- whether it glows now (nil: always). Returns a refresh function: call it when lit may have changed
+U.GLOW_IMG = "rbxassetid://6014261993"
+function U.Glow(target, color, spread, tr, lit)
+	local holder = target.Parent
+	if not holder then return function() end end
+	spread, tr = spread or 12, tr or 0.7
+	local f = Instance.new("Folder")
+	f.Name = "WsprGlow"
+	f.Parent = holder
+	local g = U.New("ImageLabel", {
+		Parent = f, BackgroundTransparency = 1, Image = U.GLOW_IMG, ImageTransparency = 1, ScaleType = Enum.ScaleType.Slice,
+		SliceCenter = Rect.new(49, 49, 450, 450), SliceScale = math.max(0.05, spread * 1.6 / 49), AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(spread * 2 + 10, spread * 2 + 10), ZIndex = math.max(0, target.ZIndex - 1),
+	})
+	g:SetAttribute("WsprFixed", true)
+	Theme.Bind(g, "ImageColor3", color)
+	local on = nil
+	local function fit()
+		if not (g.Parent and target.Parent) then return end
+		g.Visible = target.Visible
+		local s = (g.Size.X.Offset > 0 and g.AbsoluteSize.X > 0) and g.AbsoluteSize.X / g.Size.X.Offset or 1
+		if s <= 0 then return end
+		local w, h = target.AbsoluteSize.X / s + spread * 2, target.AbsoluteSize.Y / s + spread * 2
+		if math.abs(g.Size.X.Offset - w) > 0.5 or math.abs(g.Size.Y.Offset - h) > 0.5 then g.Size = UDim2.fromOffset(w, h) end
+		local d = ((target.AbsolutePosition + target.AbsoluteSize / 2) - (g.AbsolutePosition + g.AbsoluteSize / 2)) / s
+		if math.abs(d.X) > 0.5 or math.abs(d.Y) > 0.5 then
+			local p = g.Position
+			g.Position = UDim2.new(p.X.Scale, p.X.Offset + d.X, p.Y.Scale, p.Y.Offset + d.Y)
+		end
+	end
+	local function refresh(animate)
+		local want = (lit == nil) or (lit() and true or false)
+		g.ImageColor3 = color()
+		if want == on then return end
+		on = want
+		if animate == false then g.ImageTransparency = want and tr or 1
+		else U.Tween(g, 0.16, { ImageTransparency = want and tr or 1 }) end
+	end
+	target:GetPropertyChangedSignal("AbsolutePosition"):Connect(fit)
+	target:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	target:GetPropertyChangedSignal("Visible"):Connect(fit)
+	target.AncestryChanged:Connect(function() if not target.Parent then f:Destroy() end end)
+	refresh(false)
+	task.defer(fit)
+	return refresh, g
+end
+-- a small search box for a section header. onChange gets the text, lower case and trimmed ("" when cleared)
+function U.Filter(parent, onChange, props)
+	props = props or {}
+	props.Parent = parent
+	props.BackgroundColor3 = T.Raised
+	props.BackgroundTransparency = 0.35
+	props.Size = props.Size or UDim2.fromOffset(150, 22)
+	local f = U.Frame(props)
+	U.Corner(6).Parent = f
+	local st = U.Stroke(0.9, T.White, 1)
+	st.Parent = f
+	local box = U.New("TextBox", {
+		Parent = f, Text = "", PlaceholderText = "Filter", PlaceholderColor3 = T.Muted, Font = T.Regular, TextSize = 12, TextColor3 = T.Text,
+		TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false, BackgroundTransparency = 1, BorderSizePixel = 0,
+		Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -30, 1, 0), ClipsDescendants = true,
+	})
+	local x = U.Text({
+		Class = "TextButton", Parent = f, Text = "×", Font = T.Bold, TextSize = 14, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -3, 0.5, 0), Size = UDim2.fromOffset(18, 18), BackgroundColor3 = T.White,
+		BackgroundTransparency = 1, Visible = false,
+	})
+	U.Corner(UDim.new(1, 0)).Parent = x
+	x.MouseEnter:Connect(function() U.Tween(x, 0.12, { BackgroundTransparency = 0.9, TextColor3 = T.Text }) end)
+	x.MouseLeave:Connect(function() U.Tween(x, 0.12, { BackgroundTransparency = 1, TextColor3 = T.Sub }) end)
+	x.MouseButton1Click:Connect(function() box.Text = "" end)
+	box:GetPropertyChangedSignal("Text"):Connect(function()
+		x.Visible = box.Text ~= ""
+		U.Safe("filter", onChange, string.lower((string.gsub(box.Text, "^%s*(.-)%s*$", "%1"))))
+	end)
+	box.Focused:Connect(function() U.Tween(st, 0.15, { Color = T.Accent, Transparency = 0.3 }) end)
+	box.FocusLost:Connect(function() U.Tween(st, 0.2, { Color = T.White, Transparency = 0.9 }) end)
+	return box, f
+end
+-- show only the rows of a list whose WsprFilter attribute holds q; a line says so when none do
+function U.FilterRows(list, q)
+	q = q or ""
+	local total, shown = 0, 0
+	for _, c in ipairs(list:GetChildren()) do
+		local key = c:IsA("GuiObject") and c:GetAttribute("WsprFilter")
+		if type(key) == "string" then
+			total += 1
+			local show = q == "" or string.find(string.lower(key), q, 1, true) ~= nil
+			c.Visible = show
+			if show then shown += 1 end
+		end
+	end
+	local none = list:FindFirstChild("WsprNoMatch")
+	if total > 0 and shown == 0 and q ~= "" then
+		if not none then
+			none = U.Text({ Parent = list, Name = "WsprNoMatch", Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted,
+				TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 100000 })
+		end
+		none.Text = 'Nothing matches "' .. q .. '"'
+		none.Visible = true
+	elseif none then
+		none.Visible = false
+	end
+end
+-- a filter box placed in a section header, right after its title (and its "?")
+function U.SectionFilter(section, title, hasHelp, onChange)
+	return U.Filter(section, onChange, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, U.TextWidth(string.upper(title), 11, T.Bold) + (hasHelp and 32 or 12), 0.5, 0) })
+end
+App.Filters = { Join = "", Replace = "", Types = "" }
 function U.Card(parent, order, props)
 	props = props or {}
 	props.Parent = parent
@@ -6859,12 +6970,16 @@ function U.Switch(parent, on, cb, small)
 	U.Corner(UDim.new(1, 0)).Parent = knob
 	local state = on and true or false
 	local anim = false
+	local glow
 	local function paint()
-		local t = anim and 0.2 or 0
-		U.Tween(sw, t, { BackgroundColor3 = state and T.Accent or T.Raised })
-		U.Tween(knob, t, { Position = UDim2.fromOffset(state and (W - K - 2) or 2, 2) })
+		local t = anim and 0.16 or 0
+		U.Tween(sw, t, { BackgroundColor3 = state and T.Accent or T.Raised }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		U.Tween(knob, t, { Position = UDim2.fromOffset(state and (W - K - 2) or 2, 2) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		if glow then glow(anim) end
 	end
 	Theme.Paint(sw, paint)
+	-- a soft accent glow under the track while it's on
+	glow = U.Glow(sw, function() return T.Accent end, small and 6 or 8, 0.62, function() return state end)
 	anim = true
 	sw.MouseButton1Click:Connect(function()
 		state = not state
@@ -7558,6 +7673,9 @@ function App.SideRow(order, title)
 	local r = U.Frame({ Parent = App.SideCard, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = order })
 	local dot = U.Frame({ Parent = r, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, Position = UDim2.new(0, 0, 0.5, -3), Size = UDim2.fromOffset(6, 6) })
 	U.Corner(UDim.new(1, 0)).Parent = dot
+	-- live (green / amber / red) dots glow softly in their own colour; grey ones don't
+	local glow = U.Glow(dot, function() return dot.BackgroundColor3 end, 6, 0.4, function() return dot.BackgroundColor3 ~= T.Muted end)
+	dot:GetPropertyChangedSignal("BackgroundColor3"):Connect(function() glow() end)
 	U.Text({ Parent = r, Text = title, Font = T.Font, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(13, 0), Size = UDim2.new(0.55, -13, 1, 0) })
 	local v = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0.45, 0, 1, 0) })
 	return { Dot = dot, Value = v }
@@ -7615,7 +7733,11 @@ function App.Go(name)
 	end
 	local item = App.Nav[name]
 	if item then
-		if changed then U.Tween(App.NavSel, 0.26, { Position = UDim2.fromOffset(0, item.Y) }) else App.NavSel.Position = UDim2.fromOffset(0, item.Y) end
+		if changed then
+			U.Tween(App.NavSel, 0.26, { Position = UDim2.fromOffset(0, item.Y) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		else
+			App.NavSel.Position = UDim2.fromOffset(0, item.Y)
+		end
 	end
 	App.PaintNav(changed)
 end
@@ -8449,7 +8571,7 @@ do
 
 	-- which towers: by type (saved), and single towers switched off this match
 	local ch = U.Panel(sc, 3, 6)
-	local _, cslot = U.Section(ch, "Choose which towers", 0, true,
+	local chSec, cslot = U.Section(ch, "Choose which towers", 0, true,
 		"Switch a tower type off and it's never put back (saved for every match). For a single tower, open it on the Towers page and switch off Replace this tower (this match only). Min money per type is on the Loadout page.")
 	U.Button(cslot, "Min money", "ghost", function() App.Go("Loadout") end, nil, 1)
 	U.Button(cslot, "All off", "ghost", function()
@@ -8462,6 +8584,7 @@ do
 		App.ARChooseSig = nil
 		App.Flash("Every tower is auto-replaced again", T.Good)
 	end, nil, 3)
+	U.SectionFilter(chSec, "Choose which towers", true, function(q) App.Filters.Replace = q U.FilterRows(App.ARChooseList, q) end)
 	App.ARChooseList = U.Frame({ Parent = ch, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.ARChooseList
 	App.ARChooseRows, App.ARChooseSig = {}, nil
@@ -8551,6 +8674,7 @@ function App.ARChooseUpdate()
 		local k = AR.Key(n)
 		local on = AR.Allowed(n)
 		local r = U.Frame({ Parent = App.ARChooseList, BackgroundColor3 = T.Raised, BackgroundTransparency = on and 0.5 or 0.75, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = i })
+		r:SetAttribute("WsprFilter", n)
 		U.Corner(10).Parent = r
 		U.HoverBorder(r)
 		App.RowStrip(r, on, 7, 24)
@@ -8580,6 +8704,7 @@ function App.ARChooseUpdate()
 		sw.LayoutOrder = 2
 		table.insert(App.ARChooseRows, r)
 	end
+	U.FilterRows(App.ARChooseList, App.Filters.Replace)
 end
 App.PageUpdate["Auto-replace"] = function()
 	App.ARChooseUpdate()
@@ -8893,7 +9018,8 @@ do
 	App.UQRows, App.UQSig = {}, nil
 	-- by tower type
 	local gp = U.Panel(sc, 3, 6)
-	U.Section(gp, "Upgrade by tower type", 0, nil, "Set the levels for a tower type and switch it on: every one of your towers of that type below those levels is queued, towers you place later too. Press Split to send some of them to another path, e.g. 1 Oil Derrick to 4-0 and All the rest to 0-4: towers join in the order you place them and keep their group. Saved for your next matches.")
+	local gpSec = U.Section(gp, "Upgrade by tower type", 0, nil, "Set the levels for a tower type and switch it on: every one of your towers of that type below those levels is queued, towers you place later too. Press Split to send some of them to another path, e.g. 1 Oil Derrick to 4-0 and All the rest to 0-4: towers join in the order you place them and keep their group. Saved for your next matches.")
+	U.SectionFilter(gpSec, "Upgrade by tower type", true, function(q) App.Filters.Types = q U.FilterRows(App.UQGroupList, q) end)
 	App.UQGroupList = U.Frame({ Parent = gp, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.UQGroupList
 	App.UQGroupRows, App.UQGroupSig = {}, nil
@@ -9028,6 +9154,7 @@ function App.RenderUQGroups()
 			local count = tonumber(g and g.Count) or 0   -- 0: all the rest
 			local W = math.max(44 + paths * 104 + 48, 300)   -- label, steppers, switch
 			local r = U.Frame({ Parent = App.UQGroupList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 96), LayoutOrder = order })
+			r:SetAttribute("WsprFilter", name)
 			U.Corner(10).Parent = r
 			local setStrip = App.RowStrip(r, g ~= nil and g.On == true, 7, 28, 6)
 			App.TowerIcon(r, name, 28, { Position = UDim2.fromOffset(14, 6) })
@@ -9121,6 +9248,7 @@ function App.RenderUQGroups()
 			table.insert(App.UQGroupRows, { Row = r, Sub = sub, Name = name, Id = id })
 		end
 	end
+	U.FilterRows(App.UQGroupList, App.Filters.Types)
 end
 App.PageUpdate.Upgrades = function()
 	-- tower types and their groups (rebuilt only when the list, the groups or the number of paths changes)
@@ -9209,6 +9337,7 @@ do
 		pcall(App.PageUpdate.Strategy)
 	end, 90, 3)
 	App.SRStop.Visible = false
+	U.Glow(App.SRRec, function() return T.Accent end, 12, 0.68)
 	-- while a replay runs
 	App.SRPause = U.Button(right, "Pause", nil, function()
 		local P = SR.Play
@@ -9281,6 +9410,7 @@ do
 		pcall(App.PageUpdate.Strategy)
 	end
 	local ib = U.Button(imp, "Import", "primary", doImport, 90)
+	U.Glow(ib, function() return T.Accent end, 12, 0.68)
 	ib.AnchorPoint = Vector2.new(1, 0)
 	ib.Position = UDim2.fromScale(1, 0)
 	App.SRStepsRev, App.SRSavedSig = nil, nil
@@ -9708,6 +9838,7 @@ if Live.Lobby then
 		pcall(App.PageUpdate["Auto join"])
 	end, 100, 2)
 	local _, wslot = U.OptionRow(hero, "Play", "Play Group (Matchmaking or Party), or Play Solo.", 2, 300)
+	U.Glow(App.AJJoin, function() return T.Accent end, 12, 0.68)
 	App.AJWaySet = U.Segmented(wslot, AJ.WAYS, AJ.WayOf(Cfg.JoinPick), function(way) App.AJWay(way) end, 300)
 	App.OptionSwitch(hero, "Join automatically", "In the lobby, Wspr joins what you picked below after the countdown.", "AutoJoin", 3,
 		function() AJ.Reset() pcall(App.PageUpdate["Auto join"]) end)
@@ -9722,6 +9853,7 @@ if Live.Lobby then
 
 	local pick = U.Panel(sc, 2, 4)
 	App.AJPickTitle = U.Section(pick, "What to join", 0)
+	U.SectionFilter(App.AJPickTitle, "What to join", false, function(q) App.Filters.Join = q U.FilterRows(App.AJList, q) end)
 	App.AJList = U.Frame({ Parent = pick, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.AJList
 
@@ -9835,6 +9967,7 @@ function App.AJRender()
 		local c, own = calls[label], mine[label]
 		local sel = Cfg.JoinPick == label
 		local row = U.Text({ Class = "TextButton", Parent = App.AJList, Text = "", BackgroundColor3 = sel and T.Accent or T.Raised, BackgroundTransparency = sel and 0.82 or 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
+		row:SetAttribute("WsprFilter", label)
 		U.Corner(10).Parent = row
 		U.HoverBorder(row)
 		local ring = U.Frame({ Parent = row, BackgroundColor3 = sel and T.Accent or T.Raised, BackgroundTransparency = sel and 0 or 1, Position = UDim2.new(0, 12, 0.5, -7), Size = UDim2.fromOffset(14, 14) })
@@ -9869,6 +10002,7 @@ function App.AJRender()
 			forget.Position = UDim2.new(1, -84, 0.5, -15)
 		end
 	end
+	U.FilterRows(App.AJList, App.Filters.Join)
 end
 App.AJHOW = {
 	Group = { "1. Pick Matchmaking or Party above, then press Teach next to the mode. Wspr shrinks to a small bar so you can reach the game's menus.\n2. Press what the bar asks, in order: PLAY GROUP, the Matchmaking or Party tab, Change mode, the mode, then Start Game. Wspr remembers each button and what it sends.\n3. It saves by itself after Start Game. Once is enough.",
@@ -10691,6 +10825,7 @@ do
 		App.PPSig = nil
 		App.Flash("Imported " .. res .. ". Press Use to switch to it.", T.Good)
 	end, 90)
+	U.Glow(ib, function() return T.Accent end, 12, 0.68)
 	ib.AnchorPoint = Vector2.new(1, 0)
 	ib.Position = UDim2.fromScale(1, 0)
 	App.PPRows, App.PPSig = {}, nil

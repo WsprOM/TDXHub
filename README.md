@@ -45,6 +45,17 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.13.6
+Smoother, with a little glow, and filters for the long lists.
+
+**Added**
+- **Filter boxes:** What to join (Auto join), Choose which towers (Auto-replace) and Upgrade by tower type (Upgrade queue) have a small Filter box in their header. Typing shows only the rows that match, as you type; the × clears it. When nothing matches, the list says so.
+
+**Changed**
+- **Switches** slide their knob and fade their colour in 0.16s (Quint, out).
+- **The sidebar's selection** slides to the page you pick (Quint, out).
+- **Soft glow:** Record, Join now and Import (Strategy and Profiles) have a soft accent glow behind them, switches glow while they're on, and the sidebar's Tower list and Remote hook dots glow in their colour while they're live.
+
 ### 1.13.5
 Less text, faster lists. Looks only: nothing Wspr does changed.
 
