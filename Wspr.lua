@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.13.3"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.13.4"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -388,7 +388,26 @@ function U.New(class, props, kids)
 	if parent then o.Parent = parent end
 	return o
 end
-function U.Corner(r) return U.New("UICorner", { CornerRadius = typeof(r) == "UDim" and r or UDim.new(0, r or 10) }) end
+-- corners: a sharp, tactical profile. Whatever radius the code asks for maps to three sizes: the window 8px,
+-- cards and rows 6px, buttons, inputs and badges 4px. Round things (UDim 1,0) stay round
+U.RADIUS = { Window = 8, Card = 6, Inner = 4 }
+-- telemetry text (numbers, live readouts, tags): monospace. bold needs the font family (FontFace); without it,
+-- the plain mono font
+function U.Mono(label, bold)
+	label.Font = T.Mono
+	if bold then
+		pcall(function() label.FontFace = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold) end)
+	end
+	return label
+end
+function U.Radius(r)
+	r = r or 10
+	if r >= 14 then return U.RADIUS.Window end
+	if r >= 9 then return U.RADIUS.Card end
+	if r >= 5 then return U.RADIUS.Inner end
+	return r
+end
+function U.Corner(r) return U.New("UICorner", { CornerRadius = typeof(r) == "UDim" and r or UDim.new(0, U.Radius(r)) }) end
 function U.Round(parent, r) U.Corner(r).Parent = parent return parent end
 function U.Stroke(tr, col, th)
 	return U.New("UIStroke", { Color = col or T.White, Transparency = tr or 0.92, Thickness = th or 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
@@ -6745,7 +6764,7 @@ function U.Segmented(parent, options, value, cb, width, order)
 			local sel = opt == value
 			b.BackgroundTransparency = sel and 0 or 1
 			b.TextColor3 = sel and T.Text or T.Sub
-			b.Font = sel and T.Bold or T.Font
+			if seg:GetAttribute("WsprMono") then U.Mono(b, sel) else b.Font = sel and T.Bold or T.Font end
 		end
 	end
 	for i, opt in ipairs(options) do
@@ -7154,9 +7173,9 @@ App.Content = U.Frame({ Parent = App.Win, Position = UDim2.fromOffset(App.SIDE +
 App.TitleBar = U.Text({ Class = "TextButton", Parent = App.Content, Text = "", Size = UDim2.new(1, 0, 0, App.TITLE), ZIndex = 5 })
 App.Status = U.Frame({ Parent = App.Content, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, App.BAR) })
 U.Line(App.Status, false, { BackgroundTransparency = 0.93 })
-App.StatusL = U.Text({ Parent = App.Status, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, RichText = true, Position = UDim2.fromOffset(20, 0), Size = UDim2.new(0.4, -20, 1, 0) })
+App.StatusL = U.Text({ Parent = App.Status, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, RichText = true, Position = UDim2.fromOffset(20, 0), Size = UDim2.new(0.4, -20, 1, 0) })
 App.StatusR = U.Text({
-	Parent = App.Status, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, RichText = true, TextXAlignment = Enum.TextXAlignment.Right,
+	Parent = App.Status, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, RichText = true, TextXAlignment = Enum.TextXAlignment.Right,
 	AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -18, 0, 0), Size = UDim2.new(0.6, -18, 1, 0),
 })
 
@@ -7786,7 +7805,7 @@ function App.NewRow()
 	r.Name = App.Cell(r.Btn, "", { Font = T.Font, TextSize = 14 })
 	r.Level = U.Frame({ Parent = r.Btn })
 	r.LevelT = U.Text({
-		Parent = r.Level, Text = "", Font = T.Bold, TextSize = 12, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center,
+		Parent = r.Level, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center,
 		BackgroundColor3 = T.White, BackgroundTransparency = 0.92, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0),
 		Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, TextTruncate = Enum.TextTruncate.None,
 	})
@@ -7951,14 +7970,14 @@ function App.RenderInspector(e)
 		App.QTarget = target
 		for p = 1, #lv do
 			local row = U.Frame({ Parent = qp, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = p })
-			U.Text({ Parent = row, Text = "Path " .. p, Font = T.Regular, TextSize = 13, TextColor3 = T.Sub, Size = UDim2.new(0, 60, 1, 0) })
+			U.Text({ Parent = row, Text = "P" .. p, Font = T.Mono, TextSize = 13, TextColor3 = T.Sub, Size = UDim2.new(0, 60, 1, 0) })
 			local right = U.Frame({ Parent = row, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.new(1, -60, 1, 0) })
 			U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
-			U.Text({ Parent = right, Text = tostring(lv[p]) .. "  →", Font = T.Regular, TextSize = 13, TextColor3 = T.Muted, Size = UDim2.fromOffset(0, 30), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 1 })
+			U.Text({ Parent = right, Text = tostring(lv[p]) .. "  →", Font = T.Mono, TextSize = 13, TextColor3 = T.Muted, Size = UDim2.fromOffset(0, 30), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 1 })
 			local val
 			local function show() val.Text = tostring(target[p]) val.TextColor3 = target[p] > lv[p] and T.AccentHi or T.Text end
 			U.Button(right, "-", nil, function() target[p] = math.max(lv[p], target[p] - 1) show() end, 30, 2)
-			val = U.Text({ Parent = right, Text = "", Font = T.Bold, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(26, 30), LayoutOrder = 3 })
+			val = U.Mono(U.Text({ Parent = right, Text = "", Font = T.Bold, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(26, 30), LayoutOrder = 3 }), true)
 			U.Button(right, "+", nil, function() target[p] = math.min(lv[p] + 10, target[p] + 1) show() end, 30, 4)
 			show()
 		end
@@ -8272,11 +8291,20 @@ do
 	local stats = U.Frame({ Parent = hero, Size = UDim2.new(1, 0, 0, 58), LayoutOrder = 2 })
 	U.New("UIGridLayout", { Parent = stats, CellSize = UDim2.new(0.25, -6, 0, 58), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder })
 	App.ARStat = {}
+	-- telemetry tiles: a 2px colour bar on top (Mint, your accent, Rose, Gold), a bold monospace counter, a small caps label
+	local TILE = {
+		Replaced = function() return T.FindAccent("Mint")[2] end, Upgrades = function() return T.Accent end,
+		Died = function() return T.FindAccent("Rose")[2] end, Sold = function() return T.FindAccent("Gold")[2] end,
+	}
 	for i, k in ipairs({ "Replaced", "Upgrades", "Died", "Sold" }) do
 		local c = U.Frame({ Parent = stats, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.4, LayoutOrder = i })
 		U.Corner(10).Parent = c
-		App.ARStat[k] = U.Text({ Parent = c, Text = "0", Font = T.Black, TextSize = 20, TextColor3 = T.Text, Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -24, 0, 24) })
-		U.Text({ Parent = c, Text = k == "Upgrades" and "Re-upgrades" or k, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(12, 32), Size = UDim2.new(1, -24, 0, 16) })
+		U.Hairline(c)
+		local bar = U.Frame({ Parent = c, BackgroundTransparency = 0, Position = UDim2.fromOffset(U.RADIUS.Card, 0), Size = UDim2.new(1, -U.RADIUS.Card * 2, 0, 2) })
+		bar:SetAttribute("WsprFixed", true)   -- its own colour: a theme change doesn't repaint it (the accent one is bound below)
+		Theme.Bind(bar, "BackgroundColor3", TILE[k])
+		App.ARStat[k] = U.Mono(U.Text({ Parent = c, Text = "0", Font = T.Black, TextSize = 22, TextColor3 = T.Text, Position = UDim2.fromOffset(12, 9), Size = UDim2.new(1, -24, 0, 24) }), true)
+		U.Text({ Parent = c, Text = string.upper(k == "Upgrades" and "Re-upgrades" or k), Font = T.Bold, TextSize = 10, TextColor3 = T.Muted, Position = UDim2.fromOffset(12, 36), Size = UDim2.new(1, -24, 0, 14) })
 	end
 
 	local opts = U.Panel(sc, 2, 10)
@@ -8824,11 +8852,11 @@ end
 function App.LevelStepper(parent, p, arr, order, changed)
 	local box = U.Frame({ Parent = parent, Size = UDim2.fromOffset(96, 30), LayoutOrder = order })
 	U.List(Enum.FillDirection.Horizontal, 4, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = box
-	U.Text({ Parent = box, Text = "P" .. p, Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(18, 30), LayoutOrder = 1 })
+	U.Text({ Parent = box, Text = "P" .. p, Font = T.Mono, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(18, 30), LayoutOrder = 1 })
 	local val
 	local function show() val.Text = tostring(arr[p]) val.TextColor3 = arr[p] > 0 and T.AccentHi or T.Sub end
 	U.Button(box, "-", nil, function() if arr[p] > 0 then arr[p] -= 1 show() changed() end end, 24, 2)
-	val = U.Text({ Parent = box, Text = "", Font = T.Bold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(18, 30), LayoutOrder = 3 })
+	val = U.Mono(U.Text({ Parent = box, Text = "", Font = T.Bold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(18, 30), LayoutOrder = 3 }), true)
 	U.Button(box, "+", nil, function() if arr[p] < UQ.PATH_MAX then arr[p] += 1 show() changed() end end, 24, 4)
 	show()
 	return box
@@ -9543,10 +9571,12 @@ if Live.Lobby then
 		function() AJ.Reset() pcall(App.PageUpdate["Auto join"]) end)
 	local _, dslot = U.OptionRow(hero, "Countdown", "Time to cancel before it joins.", 4, 180)
 	local cur = tostring(tonumber(Cfg.JoinDelay) or 10) .. "s"
-	U.Segmented(dslot, { "5s", "10s", "30s" }, cur, function(v)
+	local dset, dseg = U.Segmented(dslot, { "5s", "10s", "30s" }, cur, function(v)
 		Cfg.JoinDelay = tonumber((string.gsub(v, "s", ""))) or 10
 		Store.Save()
 	end, 170)
+	dseg:SetAttribute("WsprMono", true)   -- the countdown choices read as telemetry
+	dset(cur)
 
 	local pick = U.Panel(sc, 2, 4)
 	App.AJPickTitle = U.Section(pick, "What to join", 0)
@@ -10755,10 +10785,10 @@ do
 	local perf = U.Panel(sc, 4, 2)
 	U.Section(perf, "Performance  ·  last minute", 0)
 	App.AboutPerf = {
-		Frame = U.KV(perf, "Wspr's work per frame", "measuring...", 1),
-		Share = U.KV(perf, "Share of a 60 FPS frame", "", 2),
-		Worst = U.KV(perf, "Slowest moment", "", 3),
-		Sent = U.KV(perf, "Requests sent to the game", "", 4),
+		Frame = U.Mono((U.KV(perf, "Wspr's work per frame", "measuring...", 1))),
+		Share = U.Mono((U.KV(perf, "Share of a 60 FPS frame", "", 2))),
+		Worst = U.Mono((U.KV(perf, "Slowest moment", "", 3))),
+		Sent = U.Mono((U.KV(perf, "Requests sent to the game", "", 4))),
 	}
 	U.Text({ Parent = perf, Text = "Requests are placements, upgrades and abilities. Wspr sends nothing else. Glow on many towers costs some FPS while the window is open; hiding the window turns it off.",
 		Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 5 })

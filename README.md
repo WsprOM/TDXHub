@@ -45,6 +45,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.13.4
+A sharper, tactical look. Looks only: nothing Wspr does changed.
+
+**Changed**
+- **Sharper corners:** the window is 8px, cards and rows 6px, buttons, inputs and badges 4px. Round things (dots, toggles) stay round.
+- **Monospace readouts:** numbers and live readouts use Roboto Mono: the status bar (wave, cash, towers, hook, keybind), the About tab's performance figures, upgrade paths and levels (P1, P2 and the level numbers in the group steppers, the tower panel and the towers table), and Auto join's 5s / 10s / 30s countdown. Headings and descriptions keep Builder Sans.
+- **Auto replace counters:** the Replaced, Re-upgrades, Died and Sold tiles each have a 2px colour bar on top (Mint, your accent, Rose, Gold), a bold 22px monospace counter and a small uppercase label.
+
 ### 1.13.3
 A glass look for the window. Looks only: nothing Wspr does changed.
 
