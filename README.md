@@ -49,6 +49,10 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 **Fixed**
 - **The bar cut off the step to do** while teaching the map screen (and long auto join steps). The bar now grows to fit its text (at least 620px, never wider than the screen, in 40px steps so the countdown doesn't make it twitch), and anything still too long ends in "...". The map screen steps are shorter too ("step 1/6: press the vote-for-new-maps button (Skip if none)").
 
+**Changed**
+- **Voting with E at a map screen:** teaching the map screen takes an E press at a map's screen as the vote (and for voting for new maps and Ready too), not only a click on a Vote button. Wspr then finds the other map screens like it, reads which map each one shows, and presses E on the right one (it holds E as long as the prompt asks). Clicking still works for anything that's a button. Teach it again to switch the vote to E.
+- If the map screen never goes away (screens left standing in the world), Wspr stops looking after 90 seconds, so auto-play isn't held up.
+
 ### 1.16.0
 Map vote: auto join, the map and auto-play now work as one farm.
 

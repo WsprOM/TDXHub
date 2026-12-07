@@ -6247,12 +6247,12 @@ App.MV = { Rerolls = 0, MAX_REROLL = 6, Why = nil }
 do
 local MV = App.MV
 MV.STAGES = {
-	{ Key = "Change", Say = "press the vote-for-new-maps button (Skip if none)" },
+	{ Key = "Change", Say = "vote for new maps: click it or press E (Skip if none)" },
 	{ Key = "Choose", Say = "press the VIP choose-map button (Skip if no VIP)" },
 	{ Key = "Search", Say = "click the map search box", Box = true },
 	{ Key = "Pick", Say = "click a map in the list" },
-	{ Key = "Vote", Say = "press Vote on a map card" },
-	{ Key = "Ready", Say = "press Ready" },
+	{ Key = "Vote", Say = "vote for a map: press E at its screen, or click Vote" },
+	{ Key = "Ready", Say = "Ready: click it or press E" },
 }
 function MV.Taught() return type(Cfg.MapScreen) == "table" and Cfg.MapScreen or nil end
 -- "Crossroads", "Cross-roads " -> "crossroads"
@@ -6272,9 +6272,11 @@ end
 function MV.Texts(inst)
 	local out = { inst.Name }
 	if inst:IsA("TextLabel") or inst:IsA("TextButton") then table.insert(out, inst.Text) end
+	if inst:IsA("ProximityPrompt") then table.insert(out, inst.ObjectText) table.insert(out, inst.ActionText) end
 	for _, d in ipairs(inst:GetDescendants()) do
 		if #out >= 40 then break end
-		if d:IsA("TextLabel") or d:IsA("TextButton") then table.insert(out, d.Text) end
+		if d:IsA("TextLabel") or d:IsA("TextButton") then table.insert(out, d.Text)
+		elseif d:IsA("ProximityPrompt") then table.insert(out, d.ObjectText) end
 	end
 	return out
 end
@@ -6301,6 +6303,82 @@ function MV.Walk(id, depth)
 		if #level == 0 then break end
 	end
 	return level
+end
+-- the map screens in the world: an E press (a ProximityPrompt) is saved by its place under workspace and its words
+function MV.PromptId(p)
+	local names, cur = {}, p
+	while cur and cur ~= workspace and cur ~= game do
+		table.insert(names, 1, cur.Name)
+		cur = cur.Parent
+	end
+	if cur ~= workspace then return nil end
+	return { Prompt = true, Path = names, Name = p.Name, Action = p.ActionText, Text = "E: " .. tostring(p.ActionText) .. (p.ObjectText ~= "" and (" " .. p.ObjectText) or "") }
+end
+-- the taught prompt and the ones like it (the other map screens). deep: search the whole world (slow: now and then)
+function MV.Prompts(id, deep)
+	local base
+	local level = { workspace }
+	for i = 1, #id.Path do
+		local nxt = {}
+		for _, inst in ipairs(level) do
+			for _, c in ipairs(inst:GetChildren()) do if c.Name == id.Path[i] then table.insert(nxt, c) end end
+		end
+		level = nxt
+		if #level == 0 then break end
+	end
+	for _, o in ipairs(level) do if o:IsA("ProximityPrompt") then base = o break end end
+	local all = {}
+	if base then
+		local root = base.Parent
+		for _ = 1, 6 do
+			if not root or root == game then break end
+			all = {}
+			for _, d in ipairs(root:GetDescendants()) do
+				if d:IsA("ProximityPrompt") and d.Name == base.Name and d.ActionText == base.ActionText then table.insert(all, d) end
+			end
+			if #all >= 2 or root == workspace then break end
+			root = root.Parent
+		end
+		if #all == 0 then all = { base } end
+	elseif deep then
+		for _, d in ipairs(workspace:GetDescendants()) do
+			if d:IsA("ProximityPrompt") and d.Name == id.Name and d.ActionText == id.Action then table.insert(all, d) end
+		end
+	end
+	local on = {}
+	for _, p in ipairs(all) do if p.Enabled and p:IsDescendantOf(workspace) then table.insert(on, p) end end
+	return on
+end
+-- a button on screen, or a prompt that can be used
+function MV.Live(x)
+	if not x then return false end
+	if x:IsA("ProximityPrompt") then return x.Enabled and x:IsDescendantOf(workspace) end
+	return VS.Shown(x)
+end
+-- press it: a button's click, or a prompt's E (held as long as it asks)
+function MV.Act(x)
+	if x:IsA("ProximityPrompt") then
+		if typeof(fireproximityprompt) == "function" and pcall(fireproximityprompt, x) then Perf.Sent() return true end
+		local ok = pcall(function()
+			x:InputHoldBegin()
+			task.wait((tonumber(x.HoldDuration) or 0) + 0.05)
+			x:InputHoldEnd()
+		end)
+		if ok then Perf.Sent() end
+		return ok
+	end
+	return MV.Click(x)
+end
+-- one taught thing again: a button or a prompt
+function MV.FindOne(id, deep)
+	if type(id) ~= "table" then return nil end
+	if id.Prompt then return MV.Prompts(id, deep)[1] end
+	return AJ.FindButton(id)
+end
+-- what you vote with on the map screen: the cards' Vote buttons, or the map screens' prompts
+function MV.Voters(id, deep)
+	if type(id) == "table" and id.Prompt then return MV.Prompts(id, deep) end
+	return MV.Cards(id, deep)
 end
 -- the Vote buttons of the map cards on screen (the taught one and the ones like it next to it)
 -- the taught button by its path only (cheap enough to look twice a second)
@@ -6336,7 +6414,7 @@ end
 function MV.CardOf(b, all)
 	local card, cur = b, b.Parent
 	for _ = 1, (#all >= 2 and 5 or 2) do   -- one card only: don't climb into the frame that holds every map
-		if not cur or cur:IsA("LayerCollector") then break end
+		if not cur or cur == workspace or cur:IsA("LayerCollector") then break end
 		for _, o in ipairs(all) do if o ~= b and o:IsDescendantOf(cur) then return card end end
 		card, cur = cur, cur.Parent
 	end
@@ -6348,14 +6426,14 @@ function MV.Click(b)
 end
 -- the map is on a card: vote for it, then Ready
 function MV.VoteFor(map, taught)
-	local all = MV.Cards(taught.Vote, true)
+	local all = MV.Voters(taught.Vote, true)
 	for _, b in ipairs(all) do
-		if MV.Has(MV.CardOf(b, all), map) then
+		if MV.Has(b, map) or MV.Has(MV.CardOf(b, all), map) then
 			MV.Why = "voting for " .. map
-			MV.Click(b)
+			MV.Act(b)
 			task.wait(0.7)
-			local ready = taught.Ready and AJ.FindButton(taught.Ready)
-			if ready and VS.Shown(ready) then MV.Click(ready) end
+			local ready = MV.FindOne(taught.Ready, true)
+			if MV.Live(ready) then MV.Act(ready) else ready = nil end
 			MV.Voted = true
 			MV.Why = "voted for " .. map .. (ready and " and pressed Ready" or "")
 			Con.Log("INFO", "map vote: " .. MV.Why)
@@ -6396,10 +6474,10 @@ function MV.FindPick(id, map)
 end
 -- VIP: choose the map, search it, pick it. true once it's picked (then it's on the left card)
 function MV.Vip(map, taught)
-	local c = AJ.FindButton(taught.Choose)
-	if not (c and VS.Shown(c)) then return false, "the VIP choose button isn't on screen" end
+	local c = MV.FindOne(taught.Choose, true)
+	if not MV.Live(c) then return false, "the VIP choose button isn't on screen" end
 	MV.Why = "VIP: choosing " .. map
-	MV.Click(c)
+	MV.Act(c)
 	task.wait(0.9)
 	if taught.Search then
 		local box = MV.FindBox(taught.Search)
@@ -6420,11 +6498,11 @@ function MV.Run(map, taught)
 		Con.Log("INFO", "map vote: VIP didn't work (" .. tostring(why or "it didn't show on a card") .. ")")
 	end
 	if taught.Change and MV.Rerolls < MV.MAX_REROLL then
-		local b = AJ.FindButton(taught.Change)
-		if b and VS.Shown(b) then
+		local b = MV.FindOne(taught.Change, true)
+		if MV.Live(b) then
 			MV.Rerolls += 1
 			MV.Why = map .. " isn't on the cards - voting for new maps (" .. MV.Rerolls .. " of " .. MV.MAX_REROLL .. ")"
-			MV.Click(b)
+			MV.Act(b)
 			task.wait(3)   -- the new cards come in
 			return
 		end
@@ -6444,7 +6522,7 @@ function MV.Step()
 	if Live.Lobby or MV.Done or not (Cfg.MapVote and taught and taught.Vote) then MV.Up = false return end
 	local deep = os.clock() - (MV.DeepAt or 0) > 4
 	if deep then MV.DeepAt = os.clock() end
-	local cards = MV.Cards(taught.Vote, deep)
+	local cards = MV.Voters(taught.Vote, deep)
 	if #cards == 0 then
 		MV.Up = false
 		if MV.Seen then
@@ -6456,6 +6534,14 @@ function MV.Step()
 		else
 			MV.Why = "waiting for the map screen"
 		end
+		return
+	end
+	-- a map screen that never goes away (screens left standing in the world): stop after 90s so auto-play can go
+	MV.SeenAt = MV.SeenAt or os.clock()
+	if os.clock() - MV.SeenAt > 90 then
+		MV.Done, MV.Up = true, false
+		MV.Why = MV.Voted and MV.Why or "the map screen stayed up - stopped looking"
+		if MV.Min then MV.Min = nil if App.Minimized then App.Restore() end end
 		return
 	end
 	MV.Seen, MV.Up = true, true
@@ -6564,6 +6650,18 @@ function MV.OnClick(pos)
 	t.LastHit, t.LastClick = hit, now
 	st.Id = id
 	Con.Log("INFO", "map vote: " .. st.Key .. " is " .. AJ.Short(id.Text) .. " (" .. table.concat(id.Path, ".") .. ")")
+	MV.Advance()
+end
+function MV.OnPrompt(p)
+	local t = MV.Teaching
+	if not t or t.Cur > #t.Stages then return end
+	local st = t.Stages[t.Cur]
+	if st.Box or st.Key == "Pick" or st.Key == "Choose" then return end
+	local id = MV.PromptId(p)
+	if not id then return end
+	t.LastHit, t.LastClick = p, os.clock()
+	st.Id = id
+	Con.Log("INFO", "map vote: " .. st.Key .. " is " .. id.Text .. " (workspace." .. table.concat(id.Path, ".") .. ")")
 	MV.Advance()
 end
 function MV.TeachTick()
@@ -14471,6 +14569,14 @@ if not Live.Lobby then
 			local ok, err = pcall(App.MV.OnClick, Vector2.new(input.Position.X, input.Position.Y))
 			if not ok then Con.Log("WARN", "map vote: " .. tostring(err)) end
 		end
+	end)
+	-- ...or the E you press at a map screen
+	pcall(function()
+		On(S.ProximityPromptService.PromptTriggered, function(prompt)
+			if not App.MV.Teaching then return end
+			local ok, err = pcall(App.MV.OnPrompt, prompt)
+			if not ok then Con.Log("WARN", "map vote: " .. tostring(err)) end
+		end)
 	end)
 end
 if Live.Lobby then
