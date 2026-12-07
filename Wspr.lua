@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.4"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.5"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -2836,6 +2836,7 @@ function SR.Stop(name)
 	if not rec or #rec.Steps == 0 then return nil end
 	rec.Started = nil
 	rec.Mode = rec.Mode or BL.ModeNow()
+	rec.Join = rec.Join or BL.JoinNow()
 	local waves = 0
 	for _, s in ipairs(rec.Steps) do if type(s.Wave) == "number" and s.Wave > waves then waves = s.Wave end end
 	rec.Waves = waves
@@ -3738,7 +3739,7 @@ function SR.Export(rec)
 			table.insert(steps, { "a", s.Ref, s.Remote, s.Method, tonumber(s.N) or 0, args, tonumber(s.Idx) or 1, w, s.Model and 1 or 0, s.Label or "" })
 		end
 	end
-	local data = { v = 1, n = rec.Name, m = rec.Map, o = rec.Mode, w = rec.Waves or 0, c = rec.Created or "", s = steps }
+	local data = { v = 1, n = rec.Name, m = rec.Map, o = rec.Mode, j = rec.Join, w = rec.Waves or 0, c = rec.Created or "", s = steps }
 	return SR.CODE_PREFIX .. SR.B64(S.HttpService:JSONEncode(data))
 end
 -- a code -> a strategy ready to save, or nil + why
@@ -3765,6 +3766,7 @@ function SR.Decode(code)
 	rec.Map = text(data.m, 60) or "unknown map"
 	rec.Created = text(data.c, 20) or ""
 	rec.Mode = text(data.o, 60)
+	rec.Join = text(data.j, 60)
 	for i, a in ipairs(data.s) do
 		if type(a) ~= "table" then return nil, "step " .. i .. " is damaged" end
 		local k = a[1]
@@ -3917,6 +3919,13 @@ function BL.ModeNow()
 	if type(j) == "table" and type(j.Pick) == "string" and tonumber(j.At) and os.time() - j.At < 600 then return j.Pick end
 	return nil
 end
+-- how this match was joined, when Wspr's auto join did it in the last 15 minutes: "Matchmaking · Easy",
+-- "Party · Elite", "Survival · Easy" (Solo). Saved with strategies, so Auto in the lobby joins the same way
+function BL.JoinNow()
+	local j = Cfg.LastJoin
+	if type(j) == "table" and type(j.Pick) == "string" and tonumber(j.At) and os.time() - j.At < 900 then return j.Pick end
+	return nil
+end
 -- the game speed, when the game shows it as an attribute (otherwise it's known from your speed clicks)
 function BL.SpeedNow()
 	for _, holder in ipairs({ workspace, S.ReplicatedStorage, workspace:FindFirstChild("Game") or false }) do
@@ -4013,7 +4022,7 @@ function BL.Begin()
 	pcall(Reg.Rebuild)
 	local rec = {
 		Version = 1, Battle = true, Id = os.date("%Y%m%d%H%M%S") .. "-" .. tostring(math.random(1000, 9999)),
-		Map = SR.MapName(), Mode = BL.ModeNow(), Place = game.PlaceId, Started = os.clock(), Created = os.date("%Y-%m-%d %H:%M"),
+		Map = SR.MapName(), Mode = BL.ModeNow(), Join = BL.JoinNow(), Place = game.PlaceId, Started = os.clock(), Created = os.date("%Y-%m-%d %H:%M"),
 		Steps = {}, WaveLog = {}, SpeedLog = {}, Loadout = table.clone(AR.Loadout), Players = #S.Players:GetPlayers(), Waves = 0, Duration = 0,
 	}
 	BL.R = SR.NewRecorder(rec)
@@ -4046,6 +4055,7 @@ function BL.Tick()
 	local rec = R.Rec
 	if rec.Map == "unknown map" then rec.Map = SR.MapName() end
 	if not rec.Mode then rec.Mode = BL.ModeNow() end
+	if not rec.Join then rec.Join = BL.JoinNow() end
 	if #rec.Loadout == 0 and #AR.Loadout > 0 then rec.Loadout = table.clone(AR.Loadout) end
 	local d = App.Data or {}
 	local w, secs = tonumber(d.Wave), BL.Secs()
@@ -4123,7 +4133,7 @@ function BL.ToStrategy(b)
 	if #steps == 0 then return nil, "nothing was placed, upgraded or sold in this battle" end
 	local waves = 0
 	for _, st in ipairs(steps) do if type(st.Wave) == "number" and st.Wave > waves then waves = st.Wave end end
-	local rec = { Version = 1, Map = b.Map, Mode = b.Mode, Place = b.Place, Created = b.Created, Steps = steps, Waves = waves, FromBattle = true }
+	local rec = { Version = 1, Map = b.Map, Mode = b.Mode, Join = b.Join, Place = b.Place, Created = b.Created, Steps = steps, Waves = waves, FromBattle = true }
 	rec.Name = SR.FreeName(BL.Title(b) .. "  ·  " .. tostring(b.Created or ""))
 	table.insert(SR.Saved, 1, rec)
 	SR.Write()
@@ -5361,8 +5371,9 @@ end
 function AJ.Target()
 	if not (Cfg.JoinFollowAuto and Cfg.AutoPlay) then return Cfg.JoinPick end
 	SR.Load()
-	local mode
-	for _, r in ipairs(SR.Saved) do if r.Name == Cfg.AutoPlay then mode = r.Mode end end
+	local mode, join
+	for _, r in ipairs(SR.Saved) do if r.Name == Cfg.AutoPlay then mode, join = r.Mode, r.Join end end
+	if type(join) == "string" and AJ.Get(join) then return join end   -- Matchmaking / Party / Solo as it was played
 	if type(mode) ~= "string" or mode == "" then return Cfg.JoinPick end
 	if AJ.Get(mode) and AJ.WayOf(mode) == AJ.WayOf(Cfg.JoinPick) then return mode end
 	local label = AJ.LabelFor(AJ.WayOf(Cfg.JoinPick), AJ.ModeOf(mode))
@@ -10467,7 +10478,20 @@ App.PageUpdate.Strategy = function()
 	App.SRLearn.Text = SR.SpeedTeach and "Done" or (SR.SpeedFmt() and "Learn again" or "Learn")
 	SR.Load()
 	if App.MVStatus then App.MVStatus.Text = "Map vote: " .. App.MV.Status() end
-	App.SRAutoText.Text = Cfg.AutoPlay and ("Auto-play: " .. Cfg.AutoPlay .. " starts by itself at the start of every match" .. (Cfg.AutoPlayMap and " on its own map." or ".") .. " Press Auto again to stop.")
+	App.SRAutoLobby = nil
+	if Live.Lobby and Cfg.AutoPlay and App.SRAutoText then
+		local rec
+		for _, r in ipairs(SR.Saved) do if r.Name == Cfg.AutoPlay then rec = r end end
+		if rec then
+			local bits = { "Auto: " .. rec.Name }
+			table.insert(bits, Cfg.JoinFollowAuto and ("joins " .. AJ.Target()) or "auto join uses your pick")
+			if type(rec.Map) == "string" and rec.Map ~= "unknown map" then table.insert(bits, (Cfg.MapVote and "votes for " or "map vote off: ") .. rec.Map) end
+			local miss = App.MissingTowers(rec)
+			if miss and #miss > 0 then table.insert(bits, "NOT EQUIPPED: " .. table.concat(miss, ", ")) end
+			App.SRAutoLobby = table.concat(bits, "  ·  ")
+		end
+	end
+	App.SRAutoText.Text = (Live.Lobby and Cfg.AutoPlay and App.SRAutoLobby) and App.SRAutoLobby or Cfg.AutoPlay and ("Auto-play: " .. Cfg.AutoPlay .. " starts by itself at the start of every match" .. (Cfg.AutoPlayMap and " on its own map." or ".") .. " Press Auto again to stop.")
 		or "Auto-play is off. Press Auto on a strategy to play it by itself at the start of every match."
 	local keys = { tostring(Cfg.AutoPlay) }
 	for _, r in ipairs(SR.Saved) do table.insert(keys, r.Name .. #r.Steps) end
@@ -10496,9 +10520,18 @@ App.PageUpdate.Strategy = function()
 				if Cfg.AutoPlay == r.Name then
 					Cfg.AutoPlay = false
 					App.Flash("Auto-play is off", T.Sub)
+					-- in the lobby: auto join stops too if Auto switched it on
+					if Live.Lobby and App.AutoJoinedOn and Cfg.AutoJoin then App.AutoJoinedOn = nil App.SetOption("AutoJoin", false) end
 				else
 					Cfg.AutoPlay = r.Name
-					App.Flash(r.Name .. " will play by itself at the start of every match", T.Good)
+					if Live.Lobby then
+						Store.Save()
+						App.AutoFarm(r)
+					else
+						App.Flash(r.Name .. " will play by itself at the start of every match", T.Good)
+						local miss = App.MissingTowers(r)
+						if miss and #miss > 0 then task.delay(0.4, function() App.Flash("Not equipped: " .. table.concat(miss, ", ") .. ". The replay skips " .. (#miss == 1 and "it." or "them."), T.Warn) end) end
+					end
 				end
 				Store.Save()
 				App.SRSavedSig = nil
@@ -10898,6 +10931,49 @@ function App.AJStartTeach(label, opts)
 	end
 	pcall(App.PageUpdate["Auto join"])
 	return true
+end
+-- the towers a strategy places that aren't in your loadout. nil: your loadout can't be read here (can't tell)
+function App.MissingTowers(r)
+	if AR.LoadoutFrom == "not scanned yet" then pcall(AR.ScanLoadout) end   -- after that the lobby / match loops keep it fresh
+	if #AR.Loadout == 0 or AR.LoadoutFrom == "not found yet" or AR.LoadoutFrom == "towers you've placed" then return nil end
+	local out, seen = {}, {}
+	for _, st in ipairs(type(r) == "table" and type(r.Steps) == "table" and r.Steps or {}) do
+		if st.K == "place" and type(st.Tower) == "string" and not seen[AR.Key(st.Tower)] then
+			seen[AR.Key(st.Tower)] = true
+			if not SR.InLoadout(st.Tower) then table.insert(out, st.Tower) end
+		end
+	end
+	return out
+end
+-- Auto pressed in the lobby: follow this strategy. Auto join joins its mode (the way it was played: Matchmaking,
+-- Party or Solo), the map vote votes for its map, then it plays. Says what it will do, and which towers are missing
+function App.AutoFarm(r)
+	App.SetOption("JoinFollowAuto", true)
+	local mapKnown = type(r.Map) == "string" and r.Map ~= "" and r.Map ~= "unknown map"
+	if mapKnown then App.SetOption("MapVote", true) end
+	local label = AJ.Target()
+	local ok, why = AJ.Get(label)
+	if ok then
+		App.AutoJoinedOn = not Cfg.AutoJoin
+		App.SetOption("AutoJoin", true)
+		AJ.Reset()
+		App.Flash("Auto: " .. r.Name .. ". Joins " .. label .. (mapKnown and (", votes for " .. r.Map) or "") .. ", then plays it. Joining in "
+			.. (tonumber(Cfg.JoinDelay) or 10) .. "s (Cancel on the Auto join page).", T.Good)
+	else
+		App.Flash("Auto: " .. r.Name .. " is set, but Wspr can't join " .. tostring(label) .. " yet (" .. tostring(why) .. "). Teach it first (Teach, Game modes).", T.Warn)
+	end
+	if r.Join == nil and (type(r.Mode) ~= "string" or r.Mode == "") then
+		Con.Event("info", "Auto: " .. r.Name .. " doesn't say which mode it was played in, so auto join uses your pick (" .. Cfg.JoinPick .. ")")
+	end
+	local miss = App.MissingTowers(r)
+	if miss and #miss > 0 then
+		local text = "Not equipped: " .. table.concat(miss, ", ") .. ". Equip " .. (#miss == 1 and "it" or "them") .. " before the match, or the replay skips " .. (#miss == 1 and "it" or "them") .. "."
+		task.delay(0.4, function() App.Flash(text, T.Warn) end)
+		Con.Event("warn", "Auto: " .. r.Name .. ": " .. text)
+	elseif miss == nil then
+		Con.Log("INFO", "auto: couldn't read your loadout here, so the towers weren't checked")
+	end
+	pcall(App.PageUpdate["Auto join"])
 end
 -- stop a join (the page's Cancel and the bar's): the window comes back if joining folded it
 function App.AJCancelJoin()
@@ -13208,6 +13284,7 @@ function App.LobbyTick()
 	local okJ, errJ = pcall(AJ.Step)
 	if not okJ then Con.Log("WARN", "auto join: " .. tostring(errJ)) end
 	pcall(App.JoinCheck)
+	if Cfg.AutoPlay and os.clock() - (AR.LoadoutScanAt or -math.huge) > 15 then task.spawn(AR.ScanLoadout) end
 	pcall(App.UpdateHud)
 	local sep = '<font color="' .. T.Hex(T.Muted) .. '">   ·   </font>'
 	App.StatusL.Text = "Lobby" .. sep .. U.Esc(AJ.Why or "")

@@ -45,6 +45,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.5
+Auto in the lobby starts the whole farm.
+
+**Added**
+- **Auto on a strategy, in the lobby,** now sets everything up for it: auto join follows it (Follow the Auto-play strategy), the map vote is switched on for its map, and Join automatically starts the countdown. A message says what it will do: "Joins Party · Easy, votes for Cow Annoyance, then plays it". Pressing Auto again switches it off (and stops auto join if Auto had switched it on). If Wspr can't join that mode yet, it says so and asks you to teach it.
+- **Strategies remember how they were joined:** Matchmaking, Party or Solo and the mode ("Party · Easy"), when Wspr's auto join made the join (new recordings and battles from now on, and share codes carry it). Auto join uses exactly that. Older strategies use their mode the way you picked on the Auto join page.
+- **Towers that aren't equipped:** pressing Auto checks the strategy's towers against your loadout and warns "Not equipped: Medic, Accelerator. Equip them before the match, or the replay skips them." In the lobby the Strategy page's Auto line shows how it joins, the map it votes for, and NOT EQUIPPED towers, kept up to date while you change your loadout. If your loadout can't be read, nothing is checked (the console says so).
+
 ### 1.16.4
 **Fixed**
 - **The map vote pressed E on the board next to the map.** After finding the board with the map's name, Wspr took the first E it found in the folder that holds all the boards, which could be the neighbour's. Now it takes the E closest to the board with the name (only the room's "Vote" prompts when they say so), and the console (F9) logs which one and how far it is.
