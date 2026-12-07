@@ -45,6 +45,15 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.15
+Nothing Wspr tells you is cut off any more.
+
+**Changed**
+- **The bar grows to fit what it says,** always (not only while teaching or joining): wider first, and past 900px (or your screen's width) it wraps onto more lines and grows taller. Steps, the map vote, joining, equipping: every message shows in full.
+- **Messages (the pop-ups at the top right) are as tall as their text,** and a long one stays up longer (up to 12s).
+- **Teaching the inventory button says plainly what to do** on the bar: "TEACH THE INVENTORY BUTTON - Click your loadout (the tower slots on your screen) or whatever opens the inventory. Wspr saves it once the inventory opens, then you can close it (54s left)". It says when a click didn't open it, and the bar has Cancel.
+- The bar shows EQUIP and what it's doing while Wspr equips towers.
+
 ### 1.16.14
 Teach Wspr how to open your inventory.
 

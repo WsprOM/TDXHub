@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.14"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.15"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -555,6 +555,12 @@ end
 function U.TextWidth(text, size, font)
 	local ok, v = pcall(function() return S.TextService:GetTextSize(text, size, font, Vector2.new(2000, 100)).X end)
 	return ok and v or #text * size * 0.55
+end
+-- how tall text is when it wraps at this width
+function U.TextHeight(text, size, font, width)
+	local ok, v = pcall(function() return S.TextService:GetTextSize(text, size, font, Vector2.new(width, 10000)).Y end)
+	if ok and v then return v end
+	return math.ceil(#text * size * 0.55 / math.max(width, 1)) * (size + 3)
 end
 function U.Safe(label, cb, ...)
 	local ok, err = pcall(cb, ...)
@@ -7463,7 +7469,8 @@ do
 			Con.Log("INFO", "equip: that didn't open the inventory - waiting for the next click")
 			t.Id, t.At = nil, nil
 			t.Started = os.clock()
-			App.Flash("That didn't open the inventory: click the button that does", T.Warn)
+			t.Note = "That click didn't open the inventory - try again."
+			App.Flash("That click didn't open the inventory: click your loadout (or whatever opens it)", T.Warn)
 		end
 	end
 	-- the taught opener again, by its path (a button, or the picture you clicked)
@@ -13436,8 +13443,10 @@ App.ToastHolder = U.Frame({ Parent = App.ToastGui, AnchorPoint = Vector2.new(1, 
 App.ToastList = {}
 App.TOAST_H, App.TOAST_GAP = 62, 8
 function App.Restack()
-	for i, t in ipairs(App.ToastList) do
-		U.Tween(t.F, 0.3, { Position = UDim2.fromOffset(0, (i - 1) * (App.TOAST_H + App.TOAST_GAP)) })
+	local y = 0
+	for _, t in ipairs(App.ToastList) do
+		U.Tween(t.F, 0.3, { Position = UDim2.fromOffset(0, y) })
+		y += (t.H or App.TOAST_H) + App.TOAST_GAP
 	end
 end
 function App.DropToast(t)
@@ -13459,11 +13468,16 @@ function App.Flash(text, col)
 		top.Token += 1
 		local tok = top.Token
 		top.Bar.Size = UDim2.fromScale(1, 0)
-		U.Tween(top.Bar, 3.6, { Size = UDim2.new(0, 0, 0, 2) }, Enum.EasingStyle.Linear)
-		task.delay(3.6, function() if top.Token == tok then App.DropToast(top) end end)
+		U.Tween(top.Bar, top.Dur or 3.6, { Size = UDim2.new(0, 0, 0, 2) }, Enum.EasingStyle.Linear)
+		task.delay(top.Dur or 3.6, function() if top.Token == tok then App.DropToast(top) end end)
 		return
 	end
-	local f = U.Frame({ Parent = App.ToastHolder, BackgroundColor3 = T.Card, BackgroundTransparency = 0.04, Size = UDim2.new(1, 0, 0, App.TOAST_H), Position = UDim2.fromOffset(360, 0), ClipsDescendants = true })
+	-- as tall as the whole message (never cut off), and a long one stays up longer (up to 12s)
+	local holderW = App.ToastHolder.AbsoluteSize.X > 0 and App.ToastHolder.AbsoluteSize.X or 330
+	local textH = math.max(16, U.TextHeight(text, 12, T.Regular, holderW - 68))
+	local H = math.max(App.TOAST_H, 28 + textH + 12)
+	local dur = math.clamp(3.6 + #text / 30, 3.6, 12)
+	local f = U.Frame({ Parent = App.ToastHolder, BackgroundColor3 = T.Card, BackgroundTransparency = 0.04, Size = UDim2.new(1, 0, 0, H), Position = UDim2.fromOffset(360, 0), ClipsDescendants = true })
 	U.Corner(12).Parent = f
 	U.Stroke(0.88).Parent = f
 	local ring = U.Frame({ Parent = f, BackgroundColor3 = col, BackgroundTransparency = 0.82, Position = UDim2.new(0, 14, 0.5, -14), Size = UDim2.fromOffset(28, 28) })
@@ -13472,14 +13486,14 @@ function App.Flash(text, col)
 	U.Corner(UDim.new(1, 0)).Parent = dot
 	U.Text({ Parent = f, Text = "Wspr", Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(54, 10), Size = UDim2.new(1, -110, 0, 16) })
 	U.Text({ Parent = f, Text = os.date("%H:%M"), Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 11), Size = UDim2.fromOffset(50, 14) })
-	U.Text({ Parent = f, Text = text, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(54, 28), Size = UDim2.new(1, -68, 0, 30) })
+	U.Text({ Parent = f, Text = text, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(54, 28), Size = UDim2.new(1, -68, 0, textH + 2) })
 	local bar = U.Frame({ Parent = f, BackgroundColor3 = col, BackgroundTransparency = 0.3, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 2) })
-	local t = { F = f, Text = text, Bar = bar, Token = 1 }
+	local t = { F = f, Text = text, Bar = bar, Token = 1, H = H, Dur = dur }
 	table.insert(App.ToastList, 1, t)
 	while #App.ToastList > 4 do App.DropToast(App.ToastList[#App.ToastList]) end
 	App.Restack()
-	U.Tween(bar, 3.6, { Size = UDim2.new(0, 0, 0, 2) }, Enum.EasingStyle.Linear)
-	task.delay(3.6, function() if t.Token == 1 then App.DropToast(t) end end)
+	U.Tween(bar, dur, { Size = UDim2.new(0, 0, 0, 2) }, Enum.EasingStyle.Linear)
+	task.delay(dur, function() if t.Token == 1 then App.DropToast(t) end end)
 end
 
 --// ==========================================================
@@ -13489,7 +13503,7 @@ end
 App.MINI_W, App.MINI_H = 420, 38
 App.HudBar = U.Frame({ Parent = App.Root, BackgroundColor3 = T.White, BackgroundTransparency = 0.08, Size = UDim2.fromOffset(App.MINI_W, App.MINI_H), Visible = false, ZIndex = 20 })
 App.HudBar:SetAttribute("WsprFixed", true)
-U.Corner(UDim.new(1, 0)).Parent = App.HudBar
+U.Corner(UDim.new(0, App.MINI_H / 2)).Parent = App.HudBar   -- a pill, and a rounded card when long text makes it taller
 U.Hairline(App.HudBar)
 App.HudBarScale = U.New("UIScale", { Parent = App.HudBar, Scale = 1 })
 do
@@ -13498,7 +13512,7 @@ do
 	Theme.Bind(g, "Rotation", function() return T.BarAngle or 90 end)
 	-- the whole bar is the handle (the buttons on it sit above)
 	App.HudBarGrip = U.Text({ Class = "TextButton", Parent = App.HudBar, Text = "", Size = UDim2.fromScale(1, 1), ZIndex = 21 })
-	U.Logo(App.HudBar, 22, { Position = UDim2.fromOffset(9, 8) })
+	U.Logo(App.HudBar, 22, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0) })
 	local RIGHT = 6 + 72 + 6 + 72 + 6 + 26 + 8
 	App.HudBarText = U.Text({ Parent = App.HudBar, Text = "", RichText = true, Font = T.Mono, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(40, 0), Size = UDim2.new(1, -40 - RIGHT, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd })
 	App.HudRight = RIGHT
@@ -13565,6 +13579,7 @@ do
 			if AJ.Teaching and AJ.Teaching.Guided then AJ.SkipStage() pcall(App.UpdateMiniHud) end
 		end),
 		action("CANCEL", "danger", 2, 66, function()
+			if App.EQ.OpenTeaching then App.EQ.EndOpenTeach("Teaching cancelled") return end
 			if App.MV.Teaching then App.MV.CancelTeach() return end
 			if AJ.Teaching then App.AJCancelTeach() else App.AJCancelJoin() end
 		end),
@@ -13589,7 +13604,7 @@ function App.MiniHudHome()
 	local x, y = (vp.X - w) / 2, 12
 	local sp = Cfg.MiniHudPos
 	if type(sp) == "table" and type(sp[1]) == "number" and type(sp[2]) == "number" then x, y = sp[1], sp[2] end
-	return math.clamp(x, 0, math.max(0, vp.X - w)), math.clamp(y, 0, math.max(0, vp.Y - App.MINI_H))
+	return math.clamp(x, 0, math.max(0, vp.X - w)), math.clamp(y, 0, math.max(0, vp.Y - App.HudBar.Size.Y.Offset))
 end
 -- a glass shape that flies from one rectangle to another (the window into the bar, and back). At the end
 -- it fades away over what it turned into, so the swap doesn't pop
@@ -13626,7 +13641,7 @@ function App.Minimize()
 	pcall(App.UpdateMiniHud, true)   -- the right width first (it's wider while teaching auto join)
 	local x, y = App.MiniHudHome()
 	App.HudBar.Position = UDim2.fromOffset(x, y)
-	App.Morph(ap, as, Vector2.new(x, y), Vector2.new(App.HudBar.Size.X.Offset, App.MINI_H), U.RADIUS.Window, App.MINI_H / 2, 0.36, function()
+	App.Morph(ap, as, Vector2.new(x, y), Vector2.new(App.HudBar.Size.X.Offset, App.HudBar.Size.Y.Offset), U.RADIUS.Window, App.MINI_H / 2, 0.36, function()
 		if not App.Minimized then return end
 		App.HudBar.Visible = true
 		App.HudBarScale.Scale = 0.97
@@ -13660,7 +13675,7 @@ function App.ClampMiniHud(ease)
 	local vp = App.Root.AbsoluteSize
 	if vp.X <= 0 then return end
 	local p, w = App.HudBar.Position, App.HudBar.Size.X.Offset
-	local to = UDim2.fromOffset(math.clamp(p.X.Offset, 0, math.max(0, vp.X - w)), math.clamp(p.Y.Offset, 0, math.max(0, vp.Y - App.MINI_H)))
+	local to = UDim2.fromOffset(math.clamp(p.X.Offset, 0, math.max(0, vp.X - w)), math.clamp(p.Y.Offset, 0, math.max(0, vp.Y - App.HudBar.Size.Y.Offset)))
 	if to == p then return end
 	if ease then U.Tween(App.HudBar, 0.22, { Position = to }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out) else App.HudBar.Position = to end
 end
@@ -13683,7 +13698,7 @@ App.HudBarGrip.InputBegan:Connect(function(input)
 		-- settle where the pointer let go (kept on screen), and remember it
 		local vp = App.Root.AbsoluteSize
 		local p, w = d.Target or App.HudBar.Position, App.HudBar.Size.X.Offset
-		local x, y = math.clamp(p.X.Offset, 0, math.max(0, vp.X - w)), math.clamp(p.Y.Offset, 0, math.max(0, vp.Y - App.MINI_H))
+		local x, y = math.clamp(p.X.Offset, 0, math.max(0, vp.X - w)), math.clamp(p.Y.Offset, 0, math.max(0, vp.Y - App.HudBar.Size.Y.Offset))
 		U.Tween(App.HudBar, 0.2, { Position = UDim2.fromOffset(x, y) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 		Cfg.MiniHudPos = { x, y }
 		Store.Save()
@@ -13730,7 +13745,10 @@ function App.UpdateMiniHud(force)
 		state = col(P.State == "paused" and T.Warn or T.Good) .. (P.State == "paused" and "PAUSED " or "PLAY ") .. math.min(P.I or 0, n) .. "/" .. n .. "</font>"
 	elseif Live.Lobby then
 		if App.EQ.OpenTeaching then
-			state = col(T.Accent) .. "<b>TEACH</b> click what opens your inventory (your loadout)</font>"
+			local t = App.EQ.OpenTeaching
+			local left = math.max(0, math.ceil(60 - (os.clock() - t.Started)))
+			state = col(T.Accent) .. "<b>TEACH THE INVENTORY BUTTON</b></font>  " .. U.Esc(t.Id and "Got your click - waiting for the inventory to open..."
+				or ((t.Note and (t.Note .. " ") or "") .. "Click your loadout (the tower slots on your screen) or whatever opens the inventory. Wspr saves it once the inventory opens, then you can close it.")) .. mute .. "  (" .. left .. "s left)</font>"
 		elseif App.EQ.Busy then
 			state = col(T.Accent) .. "<b>EQUIP</b> " .. U.Esc(App.EQ.Why or "checking your towers") .. "</font>"
 		elseif AJ.Teaching and AJ.Why and AJ.Why ~= "" then
@@ -13747,26 +13765,38 @@ function App.UpdateMiniHud(force)
 	App.HudBarText.Text = table.concat(parts, mute .. "  ·  </font>")
 	-- teaching: Skip step and Cancel instead of the two switches. Joining: Cancel
 	local mvTeach = App.MV.Teaching ~= nil
-	local teaching = AJ.Teaching ~= nil or mvTeach
+	local eqTeach = App.EQ.OpenTeaching ~= nil
+	local teaching = AJ.Teaching ~= nil or mvTeach or eqTeach
 	local joining = not teaching and App.Joining()
 	if App.HudPills then for _, b in ipairs(App.HudPills) do b.Visible = not (teaching or joining) end end
 	if App.HudTeach then
 		App.HudTeach[1].Visible = mvTeach or (AJ.Teaching and AJ.Teaching.Guided and true) or false
 		App.HudTeach[2].Visible = teaching or joining
 	end
-	local w = App.MINI_W
-	if (Live.Lobby and (teaching or joining)) or mvTeach or (App.MV.Up and not App.MV.Done) then
-		-- as wide as its text needs (a step to do mustn't be cut off), in 40px steps so a ticking countdown
-		-- doesn't make it twitch; at least 620, never wider than the screen
-		local plain = string.gsub(App.HudBarText.Text, "<[^>]+>", "")
-		local need = 40 + U.TextWidth(plain, 12, T.Mono) + (App.HudRight or 196) + 16
-		w = math.max(620, math.ceil(need / 40) * 40)
-		local vp = App.Root.AbsoluteSize.X
-		if vp > 0 then w = math.min(w, math.floor(vp - 16)) end
+	-- always as big as its text needs, so nothing is cut off: wider (in 40px steps, so a ticking countdown
+	-- doesn't make it twitch; 620 at least for a step to do), and past 900px or the screen's width it wraps onto
+	-- more lines and grows taller
+	local plain = string.gsub(App.HudBarText.Text, "<[^>]+>", "")
+	local side = 40 + (App.HudRight or 196) + 16
+	local need = side + U.TextWidth(plain, 12, T.Mono)
+	local busy = (Live.Lobby and (teaching or joining)) or mvTeach or eqTeach or (App.MV.Up and not App.MV.Done) or App.EQ.Busy
+	local w = math.max(busy and 620 or App.MINI_W, math.ceil(need / 40) * 40)
+	local vp = App.Root.AbsoluteSize.X
+	local maxW = vp > 0 and math.min(900, math.floor(vp - 16)) or 900
+	local h = App.MINI_H
+	if w > maxW then
+		w = maxW
+		local textH = U.TextHeight(plain, 12, T.Mono, w - side + 16)
+		h = math.max(App.MINI_H, math.ceil((textH + 18) / 8) * 8)
 	end
-	if App.HudBar.Size.X.Offset ~= w then
-		if App.HudBar.Visible then U.Tween(App.HudBar, 0.25, { Size = UDim2.fromOffset(w, App.MINI_H) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-		else App.HudBar.Size = UDim2.fromOffset(w, App.MINI_H) end
+	local wrap = h > App.MINI_H
+	if App.HudBarText.TextWrapped ~= wrap then
+		App.HudBarText.TextWrapped = wrap
+		App.HudBarText.TextTruncate = wrap and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
+	end
+	if App.HudBar.Size.X.Offset ~= w or App.HudBar.Size.Y.Offset ~= h then
+		if App.HudBar.Visible then U.Tween(App.HudBar, 0.25, { Size = UDim2.fromOffset(w, h) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		else App.HudBar.Size = UDim2.fromOffset(w, h) end
 		task.delay(0.26, function() App.ClampMiniHud(true) end)
 	end
 end
