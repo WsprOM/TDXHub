@@ -7128,10 +7128,12 @@ if type(Cfg.WinPos) == "table" and #Cfg.WinPos == 4 and type(Cfg.WinPos[1]) == "
 	App.Holder.Position = UDim2.new(Cfg.WinPos[1], Cfg.WinPos[2], Cfg.WinPos[3], Cfg.WinPos[4])
 end
 App.Scale = U.New("UIScale", { Parent = App.Holder })
+-- the drop shadow. The window is glass now, so the shadow's fade must stay outside it: its 49px soft edge sits
+-- just past the window's edges (and a little lower, for depth); under the window it's one even shade
 App.Shadow = U.New("ImageLabel", {
 	Parent = App.Holder, BackgroundTransparency = 1, Image = "rbxassetid://6014261993", ImageColor3 = Color3.new(0, 0, 0),
 	ImageTransparency = 0.3, ScaleType = Enum.ScaleType.Slice, SliceCenter = Rect.new(49, 49, 450, 450),
-	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 10), Size = UDim2.new(1, 80, 1, 80),
+	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 6), Size = UDim2.new(1, 98, 1, 110),
 })
 -- glass: white under a theme gradient (so the gradient's colours are the window's colours), slightly see-through
 App.Win = U.Frame({ Parent = App.Holder, BackgroundColor3 = T.White, BackgroundTransparency = 0.08, Size = UDim2.fromScale(1, 1) })

@@ -53,6 +53,7 @@ A glass look for the window. Looks only: nothing Wspr does changed.
 - **Hairline borders:** a 1px white border at 0.93 on the window, the sidebar's edge and every card.
 - **Hover glow:** Auto join modes, tower rows, loadout cards, ability rows, Choose which towers rows, saved strategies, battles and profiles brighten their border to 0.78 and tint it toward your accent when you hover (0.15s). Tower table rows show their border only on hover.
 - **Top-edge light:** every section card has a soft 1px light along its top edge, fading out at both ends.
+- The window's drop shadow fades out entirely outside the window, so it never shows through the glass as a darker band.
 - All of it lives in the UI kit's glass helpers (`U.Hairline`, `U.HoverBorder`, `U.TopHighlight`) and the theme's `GlassTop` / `GlassBottom`, so themes and accents keep working.
 
 ### 1.13.2
