@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.15.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.15.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -4486,7 +4486,8 @@ function AJ.Score(call, label)
 	end
 	return score
 end
-function AJ.Teach(label)
+-- opts.Events: the mode is on the Events tab (one more step)
+function AJ.Teach(label, opts)
 	if not AR.Hooked() then return false, "teaching needs the remote hook, and this executor doesn't have one" end
 	label = tostring(label or "")
 	if label == "" then return false, "pick what you're about to join first" end
@@ -4496,7 +4497,8 @@ function AJ.Teach(label)
 	local t = { Label = label, Way = AJ.WayOf(label), Started = os.clock(), Calls = {}, Best = nil, Snap = snap }
 	if t.Way ~= "Solo" then
 		t.Guided, t.Cur, t.Pre, t.LastAct, t.Stages = true, 1, {}, os.clock(), {}
-		for i, st in ipairs(AJ.STAGES) do t.Stages[i] = { Key = st.Key, Calls = {} } end
+		t.Events = opts and opts.Events and true or false
+		for i, st in ipairs(AJ.StagesFor(t.Events)) do t.Stages[i] = { Key = st.Key, Calls = {} } end
 	end
 	AJ.Teaching = t
 	G.WsprTeach = true
@@ -4773,9 +4775,28 @@ AJ.STAGES = {
 	{ Key = "mode", Say = "pick %s" },
 	{ Key = "start", Say = "press Start Game" },
 }
+-- a mode from the Events tab (past event modes): one more step, after Change mode
+AJ.EVENTS_STAGE = { Key = "events", Say = "pick the EVENTS tab" }
+-- the steps for one teach
+function AJ.StagesFor(events)
+	local out = {}
+	for _, st in ipairs(AJ.STAGES) do
+		table.insert(out, st)
+		if events and st.Key == "change" then table.insert(out, AJ.EVENTS_STAGE) end
+	end
+	return out
+end
+-- is this join one from the Events tab?
+function AJ.IsEvent(label)
+	local c = AJ.Calls()[label]
+	if type(c) ~= "table" or type(c.Stages) ~= "table" then return false end
+	for _, st in ipairs(c.Stages) do if type(st) == "table" and st.Key == "events" then return true end end
+	return false
+end
 function AJ.StageSay(st, label)
 	local spec
 	for _, s in ipairs(AJ.STAGES) do if s.Key == st.Key then spec = s end end
+	if st.Key == AJ.EVENTS_STAGE.Key then spec = AJ.EVENTS_STAGE end
 	if not spec then return tostring(st.Key) end
 	if st.Key == "tab" then return string.format(spec.Say, string.upper(AJ.WayOf(label))) end
 	if st.Key == "mode" then return string.format(spec.Say, AJ.ModeOf(label)) end
@@ -5043,6 +5064,12 @@ function AJ.DeriveGuided(label, stages)
 		local extra = { From = label }
 		if not sure then extra.ButtonsOnly = true end
 		if AJ.SaveGuidedEntry(newLabel, stages, #swaps > 0 and swaps or nil, extra) then n += 1 end
+	end
+	local events = false
+	for _, st in ipairs(stages) do if st.Key == "events" then events = true end end
+	if events then
+		try(other, mode)
+		return n
 	end
 	for _, w in ipairs({ way, other }) do
 		for _, m in ipairs(AJ.MODES) do try(w, m) end
@@ -6771,11 +6798,18 @@ U.TIP_W = 300
 -- the card shows while the mouse is on the "?" or on the card itself (a short grace covers the gap between
 -- them) and closes once it's on neither. It fades, slides and grows in, and fades out
 U.TipOpen, U.TipGen = false, 0
+U.TipOnBadge, U.TipOnCard = nil, false   -- what the mouse is on, from the hover events (the surest signal)
+-- is the point on it? Pointer positions may or may not count the top bar, so both are tried
 function U.TipInside(o, pos, pad)
-	if not (o and o.Parent) then return false end
+	if not (o and o.Parent and pos) then return false end
 	pad = pad or 0
 	local a, z = o.AbsolutePosition, o.AbsoluteSize
-	return pos.X >= a.X - pad and pos.X <= a.X + z.X + pad and pos.Y >= a.Y - pad and pos.Y <= a.Y + z.Y + pad
+	local inset = Vector2.zero
+	pcall(function() inset = S.GuiService:GetGuiInset() end)
+	for _, q in ipairs({ pos, pos - inset, pos + inset }) do
+		if q.X >= a.X - pad and q.X <= a.X + z.X + pad and q.Y >= a.Y - pad and q.Y <= a.Y + z.Y + pad then return true end
+	end
+	return false
 end
 -- where the pointer is, in the same space as the card (that layer ignores the top bar inset)
 function U.TipPointer(input)
@@ -6811,6 +6845,7 @@ function U.TipLater()
 		if gen ~= U.TipGen then return end
 		U.TipPending = false
 		if not U.TipOpen then return end
+		if U.TipOnCard or (U.TipOnBadge and U.TipOnBadge == U.TipFor) then return end
 		local pos = U.TipPointer()
 		if not U.TipInside(U.TipFor, pos, 2) and not U.TipInside(U.Tip, pos, 2) then U.TipHide() end
 	end)
@@ -6830,10 +6865,12 @@ function U.TipShow(anchor)
 		U.TipHead = U.Text({ Parent = tip, Text = "", Font = T.Bold, TextSize = 10, TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 13), ZIndex = 81, LayoutOrder = 1 })
 		U.TipBody = U.Text({ Parent = tip, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Text, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), ZIndex = 81, LayoutOrder = 2 })
 		tip.Active = true
-		tip.MouseLeave:Connect(function() if U.TipOpen then U.TipLater() end end)
+		tip.MouseEnter:Connect(function() U.TipOnCard = true end)
+		tip.MouseLeave:Connect(function() U.TipOnCard = false if U.TipOpen then U.TipLater() end end)
 		-- the mouse moved off both without a leave event (it happens when things overlap): close it too
 		S.UserInputService.InputChanged:Connect(function(input)
 			if not U.TipOpen or input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+			if U.TipOnCard or (U.TipOnBadge and U.TipOnBadge == U.TipFor) then return end
 			local pos = U.TipPointer(input)
 			if not U.TipInside(U.TipFor, pos, 14) and not U.TipInside(U.Tip, pos, 14) then U.TipLater() end
 		end)
@@ -6913,9 +6950,10 @@ function U.Help(parent, text, props, title)
 		U.Tween(st, 0.15, { Color = on and T.Accent or T.White, Transparency = on and 0.25 or 0.8 })
 		U.Tween(b, 0.15, { TextColor3 = on and T.Text or T.Muted, BackgroundTransparency = on and 0.88 or 0.94 })
 	end
-	b.MouseEnter:Connect(function() hot(true) U.TipShow(b) end)
+	b.MouseEnter:Connect(function() hot(true) U.TipOnBadge = b U.TipShow(b) end)
 	b.MouseLeave:Connect(function()
 		hot(false)
+		if U.TipOnBadge == b then U.TipOnBadge = nil end
 		if U.TipFor == b then U.TipLater() end
 	end)
 	b.MouseButton1Click:Connect(function()
@@ -10020,8 +10058,14 @@ if Live.Lobby then
 
 	local teach, _, teachSt = App.TeachCard(10, "Game modes",
 		"A mode Wspr can't join yet (a new or event mode): do it once in the game's menus while Wspr watches.",
-		"Type the mode's name as the game shows it and press Teach, then follow the steps in Wspr's bar. The modes in What to join on the Auto join page have their own Teach button here in developer mode.")
+		"Pick how you join it (Matchmaking, Party or Solo) and where the mode is (the Modes tab, or Events for past event modes). Type its name as the game shows it and press Teach, then follow the steps in Wspr's bar. Teaching it for Matchmaking also works out Party, and the other way round. The modes in What to join on the Auto join page have their own Teach button in developer mode.")
 	teachSt.Visible = false
+	App.AJTeachWay = (AJ.WayOf(Cfg.JoinPick))
+	App.AJTeachEvents = false
+	local _, wslot2 = U.OptionRow(teach, "Join it with", "Play Group's Matchmaking or Party tab, or Play Solo.", 5, 300)
+	U.Segmented(wslot2, AJ.WAYS, App.AJTeachWay, function(v) App.AJTeachWay = v end, 300)
+	local _, eslot = U.OptionRow(teach, "The mode is on", "After Change mode: MODES (the usual ones) or EVENTS (past event modes).", 6, 200)
+	U.Segmented(eslot, { "Modes", "Events" }, "Modes", function(v) App.AJTeachEvents = v == "Events" end, 200)
 	App.AJHow = U.Text({ Parent = teach, Text = "", RichText = true, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 11 })
 	App.AJHow2 = U.Text({ Parent = teach, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 12 })
 	local other = U.Frame({ Parent = teach, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 13 })
@@ -10030,9 +10074,9 @@ if Live.Lobby then
 	local tb = U.Button(other, "Teach", "primary", function()
 		local name = (string.gsub(App.AJCustom.Text, "^%s*(.-)%s*$", "%1"))
 		if name == "" then App.Flash("Type the mode's name first, as the game shows it", T.Warn) return end
-		local way = AJ.WayOf(Cfg.JoinPick)
+		local way = App.AJTeachWay or AJ.WayOf(Cfg.JoinPick)
 		local label = (way ~= "Solo" and AJ.WayOf(name) == "Solo") and AJ.LabelFor(way, name) or name
-		App.AJStartTeach(label)
+		App.AJStartTeach(label, { Events = App.AJTeachEvents and way ~= "Solo" })
 		App.AJCustom.Text = ""
 	end, 90)
 	tb.AnchorPoint = Vector2.new(1, 0)
@@ -10073,8 +10117,9 @@ if Live.Lobby then
 	copy.Position = UDim2.fromScale(1, 0)
 	App.AJSig = nil
 end
-function App.AJStartTeach(label)
-	local ok, why = AJ.Teach(label)
+function App.AJStartTeach(label, opts)
+	opts = opts or { Events = AJ.IsEvent(label) }
+	local ok, why = AJ.Teach(label, opts)
 	if not ok then App.Flash(tostring(why), T.Warn) return false end
 	Cfg.JoinPick = label
 	Store.Save()
@@ -10085,7 +10130,7 @@ function App.AJStartTeach(label)
 	else
 		-- out of the way of the game's menus: the steps show in the small bar (click it to open Wspr)
 		if not App.Minimized then App.TeachMin = true App.Minimize() end
-		App.Flash("Teaching " .. label .. ": follow the steps in Wspr's bar. Start with PLAY GROUP.", T.Accent)
+		App.Flash("Teaching " .. label .. (opts.Events and " (Events tab)" or "") .. ": follow the steps in Wspr's bar. Start with PLAY GROUP.", T.Accent)
 	end
 	pcall(App.PageUpdate["Auto join"])
 	return true

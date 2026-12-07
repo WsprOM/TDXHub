@@ -45,6 +45,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.15.1
+**Added**
+- **Events tab modes:** the Teach page's Game modes card has "The mode is on: Modes / Events". Pick Events for a past event mode, and teaching adds a step after Change mode: pick the EVENTS tab. Joining presses it too. Teaching an Events mode for Matchmaking also works out Party (and the other way round), but not the usual modes.
+- **Join it with Matchmaking / Party / Solo** on the same card, so you choose how the mode you teach is joined right there.
+
+**Fixed**
+- **The "?" card closed right away** when the mouse moved on the "?". It now follows the mouse's hover on the "?" and the card first, and its position check counts the top bar either way.
+
 ### 1.15.0
 Teaching moves behind Developer mode.
 
