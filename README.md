@@ -45,6 +45,16 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.14.1
+One minimise, done better.
+
+**Changed**
+- **No extra window button:** the Mini-HUD button from 1.14.0 is gone. The minimise button you already had now folds the window into the Mini-HUD bar instead of the old pill: wave, cash, what's running, the REPLACE and ABILITY pills and the expand button.
+- **Drag it anywhere:** grab any part of the bar that isn't a button. It follows your pointer with a short glide, lifts slightly while held, settles on screen when you let go, and Wspr remembers where. A click without dragging opens the window.
+- **Smoother:** the window flies into the bar and back (0.36s), then fades away over it, so nothing pops; the bar grows in and its border brightens under the mouse.
+- **Auto join teaching** uses the bar too: it widens and shows the step to do.
+- The status card now shows only while the window is hidden (the bar has the numbers while minimised).
+
 ### 1.14.0
 Mini-HUD: fold the window into a small bar for the waves.
 
