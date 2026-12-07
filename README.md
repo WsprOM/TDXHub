@@ -45,6 +45,15 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.14.0
+Mini-HUD: fold the window into a small bar for the waves.
+
+**Added**
+- **Mini-HUD button:** a new button left of minimise in the window's top right (a thin bar icon). It folds the window into a one-row glass bar (420 × 38) with a smooth morph, and the bar can be dragged anywhere (Wspr remembers where).
+- **In the bar:** the wave and cash in monospace, then what's running: recording (REC and its steps), a replay (PLAY or PAUSED, step of steps), or auto join in the lobby (JOIN ON / OFF). REPLACE and ABILITY pills switch auto-replace and auto-ability on and off right there, in step with the switches in the window.
+- **Expand:** the button at the bar's right end (or your show / hide key, RightShift by default) opens the full window again, where it was and at the size it was.
+- While the bar shows, the status card stays away (the bar has the numbers). Settings → Centre the window also puts the bar back at the top middle.
+
 ### 1.13.6
 Smoother, with a little glow, and filters for the long lists.
 

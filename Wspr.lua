@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.13.6"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.14.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -82,7 +82,7 @@ end
 --// ==========================================================
 local Cfg = {
 	ToggleKey = "RightShift", UnloadKey = "End", TowerPics = true, Tags = true, Glow = true, SpyLog = false, AutoReplace = false, ReUpgrade = true, ReplaceSold = false,
-	WaveSource = false, PlaceFormat = false, SellFormat = false, AutoAbility = false, AbilityOff = {}, StatusHud = true, HudPos = false,
+	WaveSource = false, PlaceFormat = false, SellFormat = false, AutoAbility = false, AbilityOff = {}, StatusHud = true, HudPos = false, MiniHudPos = false,
 	ARSkip = {}, ARMinCash = {}, UQGroups = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
 	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, UpgradeQueue = true, ChainAbilities = true, ReplayWaves = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
@@ -94,7 +94,7 @@ local Cfg = {
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
-local FLEX = { AbilityBarPos = "table", GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", Pinned = "table", WinPos = "table" }
+local FLEX = { AbilityBarPos = "table", GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
 local LISTS = { AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
@@ -7526,9 +7526,10 @@ if workspace.CurrentCamera then On(workspace.CurrentCamera:GetPropertyChangedSig
 --// WINDOW BUTTONS (minimise, maximise, close: top right) + BRAND
 --// ----------------------------------------------------------
 App.QuitArmed = 0
-App.WinBtns = U.Frame({ Parent = App.TitleBar, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 6), Size = UDim2.fromOffset(3 * 40 + 2 * 2, 26), ZIndex = 6 })
+App.WinBtns = U.Frame({ Parent = App.TitleBar, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 6), Size = UDim2.fromOffset(4 * 40 + 3 * 2, 26), ZIndex = 6 })
 U.List(Enum.FillDirection.Horizontal, 2, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = App.WinBtns
--- draws the icon from thin frames (the same on every client): "min" a line, "max" four corners, "close" an X
+-- draws the icon from thin frames (the same on every client): "min" a line, "max" four corners, "close" an X,
+-- "bar" a thin bar (fold into the mini-HUD)
 function App.WinIcon(kind, parent)
 	local box = U.Frame({ Parent = parent, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(10, 10), ZIndex = 8 })
 	local parts = {}
@@ -7538,6 +7539,10 @@ function App.WinIcon(kind, parent)
 	end
 	if kind == "min" then
 		bar(0, 5, 10, 1)
+	elseif kind == "bar" then
+		bar(0, 3, 10, 1) bar(0, 7, 10, 1)      -- top, bottom
+		bar(0, 3, 1, 5) bar(9, 3, 1, 5)        -- ends
+		bar(2, 5, 3, 1)                        -- a reading inside
 	elseif kind == "max" then
 		bar(0, 0, 3, 1) bar(0, 0, 1, 3)        -- top left
 		bar(7, 0, 3, 1) bar(9, 0, 1, 3)        -- top right
@@ -7570,6 +7575,7 @@ function App.WinButton(kind, order, cb)
 	b.MouseButton1Click:Connect(function() U.Safe("window button " .. kind, cb) end)
 	return b
 end
+App.WinButton("bar", 0, function() App.Collapse() end)
 App.WinButton("min", 1, function() App.Minimize() end)
 App.WinButton("max", 2, function() App.SetZoom(not Cfg.Zoomed) end)
 App.WinButton("close", 3, function()
@@ -9985,7 +9991,7 @@ function App.OverWspr(pos)
 		end
 		return false
 	end
-	return (App.Root.Enabled and not App.Minimized and inside(App.Holder)) or inside(App.Mini)
+	return (App.Root.Enabled and not App.Minimized and inside(App.Holder)) or inside(App.Mini) or (App.Root.Enabled and inside(App.HudBar))
 end
 -- Matchmaking / Party / Solo: keeps the mode when it can
 function App.AJWay(way)
@@ -11033,7 +11039,9 @@ do
 		App.Holder.Position = UDim2.fromScale(0.5, 0.5)
 		Cfg.WinPos = false
 		Cfg.HudPos = false
+		Cfg.MiniHudPos = false
 		App.HudCard.Position = UDim2.fromOffset(16, 72)
+		if App.Collapsed then local x, y = App.MiniHudHome() App.HudBar.Position = UDim2.fromOffset(x, y) end
 		Store.Save()
 		App.Flash("Window and status card moved back", T.Sub)
 	end, nil, 1)
@@ -11199,6 +11207,7 @@ for i = 1, 2 do
 	App.MiniDots[i] = d
 end
 function App.Minimize()
+	if App.Collapsed then App.Collapsed = false App.HudBar.Visible = false end
 	App.Minimized = true
 	U.Tween(App.Scale, 0.18, { Scale = (App.BaseScale or 1) * 0.94 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	task.delay(0.18, function()
@@ -11212,6 +11221,7 @@ function App.Minimize()
 	end)
 end
 function App.Restore()
+	if App.Collapsed then App.Collapsed = false App.HudBar.Visible = false end
 	App.Minimized = false
 	pcall(App.UpdateHud)
 	App.Mini.Visible = false
@@ -11221,6 +11231,179 @@ function App.Restore()
 	U.Tween(App.Scale, 0.26, { Scale = App.BaseScale or 1 })
 end
 App.Mini.MouseButton1Click:Connect(function() App.Restore() end)
+
+--// ==========================================================
+--// MINI-HUD: the window folded into one row (wave, cash, what's running, two quick switches)
+--// ==========================================================
+App.MINI_W, App.MINI_H = 420, 38
+App.Collapsed = false
+App.HudBar = U.Frame({ Parent = App.Root, BackgroundColor3 = T.White, BackgroundTransparency = 0.08, Size = UDim2.fromOffset(App.MINI_W, App.MINI_H), Visible = false, ZIndex = 20 })
+App.HudBar:SetAttribute("WsprFixed", true)
+U.Corner(UDim.new(1, 0)).Parent = App.HudBar
+U.Hairline(App.HudBar)
+App.HudBarScale = U.New("UIScale", { Parent = App.HudBar, Scale = 1 })
+do
+	local g = U.New("UIGradient", { Parent = App.HudBar, Rotation = 90 })
+	Theme.Bind(g, "Color", function() return ColorSequence.new(T.GlassTop, T.GlassBottom) end)
+	-- drag anywhere that isn't a button
+	App.HudBarGrip = U.Text({ Class = "TextButton", Parent = App.HudBar, Text = "", Size = UDim2.fromScale(1, 1), ZIndex = 21 })
+	U.Logo(App.HudBar, 22, { Position = UDim2.fromOffset(9, 8) })
+	local RIGHT = 6 + 72 + 6 + 72 + 6 + 26 + 8
+	App.HudBarText = U.Text({ Parent = App.HudBar, Text = "", RichText = true, Font = T.Mono, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(40, 0), Size = UDim2.new(1, -40 - RIGHT, 1, 0) })
+	local right = U.Frame({ Parent = App.HudBar, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.fromOffset(RIGHT - 6, 26), ZIndex = 22 })
+	U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+	-- a status pill you click to switch the feature on / off (in step with every other switch for it)
+	local function pill(key, label, order)
+		local b = U.Text({ Class = "TextButton", Parent = right, Text = "", BackgroundColor3 = T.Raised, BackgroundTransparency = 0.4, Size = UDim2.fromOffset(72, 22), LayoutOrder = order, ZIndex = 22 })
+		U.Corner(UDim.new(1, 0)).Parent = b
+		local st = U.Stroke(0.9, T.White, 1)
+		st.Parent = b
+		local dot = U.Frame({ Parent = b, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0), Size = UDim2.fromOffset(6, 6), ZIndex = 23 })
+		U.Corner(UDim.new(1, 0)).Parent = dot
+		local t = U.Mono(U.Text({ Parent = b, Text = label, Font = T.Bold, TextSize = 10, TextColor3 = T.Muted, Position = UDim2.fromOffset(20, 0), Size = UDim2.new(1, -24, 1, 0), ZIndex = 23 }), true)
+		local on = Cfg[key] and true or false
+		local hover = false
+		local glow
+		local function paint(animate)
+			local q, o = Enum.EasingStyle.Quint, Enum.EasingDirection.Out
+			local tt = animate and 0.16 or 0
+			U.Tween(b, tt, { BackgroundColor3 = on and T.Accent or T.Raised, BackgroundTransparency = on and (hover and 0.7 or 0.78) or (hover and 0.25 or 0.4) }, q, o)
+			U.Tween(st, tt, { Color = on and T.Accent or T.White, Transparency = on and 0.45 or 0.9 }, q, o)
+			U.Tween(dot, tt, { BackgroundColor3 = on and T.Accent or T.Muted }, q, o)
+			U.Tween(t, tt, { TextColor3 = on and T.AccentHi or (hover and T.Text or T.Muted) }, q, o)
+			if glow then glow(animate) end
+		end
+		Theme.Paint(b, function() paint(false) end)
+		glow = U.Glow(b, function() return T.Accent end, 6, 0.72, function() return on end)
+		App.BindSwitch(key, function(v) v = v and true or false if v ~= on then on = v paint(true) end end)
+		b.MouseEnter:Connect(function() hover = true paint(true) end)
+		b.MouseLeave:Connect(function() hover = false paint(true) end)
+		b.MouseButton1Click:Connect(function() App.SetOption(key, not Cfg[key]) end)
+		return b
+	end
+	pill("AutoReplace", "REPLACE", 1)
+	pill("AutoAbility", "ABILITY", 2)
+	-- expand: back to the full window
+	local ex = U.Text({ Class = "TextButton", Parent = right, Text = "", BackgroundColor3 = T.White, BackgroundTransparency = 1, Size = UDim2.fromOffset(26, 26), LayoutOrder = 3, ZIndex = 22 })
+	U.Corner(UDim.new(1, 0)).Parent = ex
+	local setIcon = App.WinIcon("max", ex)
+	setIcon(T.Sub)
+	ex.MouseEnter:Connect(function() U.Tween(ex, 0.15, { BackgroundTransparency = 0.9 }) setIcon(T.Text) end)
+	ex.MouseLeave:Connect(function() U.Tween(ex, 0.15, { BackgroundTransparency = 1 }) setIcon(T.Sub) end)
+	ex.MouseButton1Click:Connect(function() App.Expand() end)
+	App.HudBarExpand = ex
+end
+-- where the bar goes: where you left it, else the top middle of the screen (always on screen)
+function App.MiniHudHome()
+	local vp = App.Root.AbsoluteSize
+	if vp.X <= 0 then local cam = workspace.CurrentCamera vp = cam and cam.ViewportSize or Vector2.new(1280, 720) end
+	local x, y = (vp.X - App.MINI_W) / 2, 12
+	local sp = Cfg.MiniHudPos
+	if type(sp) == "table" and type(sp[1]) == "number" and type(sp[2]) == "number" then x, y = sp[1], sp[2] end
+	return math.clamp(x, 0, math.max(0, vp.X - App.MINI_W)), math.clamp(y, 0, math.max(0, vp.Y - App.MINI_H))
+end
+-- a glass shape that flies from one rectangle to another (the window into the bar, and back)
+function App.Morph(fromPos, fromSize, toPos, toSize, fromR, toR, t)
+	local gh = U.Frame({ Parent = App.Root, BackgroundColor3 = T.GlassBottom or T.Card, BackgroundTransparency = 0.06, Position = UDim2.fromOffset(fromPos.X, fromPos.Y), Size = UDim2.fromOffset(fromSize.X, fromSize.Y), ZIndex = 30 })
+	gh:SetAttribute("WsprFixed", true)
+	local c = U.New("UICorner", { Parent = gh, CornerRadius = UDim.new(0, fromR) })
+	U.Stroke(0.85, T.White, 1).Parent = gh
+	local q, o = Enum.EasingStyle.Quint, Enum.EasingDirection.Out
+	U.Tween(gh, t, { Position = UDim2.fromOffset(toPos.X, toPos.Y), Size = UDim2.fromOffset(toSize.X, toSize.Y) }, q, o)
+	U.Tween(c, t, { CornerRadius = UDim.new(0, toR) }, q, o)
+	task.delay(t, function() gh:Destroy() end)
+end
+function App.Collapse()
+	if App.Collapsed then return end
+	if App.Minimized then App.Restore() end
+	U.TipHide(true)
+	local ap, as = App.Holder.AbsolutePosition, App.Holder.AbsoluteSize
+	App.Collapsed, App.Minimized = true, true
+	App.Holder.Visible = false
+	local x, y = App.MiniHudHome()
+	App.HudBar.Position = UDim2.fromOffset(x, y)
+	App.Morph(ap, as, Vector2.new(x, y), Vector2.new(App.MINI_W, App.MINI_H), U.RADIUS.Window, App.MINI_H / 2, 0.32)
+	task.delay(0.3, function()
+		if not App.Collapsed then return end
+		App.HudBar.Visible = true
+		App.HudBarScale.Scale = 0.97
+		U.Tween(App.HudBarScale, 0.18, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		pcall(App.UpdateHud)
+	end)
+end
+function App.Expand()
+	if not App.Collapsed then return end
+	local bp, bs = App.HudBar.AbsolutePosition, App.HudBar.AbsoluteSize
+	App.Collapsed = false
+	App.HudBar.Visible = false
+	-- the window comes back where it was, at the size it was
+	local vp, p, sc = App.Root.AbsoluteSize, App.Holder.Position, App.Scale.Scale
+	local w, h = App.Holder.Size.X.Offset * sc, App.Holder.Size.Y.Offset * sc
+	local cx, cy = vp.X * p.X.Scale + p.X.Offset, vp.Y * p.Y.Scale + p.Y.Offset
+	App.Morph(bp, bs, Vector2.new(cx - w / 2, cy - h / 2), Vector2.new(w, h), App.MINI_H / 2, U.RADIUS.Window, 0.32)
+	task.delay(0.3, function()
+		if App.Collapsed or not App.Minimized then return end
+		App.Restore()
+	end)
+end
+function App.ClampMiniHud()
+	if not App.HudBar then return end
+	local vp = App.Root.AbsoluteSize
+	if vp.X <= 0 then return end
+	local p = App.HudBar.Position
+	App.HudBar.Position = UDim2.fromOffset(math.clamp(p.X.Offset, 0, math.max(0, vp.X - App.MINI_W)), math.clamp(p.Y.Offset, 0, math.max(0, vp.Y - App.MINI_H)))
+end
+App.Root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() if App.Collapsed then App.ClampMiniHud() end end)
+App.HudBarGrip.InputBegan:Connect(function(input)
+	if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+	App.MiniDrag = { From = Vector2.new(input.Position.X, input.Position.Y), Pos = App.HudBar.Position }
+	local c
+	c = input.Changed:Connect(function()
+		if input.UserInputState == Enum.UserInputState.End then
+			App.MiniDrag = nil
+			c:Disconnect()
+			App.ClampMiniHud()
+			local pos = App.HudBar.Position
+			Cfg.MiniHudPos = { pos.X.Offset, pos.Y.Offset }
+			Store.Save()
+		end
+	end)
+end)
+On(S.UserInputService.InputChanged, function(input)
+	local d = App.MiniDrag
+	if d and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = Vector2.new(input.Position.X, input.Position.Y) - d.From
+		App.HudBar.Position = UDim2.fromOffset(d.Pos.X.Offset + delta.X, d.Pos.Y.Offset + delta.Y)
+	end
+end)
+-- the bar's readout: wave and cash, then what's running (recording, a replay, auto join in the lobby)
+function App.UpdateMiniHud()
+	if not App.HudBar.Visible then return end
+	local d = App.Data
+	local function col(c) return '<font color="' .. T.Hex(c) .. '">' end
+	local mute = col(T.Muted)
+	local parts = {}
+	if Live.Lobby then
+		table.insert(parts, "<b>LOBBY</b>")
+	else
+		table.insert(parts, mute .. "W</font> <b>" .. (d.Wave ~= nil and tostring(d.Wave) or "–") .. "</b>")
+		table.insert(parts, mute .. "$</font><b>" .. (d.Cash ~= nil and U.Short(d.Cash) or "–") .. "</b>")
+	end
+	local P = SR.Play
+	local state
+	if SR.Recording and SR.Rec then
+		state = col(T.Bad) .. "● REC " .. #SR.Rec.Steps .. "</font>"
+	elseif SR.Playing() and P and P.Rec then
+		local n = #P.Rec.Steps
+		state = col(P.State == "paused" and T.Warn or T.Good) .. (P.State == "paused" and "PAUSED " or "PLAY ") .. math.min(P.I or 0, n) .. "/" .. n .. "</font>"
+	elseif Live.Lobby then
+		state = Cfg.AutoJoin and (col(T.Good) .. "JOIN ON</font>") or (mute .. "JOIN OFF</font>")
+	elseif Cfg.AutoPlay then
+		state = mute .. "AUTO-PLAY</font>"
+	end
+	if state then table.insert(parts, state) end
+	App.HudBarText.Text = table.concat(parts, mute .. "  ·  </font>")
+end
 
 --// ==========================================================
 --// STATUS CARD  (while the window is hidden or minimised)
@@ -11319,6 +11502,7 @@ On(S.UserInputService.InputChanged, function(input)
 	end
 end)
 function App.UpdateHud()
+	if App.Collapsed then pcall(App.UpdateMiniHud) end
 	if Live.Lobby then
 		App.Hud.Enabled = false
 		if App.Mini.Visible then
@@ -11328,7 +11512,7 @@ function App.UpdateHud()
 		end
 		return
 	end
-	local show = Cfg.StatusHud and Live.Alive and (not App.Visible or App.Minimized) and true or false
+	local show = Cfg.StatusHud and Live.Alive and (not App.Visible or (App.Minimized and not App.Collapsed)) and true or false
 	App.Hud.Enabled = show
 	-- the minimised pill shares the numbers
 	local d = App.Data
@@ -11832,6 +12016,7 @@ On(S.UserInputService.InputBegan, function(input, gp)
 		return
 	end
 	if input.KeyCode.Name == Cfg.ToggleKey and not gp then
+		if App.Collapsed and App.Visible then App.Expand() return end
 		App.SetVisible(not App.Visible)
 		return
 	end
