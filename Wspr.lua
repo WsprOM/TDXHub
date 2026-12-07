@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.15.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.15.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -89,7 +89,7 @@ local Cfg = {
 	ReplaySkips = true, ReplaySkipTiming = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
-	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join",
+	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true,
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
@@ -248,6 +248,31 @@ local T = {
 			Ink = rgb(14, 8, 8), Text = rgb(255, 240, 236), Sub = rgb(199, 163, 156), Muted = rgb(143, 110, 104) },
 		{ Name = "Mocha", Accent = "Gold", Bg = rgb(26, 21, 18), Side = rgb(32, 26, 22), Card = rgb(42, 34, 29), Raised = rgb(56, 46, 39), Hover = rgb(68, 56, 48),
 			Ink = rgb(15, 12, 10), Text = rgb(245, 236, 226), Sub = rgb(190, 172, 155), Muted = rgb(135, 118, 103) },
+		-- gradient themes: the window's glass runs from one colour to another (corner to corner), and cards let it show through
+		{ Name = "Aurora", Accent = "Mint", Gradient = true, GlassTop = rgb(16, 64, 72), GlassMid = rgb(22, 42, 74), GlassBottom = rgb(48, 22, 78),
+			Bg = rgb(16, 22, 34), Side = rgb(14, 27, 37), Card = rgb(22, 32, 48), Raised = rgb(32, 45, 64), Hover = rgb(41, 56, 78),
+			Ink = rgb(8, 12, 20), Text = rgb(236, 246, 250), Sub = rgb(152, 178, 196), Muted = rgb(104, 128, 148) },
+		{ Name = "Sunset", Accent = "Sunset", Gradient = true, GlassTop = rgb(92, 36, 50), GlassMid = rgb(68, 24, 60), GlassBottom = rgb(30, 18, 54),
+			Bg = rgb(30, 16, 30), Side = rgb(37, 18, 35), Card = rgb(46, 24, 42), Raised = rgb(62, 34, 56), Hover = rgb(76, 42, 68),
+			Ink = rgb(16, 8, 16), Text = rgb(255, 240, 240), Sub = rgb(208, 166, 178), Muted = rgb(150, 112, 128) },
+		{ Name = "Ocean", Accent = "Cyan", Gradient = true, GlassTop = rgb(10, 66, 100), GlassMid = rgb(10, 40, 76), GlassBottom = rgb(8, 20, 48),
+			Bg = rgb(10, 22, 40), Side = rgb(10, 27, 47), Card = rgb(16, 34, 58), Raised = rgb(24, 48, 78), Hover = rgb(32, 60, 94),
+			Ink = rgb(4, 10, 22), Text = rgb(230, 244, 255), Sub = rgb(140, 176, 206), Muted = rgb(92, 124, 156) },
+		{ Name = "Synthwave", Accent = "Rose", Gradient = true, GlassTop = rgb(78, 22, 96), GlassMid = rgb(54, 18, 82), GlassBottom = rgb(22, 14, 58),
+			Bg = rgb(24, 14, 40), Side = rgb(29, 16, 47), Card = rgb(38, 22, 60), Raised = rgb(52, 32, 80), Hover = rgb(64, 40, 96),
+			Ink = rgb(12, 6, 22), Text = rgb(248, 238, 255), Sub = rgb(190, 162, 216), Muted = rgb(132, 108, 160) },
+		{ Name = "Emerald", Accent = "Lime", Gradient = true, GlassTop = rgb(14, 74, 54), GlassMid = rgb(12, 50, 46), GlassBottom = rgb(8, 28, 36),
+			Bg = rgb(10, 26, 24), Side = rgb(11, 31, 27), Card = rgb(16, 40, 34), Raised = rgb(24, 54, 46), Hover = rgb(32, 66, 56),
+			Ink = rgb(4, 14, 12), Text = rgb(232, 250, 242), Sub = rgb(146, 190, 172), Muted = rgb(98, 138, 122) },
+		{ Name = "Inferno", Accent = "Gold", Gradient = true, GlassTop = rgb(100, 42, 16), GlassMid = rgb(72, 22, 20), GlassBottom = rgb(30, 10, 16),
+			Bg = rgb(32, 14, 14), Side = rgb(39, 16, 15), Card = rgb(50, 22, 20), Raised = rgb(66, 32, 28), Hover = rgb(80, 40, 34),
+			Ink = rgb(18, 6, 6), Text = rgb(255, 242, 232), Sub = rgb(214, 172, 150), Muted = rgb(156, 116, 98) },
+		{ Name = "Twilight", Accent = "Ocean", Gradient = true, GlassTop = rgb(36, 42, 100), GlassMid = rgb(46, 32, 86), GlassBottom = rgb(66, 24, 72),
+			Bg = rgb(20, 18, 40), Side = rgb(23, 21, 47), Card = rgb(30, 28, 60), Raised = rgb(42, 40, 80), Hover = rgb(52, 50, 96),
+			Ink = rgb(10, 8, 22), Text = rgb(240, 240, 255), Sub = rgb(168, 168, 214), Muted = rgb(114, 112, 160) },
+		{ Name = "Glacier", Accent = "Iris", Gradient = true, GlassTop = rgb(38, 76, 100), GlassMid = rgb(30, 48, 82), GlassBottom = rgb(26, 24, 60),
+			Bg = rgb(18, 24, 40), Side = rgb(19, 28, 46), Card = rgb(26, 36, 58), Raised = rgb(36, 50, 76), Hover = rgb(46, 62, 92),
+			Ink = rgb(8, 12, 22), Text = rgb(236, 244, 255), Sub = rgb(160, 180, 210), Muted = rgb(108, 126, 156) },
 	},
 	Font = Enum.Font.GothamMedium, Regular = Enum.Font.Gotham, Bold = Enum.Font.GothamBold, Black = Enum.Font.GothamBlack, Mono = Enum.Font.Code,
 }
@@ -270,6 +295,19 @@ function T.SetTheme(name)
 	-- the window's glass: a top-to-bottom gradient a little lighter than the background at the top, darker below
 	T.GlassTop = th.GlassTop or th.Bg:Lerp(th.Raised, 0.3)
 	T.GlassBottom = th.GlassBottom or th.Bg:Lerp(th.Ink, 0.5)
+	-- gradient themes: a middle colour, corner-to-corner on the window (side to side on the bar), see-through cards
+	T.Gradient = th.Gradient and true or false
+	T.GlassMid = th.GlassMid
+	T.GlassAngle = th.Gradient and 35 or 90
+	T.BarAngle = th.Gradient and 0 or 90
+	T.CardAlpha = th.Gradient and 0.2 or 0
+end
+-- the glass colours as a gradient
+function T.GlassSeq(th)
+	local a, m, b = T.GlassTop, T.GlassMid, T.GlassBottom
+	if th then a, m, b = th.GlassTop or th.Bg, th.GlassMid, th.GlassBottom or th.Ink end
+	if m then return ColorSequence.new({ ColorSequenceKeypoint.new(0, a), ColorSequenceKeypoint.new(0.5, m), ColorSequenceKeypoint.new(1, b) }) end
+	return ColorSequence.new(a, b)
 end
 function T.SetAccent(name)
 	local pick = T.FindAccent(name)
@@ -5105,8 +5143,9 @@ function AJ.RunGuided(entry, label, run)
 	local ctx, gi = {}, 0
 	AJ.Seen = {}
 	G.WsprJoinWatch = true
-	for _, st in ipairs(entry.Stages) do
+	for si, st in ipairs(entry.Stages) do
 		if AJ.Run ~= run then break end
+		AJ.Doing = "step " .. si .. " of " .. #entry.Stages .. ": " .. AJ.StageSay(st, label)
 		local calls = {}
 		for _, s in ipairs(type(st.Calls) == "table" and st.Calls or {}) do
 			gi += 1
@@ -5119,6 +5158,7 @@ function AJ.RunGuided(entry, label, run)
 			if not btn then
 				Con.Log("WARN", "auto join: couldn't find the button to " .. AJ.StageSay(st, label))
 			else
+				if App.PressMark then pcall(App.PressMark, btn) end
 				local t0 = os.clock()
 				if AJ.Press(btn) then
 					if #calls > 0 then
@@ -5150,6 +5190,7 @@ function AJ.RunGuided(entry, label, run)
 			task.wait(0.5)
 		end
 	end
+	if AJ.Run == run then AJ.Doing = nil end
 	G.WsprJoinWatch = nil
 end
 -- did the game send one of these calls after t0? (what it got back fills in later calls)
@@ -5237,11 +5278,14 @@ function AJ.Join(label)
 	Con.Log("INFO", "auto join: joining " .. label .. " (try " .. AJ.Tries .. ", " .. #steps .. noun .. (#steps == 1 and ")" or "s)"))
 	local run = (AJ.Run or 0) + 1
 	AJ.Run = run
+	AJ.Doing = nil
+	if App.JoinStarted then pcall(App.JoinStarted) end   -- fold the window into the bar to watch
 	local _, entry = AJ.Get(label)
 	if entry and entry.Guided then
 		task.spawn(function()
 			local ok, err = pcall(AJ.RunGuided, entry, label, run)
 			G.WsprJoinWatch = nil
+			if AJ.Run == run then AJ.Doing = nil end
 			if not ok then Con.Log("WARN", "auto join: " .. tostring(err)) end
 		end)
 		return true
@@ -5271,6 +5315,7 @@ function AJ.Cancel()
 	AJ.Cancelled, AJ.StopWhy = true, nil
 	AJ.Run = (AJ.Run or 0) + 1   -- a run that's still sending its calls stops
 	AJ.Why = "cancelled"
+	AJ.Doing = nil
 end
 function AJ.OnTeleport(state)
 	local n = typeof(state) == "EnumItem" and state.Name or tostring(state)
@@ -6765,10 +6810,12 @@ function U.Card(parent, order, props)
 	props.Parent = parent
 	props.LayoutOrder = order
 	props.BackgroundColor3 = T.Card
+	local glass = props.BackgroundTransparency == nil
 	props.BackgroundTransparency = props.BackgroundTransparency or 0
 	props.Size = props.Size or UDim2.new(1, 0, 0, 0)
 	if props.AutomaticSize == nil and props.Size.Y.Offset == 0 and props.Size.Y.Scale == 0 then props.AutomaticSize = Enum.AutomaticSize.Y end
 	local c = U.Frame(props)
+	if glass then Theme.Bind(c, "BackgroundTransparency", function() return T.CardAlpha or 0 end) end
 	U.Corner(12).Parent = c
 	U.Hairline(c)
 	return c
@@ -7479,7 +7526,8 @@ App.Win = U.Frame({ Parent = App.Holder, BackgroundColor3 = T.White, BackgroundT
 U.Corner(14).Parent = App.Win
 U.Hairline(App.Win)
 App.WinGrad = U.New("UIGradient", { Parent = App.Win, Rotation = 90 })
-Theme.Bind(App.WinGrad, "Color", function() return ColorSequence.new(T.GlassTop, T.GlassBottom) end)
+Theme.Bind(App.WinGrad, "Color", function() return T.GlassSeq() end)
+Theme.Bind(App.WinGrad, "Rotation", function() return T.GlassAngle or 90 end)
 
 -- sidebar
 App.Side = U.Frame({ Parent = App.Win, BackgroundColor3 = T.Side, BackgroundTransparency = 0, Size = UDim2.new(0, App.SIDE, 1, 0) })
@@ -10008,12 +10056,7 @@ if Live.Lobby then
 	local right = U.Frame({ Parent = top, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 4), Size = UDim2.fromOffset(220, 30) })
 	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
 	App.AJCancel = U.Button(right, "Cancel", "danger", function()
-		if AJ.Teaching then
-			App.AJCancelTeach()
-		else
-			AJ.Cancel()
-			App.Flash("Auto join cancelled", T.Sub)
-		end
+		if AJ.Teaching then App.AJCancelTeach() else App.AJCancelJoin() end
 		AJ.Rev = (AJ.Rev or 0) + 1
 		pcall(App.PageUpdate["Auto join"])
 	end, 90, 1)
@@ -10034,6 +10077,7 @@ if Live.Lobby then
 			pcall(App.PageUpdate["Auto join"])
 			return
 		end
+		if AJ.Cancelled then AJ.Reset() end   -- after a cancel, Join now starts over (and auto join carries on from it)
 		local ok, why = AJ.Join(Cfg.JoinPick)
 		App.Flash(ok and ("Joining " .. Cfg.JoinPick) or ("Can't join: " .. tostring(why)), ok and T.Good or T.Warn)
 		pcall(App.PageUpdate["Auto join"])
@@ -10043,6 +10087,7 @@ if Live.Lobby then
 	App.AJWaySet = U.Segmented(wslot, AJ.WAYS, AJ.WayOf(Cfg.JoinPick), function(way) App.AJWay(way) end, 300)
 	App.OptionSwitch(hero, "Join automatically", "In the lobby, Wspr joins what you picked below after the countdown.", "AutoJoin", 3,
 		function() AJ.Reset() pcall(App.PageUpdate["Auto join"]) end)
+	App.OptionSwitch(hero, "Minimise while joining", "Wspr folds into its small bar so you can watch it press the game's menus. The bar shows each step and has Cancel.", "JoinMinimize", 5)
 	local _, dslot = U.OptionRow(hero, "Countdown", "Time to cancel before it joins.", 4, 180)
 	local cur = tostring(tonumber(Cfg.JoinDelay) or 10) .. "s"
 	local dset, dseg = U.Segmented(dslot, { "5s", "10s", "30s" }, cur, function(v)
@@ -10148,6 +10193,61 @@ function App.AJStartTeach(label, opts)
 	end
 	pcall(App.PageUpdate["Auto join"])
 	return true
+end
+-- stop a join (the page's Cancel and the bar's): the window comes back if joining folded it
+function App.AJCancelJoin()
+	AJ.Cancel()
+	App.Flash("Auto join cancelled", T.Sub)
+	AJ.Rev = (AJ.Rev or 0) + 1
+	App.JoinMin = nil
+	if App.Minimized then App.Restore() end
+	pcall(App.PageUpdate["Auto join"])
+end
+-- a join is under way: pressing the menus, or waiting for players / the teleport (until the next try is due)
+function App.Joining()
+	if not (Live.Lobby and AJ.Sent) or AJ.Cancelled or AJ.Teaching then return false end
+	if AJ.Teleporting or AJ.Doing then return true end
+	return os.clock() - AJ.Sent < (AJ.WAIT[AJ.WayOf(AJ.SentLabel)] or 30) + 2
+end
+-- a join started: fold Wspr into its bar so you can watch the game's menus (not again on a retry if you opened it)
+function App.JoinStarted()
+	if Cfg.JoinMinimize == false or not Live.Lobby or AJ.Teaching or App.Minimized then return end
+	if AJ.Tries <= 1 then App.JoinWasOpened = nil elseif App.JoinWasOpened then return end
+	if not (App.Root.Enabled and App.Holder.Visible) then return end
+	App.JoinMin = true
+	App.Minimize()
+end
+-- twice a second in the lobby: the join was cancelled, gave up or timed out -> the window comes back
+function App.JoinCheck()
+	if not App.JoinMin or App.Joining() then return end
+	App.JoinMin = nil
+	if App.Minimized then App.Restore() end
+end
+-- a ring flashes on the game's button as Wspr presses it, so you can follow along
+function App.PressMark(btn)
+	if not (btn and btn.Parent) then return end
+	local p, sz = btn.AbsolutePosition, btn.AbsoluteSize
+	if sz.X <= 0 or sz.Y <= 0 then return end
+	local sg = btn:FindFirstAncestorOfClass("ScreenGui")
+	if sg and not sg.IgnoreGuiInset then
+		local inset = Vector2.new(0, 0)
+		pcall(function() inset = S.GuiService:GetGuiInset() end)
+		p += inset   -- Wspr's own screen starts above the top bar
+	end
+	local pad = 6
+	local ring = U.Frame({ Parent = App.Root, BackgroundColor3 = T.Accent, BackgroundTransparency = 0.82, AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(p.X + sz.X / 2, p.Y + sz.Y / 2), Size = UDim2.fromOffset(sz.X + pad * 2, sz.Y + pad * 2), ZIndex = 25 })
+	ring:SetAttribute("WsprFixed", true)
+	U.Corner(10).Parent = ring
+	local st = U.Stroke(0, T.Accent, 2)
+	st.Parent = ring
+	local sc = U.New("UIScale", { Parent = ring, Scale = 1.15 })
+	U.Tween(sc, 0.28, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	task.delay(0.6, function()
+		U.Tween(ring, 0.3, { BackgroundTransparency = 1 })
+		U.Tween(st, 0.3, { Transparency = 1 })
+		task.delay(0.32, function() ring:Destroy() end)
+	end)
 end
 -- teaching ended: bring the window back if teaching hid it
 function App.TeachDone()
@@ -10719,14 +10819,23 @@ do
 	local _, nowSlot = U.Section(box, "Colour themes", 0, true)
 	local now = U.Text({ Parent = nowSlot, Text = "", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, 0, 1, 0) })
 	U.Label(box, "Each theme comes with an accent that suits it. You can change the accent below.", 12, T.Sub, T.Regular, 1)
-	local grid = U.Frame({ Parent = box, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
-	U.New("UIGridLayout", { Parent = grid, CellSize = UDim2.new(0.25, -8, 0, 118), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder })
+	local function newGrid(parent, order)
+		local g = U.Frame({ Parent = parent, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order })
+		U.New("UIGridLayout", { Parent = g, CellSize = UDim2.new(0.25, -8, 0, 118), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder })
+		return g
+	end
+	local grid = newGrid(box, 2)
+	local gbox = U.Panel(sc, 2, 12)
+	U.Section(gbox, "Gradient themes", 0)
+	U.Label(gbox, "The window fades from one colour to another, and the cards let it show through.", 12, T.Sub, T.Regular, 1)
+	local ggrid = newGrid(gbox, 2)
 	local cards = {}
 	for i, th in ipairs(T.THEMES) do
 		local acc = T.FindAccent(th.Accent)[2]
 		-- a tiny Wspr window drawn in that theme's own colours
-		local card = U.Text({ Class = "TextButton", Parent = grid, Text = "", BackgroundColor3 = th.Bg, BackgroundTransparency = 0, LayoutOrder = i, ClipsDescendants = true })
+		local card = U.Text({ Class = "TextButton", Parent = th.Gradient and ggrid or grid, Text = "", BackgroundColor3 = th.Gradient and T.White or th.Bg, BackgroundTransparency = 0, LayoutOrder = i, ClipsDescendants = true })
 		card:SetAttribute("WsprFixed", true)
+		if th.Gradient then U.New("UIGradient", { Parent = card, Rotation = 35, Color = T.GlassSeq(th) }) end
 		U.Corner(10).Parent = card
 		local ring = U.Stroke(0.88, T.White, 1)
 		ring.Parent = card
@@ -10735,7 +10844,7 @@ do
 			local bar = U.Frame({ Parent = side, BackgroundColor3 = n == 1 and acc or th.Muted, BackgroundTransparency = n == 1 and 0 or 0.4, Position = UDim2.fromOffset(8, 12 + n * 15), Size = UDim2.new(1, n == 1 and -12 or -18, 0, 5) })
 			U.Corner(UDim.new(1, 0)).Parent = bar
 		end
-		local panel = U.Frame({ Parent = card, BackgroundColor3 = th.Card, Position = UDim2.new(0.3, 8, 0, 10), Size = UDim2.new(0.7, -16, 0, 64) })
+		local panel = U.Frame({ Parent = card, BackgroundColor3 = th.Card, BackgroundTransparency = th.Gradient and 0.25 or 0, Position = UDim2.new(0.3, 8, 0, 10), Size = UDim2.new(0.7, -16, 0, 64) })
 		U.Corner(6).Parent = panel
 		local l1 = U.Frame({ Parent = panel, BackgroundColor3 = th.Text, Position = UDim2.fromOffset(8, 10), Size = UDim2.new(0.6, 0, 0, 5) })
 		U.Corner(UDim.new(1, 0)).Parent = l1
@@ -10747,7 +10856,7 @@ do
 		U.Corner(UDim.new(1, 0)).Parent = sw
 		local knob = U.Frame({ Parent = sw, BackgroundColor3 = th.Sub, Position = UDim2.fromOffset(2, 2), Size = UDim2.fromOffset(10, 10) })
 		U.Corner(UDim.new(1, 0)).Parent = knob
-		local foot = U.Frame({ Parent = card, BackgroundColor3 = th.Raised, Position = UDim2.fromOffset(0, 84), Size = UDim2.new(1, 0, 1, -84) })
+		local foot = U.Frame({ Parent = card, BackgroundColor3 = th.Raised, BackgroundTransparency = th.Gradient and 0.15 or 0, Position = UDim2.fromOffset(0, 84), Size = UDim2.new(1, 0, 1, -84) })
 		U.Text({ Parent = foot, Text = th.Name, Font = T.Bold, TextSize = 13, TextColor3 = th.Text, Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -40, 1, 0) })
 		local dot = U.Frame({ Parent = foot, BackgroundColor3 = acc, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(12, 12) })
 		U.Corner(UDim.new(1, 0)).Parent = dot
@@ -10763,7 +10872,7 @@ do
 		end)
 	end
 	-- accents
-	local abox = U.Panel(sc, 2, 12)
+	local abox = U.Panel(sc, 3, 12)
 	U.Section(abox, "Accent colour", 0)
 	U.Label(abox, "Used for switches, selections, buttons and highlights.", 12, T.Sub, T.Regular, 1)
 	local row = U.Frame({ Parent = abox, Size = UDim2.new(1, 0, 0, 58), LayoutOrder = 2 })
@@ -11402,7 +11511,8 @@ U.Hairline(App.HudBar)
 App.HudBarScale = U.New("UIScale", { Parent = App.HudBar, Scale = 1 })
 do
 	local g = U.New("UIGradient", { Parent = App.HudBar, Rotation = 90 })
-	Theme.Bind(g, "Color", function() return ColorSequence.new(T.GlassTop, T.GlassBottom) end)
+	Theme.Bind(g, "Color", function() return T.GlassSeq() end)
+	Theme.Bind(g, "Rotation", function() return T.BarAngle or 90 end)
 	-- the whole bar is the handle (the buttons on it sit above)
 	App.HudBarGrip = U.Text({ Class = "TextButton", Parent = App.HudBar, Text = "", Size = UDim2.fromScale(1, 1), ZIndex = 21 })
 	U.Logo(App.HudBar, 22, { Position = UDim2.fromOffset(9, 8) })
@@ -11469,7 +11579,7 @@ do
 		action("SKIP STEP", "ghost", 1, 76, function()
 			if AJ.Teaching and AJ.Teaching.Guided then AJ.SkipStage() pcall(App.UpdateMiniHud) end
 		end),
-		action("CANCEL", "danger", 2, 66, function() App.AJCancelTeach() end),
+		action("CANCEL", "danger", 2, 66, function() if AJ.Teaching then App.AJCancelTeach() else App.AJCancelJoin() end end),
 	}
 	-- expand: back to the full window
 	local ex = U.Text({ Class = "TextButton", Parent = right, Text = "", BackgroundColor3 = T.White, BackgroundTransparency = 1, Size = UDim2.fromOffset(26, 26), LayoutOrder = 3, ZIndex = 22 })
@@ -11538,6 +11648,8 @@ function App.Minimize()
 end
 function App.Restore()
 	if not App.Minimized then return end
+	if App.JoinMin then App.JoinWasOpened = true end
+	App.JoinMin = nil
 	App.Minimized = false
 	App.MiniDrag = nil
 	local bp, bs = App.HudBar.AbsolutePosition, App.HudBar.AbsoluteSize
@@ -11625,6 +11737,8 @@ function App.UpdateMiniHud(force)
 	elseif Live.Lobby then
 		if AJ.Teaching and AJ.Why and AJ.Why ~= "" then
 			state = col(T.Accent) .. U.Esc(AJ.Why) .. "</font>"
+		elseif App.Joining() then
+			state = col(T.Accent) .. "<b>JOINING</b> " .. U.Esc(AJ.SentLabel or "") .. "</font>" .. mute .. "  ·  </font>" .. U.Esc(AJ.Doing or AJ.Why or "")
 		else
 			state = Cfg.AutoJoin and (col(T.Good) .. "JOIN ON</font>") or (mute .. "JOIN OFF</font>")
 		end
@@ -11633,14 +11747,15 @@ function App.UpdateMiniHud(force)
 	end
 	if state then table.insert(parts, state) end
 	App.HudBarText.Text = table.concat(parts, mute .. "  ·  </font>")
-	-- teaching: Skip step and Cancel instead of the two switches
+	-- teaching: Skip step and Cancel instead of the two switches. Joining: Cancel
 	local teaching = AJ.Teaching ~= nil
-	if App.HudPills then for _, b in ipairs(App.HudPills) do b.Visible = not teaching end end
+	local joining = not teaching and App.Joining()
+	if App.HudPills then for _, b in ipairs(App.HudPills) do b.Visible = not (teaching or joining) end end
 	if App.HudTeach then
 		App.HudTeach[1].Visible = teaching and AJ.Teaching.Guided and true or false
-		App.HudTeach[2].Visible = teaching
+		App.HudTeach[2].Visible = teaching or joining
 	end
-	local w = (Live.Lobby and AJ.Teaching) and 620 or App.MINI_W
+	local w = (Live.Lobby and (teaching or joining)) and 620 or App.MINI_W
 	if App.HudBar.Size.X.Offset ~= w then
 		if App.HudBar.Visible then U.Tween(App.HudBar, 0.25, { Size = UDim2.fromOffset(w, App.MINI_H) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 		else App.HudBar.Size = UDim2.fromOffset(w, App.MINI_H) end
@@ -12366,6 +12481,7 @@ function App.LobbyTick()
 	App.Data = {}
 	local okJ, errJ = pcall(AJ.Step)
 	if not okJ then Con.Log("WARN", "auto join: " .. tostring(errJ)) end
+	pcall(App.JoinCheck)
 	pcall(App.UpdateHud)
 	local sep = '<font color="' .. T.Hex(T.Muted) .. '">   ·   </font>'
 	App.StatusL.Text = "Lobby" .. sep .. U.Esc(AJ.Why or "")

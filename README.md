@@ -24,7 +24,7 @@ Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any
 - **Strategy** (beta): record a match (every place, upgrade, sell, skip vote and game speed change, with its wave and cash), play a saved strategy back in another match, and share strategies with friends as a code. **Replay settings** decide how a strategy plays, and **Auto** plays one by itself at the start of every match.
 - **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to play it again.
 - **Match** and **Players**: the match right now, auto skip, your cash goals, and everyone in your server with their loadout as tower pictures.
-- **Theme**: 8 colour themes (Midnight, Graphite, OLED, Abyss, Forest, Nebula, Ember, Mocha) and 8 accent colours. They change straight away.
+- **Theme**: 8 colour themes (Midnight, Graphite, OLED, Abyss, Forest, Nebula, Ember, Mocha), 8 gradient themes (Aurora, Sunset, Ocean, Synthwave, Emerald, Inferno, Twilight, Glacier) and 8 accent colours. They change straight away.
 - **Settings**: **Back to the lobby**, interface size, tower pictures, tags, glow, status card, notifications, keys, troubleshooting and reset.
 - **About**: version, what your executor supports, and **Copy report**.
 
@@ -35,7 +35,7 @@ In the lobby the window only has the pages that make sense there:
 - **Battle log**: your last matches, to look through or save as strategies.
 - **Theme**, **Settings** and **About**.
 
-The buttons at the top right work like a Windows window: **–** minimises Wspr to a small pill with live numbers, **⛶** makes the window bigger, and **×** closes Wspr (click it twice). Drag the window by the strip along the top, the sidebar or any page header.
+The buttons at the top right work like a Windows window: **–** folds Wspr into a small bar with live numbers (drag it anywhere, click it to open Wspr again), **⛶** makes the window bigger, and **×** closes Wspr (click it twice). Drag the window by the strip along the top, the sidebar or any page header.
 
 ## Changelog
 
@@ -44,6 +44,15 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.15.2
+**Added**
+- **Minimise while joining** (Auto join page, on by default): when auto join starts a join, Wspr folds into its bar so you can watch it press the game's menus. The bar gets wider and shows **JOINING**, the mode, and the step it's on ("step 3 of 5: pick PARTY"), then "looking for players" or the teleport wait. A ring flashes on each game button as Wspr presses it.
+- **CANCEL on the bar** while joining (the REPLACE / ABILITY pills step aside). Cancelling, or the join giving up after 3 tries, brings the window back. If you open the window yourself during a join, a retry won't fold it again.
+- **Gradient themes** on the Theme tab, in their own section: **Aurora** (teal to violet), **Sunset** (rose to deep purple), **Ocean** (blue to navy), **Synthwave** (magenta to indigo), **Emerald** (green to deep teal), **Inferno** (amber to crimson), **Twilight** (indigo to plum) and **Glacier** (ice blue to indigo). The window's glass runs corner to corner through three colours, the bar's runs side to side, and cards are a little see-through so the gradient shows. Each comes with a matching accent, and the previews show the real gradient.
+
+**Changed**
+- **Join now after a cancel** starts over (try 1 of 3), and auto join carries on from it.
 
 ### 1.15.1
 **Added**
