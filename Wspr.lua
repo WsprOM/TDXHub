@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.13.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.13.3"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -232,7 +232,7 @@ local T = {
 	},
 	-- colour themes: the surfaces and text. Each one comes with an accent that suits it (you can change the accent after)
 	THEMES = {
-		{ Name = "Midnight", Accent = "Iris", Bg = rgb(14, 15, 20), Side = rgb(18, 19, 25), Card = rgb(24, 25, 33), Raised = rgb(33, 35, 45), Hover = rgb(41, 43, 55),
+		{ Name = "Midnight", Accent = "Iris", GlassTop = rgb(20, 21, 30), GlassBottom = rgb(11, 12, 16), Bg = rgb(14, 15, 20), Side = rgb(18, 19, 25), Card = rgb(24, 25, 33), Raised = rgb(33, 35, 45), Hover = rgb(41, 43, 55),
 			Ink = rgb(8, 9, 13), Text = rgb(242, 243, 248), Sub = rgb(160, 164, 182), Muted = rgb(108, 112, 132) },
 		{ Name = "Graphite", Accent = "Ocean", Bg = rgb(18, 18, 18), Side = rgb(23, 23, 23), Card = rgb(30, 30, 30), Raised = rgb(40, 40, 40), Hover = rgb(50, 50, 50),
 			Ink = rgb(10, 10, 10), Text = rgb(240, 240, 240), Sub = rgb(165, 165, 165), Muted = rgb(115, 115, 115) },
@@ -267,6 +267,9 @@ function T.SetTheme(name)
 	-- older names the engine code uses
 	T.Label, T.Sec, T.Ter, T.Dim, T.Faint = T.Text, T.Sub, T.Muted, T.Sub, T.Muted
 	if T.Accent then T.AccentLo = T.Accent:Lerp(T.Ink, 0.35) end
+	-- the window's glass: a top-to-bottom gradient a little lighter than the background at the top, darker below
+	T.GlassTop = th.GlassTop or th.Bg:Lerp(th.Raised, 0.3)
+	T.GlassBottom = th.GlassBottom or th.Bg:Lerp(th.Ink, 0.5)
 end
 function T.SetAccent(name)
 	local pick = T.FindAccent(name)
@@ -6545,6 +6548,61 @@ App.Data = {}   -- what the game shows right now: Wave, Cash, Hp, Max (refreshed
 --// ----------------------------------------------------------
 --// COMPONENTS (themed)
 --// ----------------------------------------------------------
+-- ---------- glass: the layered look (hairline borders, hover glow, top-edge light) ----------
+-- Every colour here is read from T when it's used, so theme and accent changes need nothing extra.
+U.HAIR, U.HAIR_HOT, U.HAIR_T = 0.93, 0.78, 0.15
+-- a 1px white border at 0.93 (the one already on it, if it has one)
+function U.Hairline(o, tr)
+	local st = o:FindFirstChildOfClass("UIStroke")
+	if not st then
+		st = U.Stroke(tr or U.HAIR, T.White, 1)
+		st.Parent = o
+	end
+	return st
+end
+-- hovering brightens the border and tints it toward the accent (0.15s, Quad Out). rest: its transparency when
+-- not hovered (1 for rows that show no border until hovered). A border with its own colour (selected) is left alone
+function U.HoverBorder(o, rest)
+	local st = U.Hairline(o, rest or U.HAIR)
+	if st.Color ~= T.White then return st end
+	local base = rest or st.Transparency
+	st.Transparency = base
+	o.MouseEnter:Connect(function()
+		U.Tween(st, U.HAIR_T, { Transparency = U.HAIR_HOT, Color = T.White:Lerp(T.Accent, 0.6) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	end)
+	o.MouseLeave:Connect(function()
+		U.Tween(st, U.HAIR_T, { Transparency = base, Color = T.White }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	end)
+	return st
+end
+-- a 1px light along a card's top edge, fading in from both ends (1 -> 0.85 -> 1). It sits in a Folder so the
+-- card's list layout doesn't move it, and it puts itself back on the edge whatever the card's padding does
+function U.TopHighlight(card, inset)
+	inset = inset or 14
+	local f = Instance.new("Folder")
+	f.Name = "WsprEdge"
+	f.Parent = card
+	local line = U.Frame({ Parent = f, BackgroundColor3 = T.White, BackgroundTransparency = 0, Position = UDim2.fromOffset(inset, 0), Size = UDim2.new(1, -inset * 2, 0, 1), ZIndex = card.ZIndex + 1 })
+	U.New("UIGradient", { Parent = line, Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.85), NumberSequenceKeypoint.new(1, 1),
+	}) })
+	local function fit()
+		if not line.Parent then return end
+		local sc = line.AbsoluteSize.Y
+		if sc <= 0 or card.AbsoluteSize.X <= 0 then return end
+		local dy = (line.AbsolutePosition.Y - card.AbsolutePosition.Y) / sc
+		local dx = (line.AbsolutePosition.X - card.AbsolutePosition.X) / sc - inset
+		local dw = (line.AbsoluteSize.X - (card.AbsoluteSize.X - inset * 2 * sc)) / sc
+		if math.abs(dy) > 0.5 or math.abs(dx) > 0.5 or math.abs(dw) > 0.5 then
+			local p, z = line.Position, line.Size
+			line.Position = UDim2.new(p.X.Scale, p.X.Offset - dx, p.Y.Scale, p.Y.Offset - dy)
+			line.Size = UDim2.new(z.X.Scale, z.X.Offset - dw, z.Y.Scale, z.Y.Offset)
+		end
+	end
+	card:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	task.defer(fit)
+	return line
+end
 function U.Card(parent, order, props)
 	props = props or {}
 	props.Parent = parent
@@ -6555,14 +6613,15 @@ function U.Card(parent, order, props)
 	if props.AutomaticSize == nil and props.Size.Y.Offset == 0 and props.Size.Y.Scale == 0 then props.AutomaticSize = Enum.AutomaticSize.Y end
 	local c = U.Frame(props)
 	U.Corner(12).Parent = c
-	U.Stroke(0.93).Parent = c
+	U.Hairline(c)
 	return c
 end
--- a card with a padded vertical stack inside
+-- a card with a padded vertical stack inside (a section: it gets the top-edge light)
 function U.Panel(parent, order, gap, pad)
 	local c = U.Card(parent, order)
 	U.Pad(pad or 16).Parent = c
 	U.List(Enum.FillDirection.Vertical, gap or 12).Parent = c
+	U.TopHighlight(c)
 	return c
 end
 function U.Label(parent, text, size, color, font, order, props)
@@ -7074,15 +7133,18 @@ App.Shadow = U.New("ImageLabel", {
 	ImageTransparency = 0.3, ScaleType = Enum.ScaleType.Slice, SliceCenter = Rect.new(49, 49, 450, 450),
 	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 10), Size = UDim2.new(1, 80, 1, 80),
 })
-App.Win = U.Frame({ Parent = App.Holder, BackgroundColor3 = T.Bg, BackgroundTransparency = 0.02, Size = UDim2.fromScale(1, 1) })
+-- glass: white under a theme gradient (so the gradient's colours are the window's colours), slightly see-through
+App.Win = U.Frame({ Parent = App.Holder, BackgroundColor3 = T.White, BackgroundTransparency = 0.08, Size = UDim2.fromScale(1, 1) })
 U.Corner(14).Parent = App.Win
-U.Stroke(0.88).Parent = App.Win
+U.Hairline(App.Win)
+App.WinGrad = U.New("UIGradient", { Parent = App.Win, Rotation = 90 })
+Theme.Bind(App.WinGrad, "Color", function() return ColorSequence.new(T.GlassTop, T.GlassBottom) end)
 
 -- sidebar
 App.Side = U.Frame({ Parent = App.Win, BackgroundColor3 = T.Side, BackgroundTransparency = 0, Size = UDim2.new(0, App.SIDE, 1, 0) })
 U.Corner(14).Parent = App.Side
 U.Frame({ Parent = App.Side, BackgroundColor3 = T.Side, BackgroundTransparency = 0, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0, 14, 1, 0) })
-U.Line(App.Win, true, { Position = UDim2.fromOffset(App.SIDE, 0), BackgroundTransparency = 0.92 })
+U.Line(App.Win, true, { Position = UDim2.fromOffset(App.SIDE, 0), BackgroundTransparency = U.HAIR })   -- the sidebar's hairline edge
 App.SideHead = U.Text({ Class = "TextButton", Parent = App.Side, Text = "", Size = UDim2.new(1, 0, 0, 68) })
 
 -- content column: a title strip on top (drag it to move; window buttons on the right), then the pages
@@ -7714,6 +7776,7 @@ function App.NewRow()
 	local r = {}
 	r.Btn = U.Text({ Class = "TextButton", Text = "", BackgroundColor3 = T.White, BackgroundTransparency = 1, Size = UDim2.new(1, -16, 0, 40) })
 	U.Corner(9).Parent = r.Btn
+	U.HoverBorder(r.Btn, 1)   -- table rows show their border only on hover
 	r.Hash = U.Frame({ Parent = r.Btn })
 	r.Dot = U.Frame({ Parent = r.Hash, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(8, 8) })
 	U.Corner(UDim.new(1, 0)).Parent = r.Dot
@@ -8124,6 +8187,7 @@ function App.RenderLoadout()
 		local custom = false
 		for _, n in ipairs(Cfg.LoadoutExtra) do if AR.Key(n) == AR.Key(name) then custom = true end end
 		local c = U.Card(grid, i, { AutomaticSize = Enum.AutomaticSize.None })
+		U.HoverBorder(c)
 		local av = App.TowerIcon(c, name, 40, { Position = UDim2.fromOffset(12, 12) })
 		av.Name = "Avatar"
 		U.Text({ Parent = c, Text = name, Font = T.Bold, TextSize = 14, TextColor3 = T.Text, Position = UDim2.fromOffset(60, 13), Size = UDim2.new(1, -116, 0, 18) })
@@ -8325,6 +8389,7 @@ function App.ARChooseUpdate()
 		local on = AR.Allowed(n)
 		local r = U.Frame({ Parent = App.ARChooseList, BackgroundColor3 = T.Raised, BackgroundTransparency = on and 0.5 or 0.75, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = i })
 		U.Corner(10).Parent = r
+		U.HoverBorder(r)
 		App.TowerIcon(r, n, 28, { Position = UDim2.new(0, 10, 0.5, -14) })
 		U.Text({ Parent = r, Text = n, Font = T.Bold, TextSize = 13, TextColor3 = on and T.Text or T.Sub, Position = UDim2.fromOffset(48, 6), Size = UDim2.new(1, -230, 0, 17) })
 		local bits = { (placed[k] or 0) > 0 and ((placed[k]) .. " placed") or "none placed" }
@@ -8405,6 +8470,7 @@ function App.RenderAbilities(groups)
 	for i, g in ipairs(groups) do
 		local r = U.Frame({ Parent = App.ABList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
 		U.Corner(10).Parent = r
+		U.HoverBorder(r)
 		App.TowerIcon(r, g.Tower, 30, { Position = UDim2.new(0, 10, 0.5, -15) })
 		U.Text({ Parent = r, Text = g.Name, Font = T.Bold, TextSize = 13, TextColor3 = g.Auto and T.Text or T.Sub, Position = UDim2.fromOffset(50, 7), Size = UDim2.new(1, -370, 0, 17) })
 		local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(50, 25), Size = UDim2.new(1, -370, 0, 15) })
@@ -9160,6 +9226,7 @@ App.PageUpdate.Strategy = function()
 		for i, r in ipairs(SR.Saved) do
 			local row = U.Frame({ Parent = App.SRSaved, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
 			U.Corner(10).Parent = row
+			U.HoverBorder(row)
 			U.Text({ Parent = row, Text = r.Name .. (r.Imported and "  ·  imported" or "") .. (r.FromBattle and "  ·  from a battle" or "") .. (r.Unfinished and "  ·  unfinished" or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(12, 7), Size = UDim2.new(1, -400, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd })
 			local places, ups, sells = 0, 0, 0
 			for _, s in ipairs(r.Steps) do
@@ -9359,6 +9426,7 @@ function App.BLRenderList(all)
 		local live = BL.R and BL.R.Rec == b
 		local row = U.Frame({ Parent = App.BLList, BackgroundColor3 = live and T.Accent or T.Raised, BackgroundTransparency = live and 0.85 or 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
 		U.Corner(10).Parent = row
+		U.HoverBorder(row)
 		local dot = U.Frame({ Parent = row, BackgroundColor3 = live and T.Bad or (b.Result == "won" and T.Good or (b.Result == "lost" and T.Warn or T.Muted)), Position = UDim2.new(0, 12, 0.5, -4), Size = UDim2.fromOffset(8, 8) })
 		U.Corner(UDim.new(1, 0)).Parent = dot
 		U.Text({ Parent = row, Text = BL.Title(b) .. (live and "  ·  now" or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(28, 7), Size = UDim2.new(1, -436, 0, 17) })
@@ -9594,6 +9662,7 @@ function App.AJRender()
 		local sel = Cfg.JoinPick == label
 		local row = U.Text({ Class = "TextButton", Parent = App.AJList, Text = "", BackgroundColor3 = sel and T.Accent or T.Raised, BackgroundTransparency = sel and 0.82 or 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
 		U.Corner(10).Parent = row
+		U.HoverBorder(row)
 		local ring = U.Frame({ Parent = row, BackgroundColor3 = sel and T.Accent or T.Raised, BackgroundTransparency = sel and 0 or 1, Position = UDim2.new(0, 12, 0.5, -7), Size = UDim2.fromOffset(14, 14) })
 		U.Corner(UDim.new(1, 0)).Parent = ring
 		U.Stroke(sel and 0 or 0.5, sel and T.Accent or T.Sub, 1.5).Parent = ring
@@ -10460,7 +10529,7 @@ function App.PPRender(names)
 		local col = T.HashColor(n)
 		local r = U.Frame({ Parent = App.PPList, BackgroundColor3 = active and col or T.Raised, BackgroundTransparency = active and 0.86 or 0.5, Size = UDim2.new(1, 0, 0, 52), LayoutOrder = i })
 		U.Corner(10).Parent = r
-		if active then U.Stroke(0.5, col, 1).Parent = r end
+		if active then U.Stroke(0.5, col, 1).Parent = r else U.HoverBorder(r) end
 		U.Avatar(r, U.Initials(n), col, 32, { Position = UDim2.new(0, 10, 0.5, -16) })
 		U.Text({ Parent = r, Text = n, Font = T.Bold, TextSize = 14, TextColor3 = T.Text, Position = UDim2.fromOffset(54, 8), Size = UDim2.new(1, -330, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd })
 		U.Text({ Parent = r, Text = Prof.Summary(Prof.Data(n)), Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(54, 27), Size = UDim2.new(1, -330, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })

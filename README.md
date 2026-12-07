@@ -45,6 +45,16 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.13.3
+A glass look for the window. Looks only: nothing Wspr does changed.
+
+**Changed**
+- **The window is glass:** slightly see-through (0.08) over the game, with a top-to-bottom gradient (Midnight: #14151E to #0B0C10; every other theme gets its own from its colours, and switching themes repaints it).
+- **Hairline borders:** a 1px white border at 0.93 on the window, the sidebar's edge and every card.
+- **Hover glow:** Auto join modes, tower rows, loadout cards, ability rows, Choose which towers rows, saved strategies, battles and profiles brighten their border to 0.78 and tint it toward your accent when you hover (0.15s). Tower table rows show their border only on hover.
+- **Top-edge light:** every section card has a soft 1px light along its top edge, fading out at both ends.
+- All of it lives in the UI kit's glass helpers (`U.Hairline`, `U.HoverBorder`, `U.TopHighlight`) and the theme's `GlassTop` / `GlassBottom`, so themes and accents keep working.
+
 ### 1.13.2
 Skip votes keep their moment in the wave. Everything else is unchanged.
 
