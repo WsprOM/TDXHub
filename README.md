@@ -45,6 +45,12 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.7
+Auto off stops the farm.
+
+**Fixed**
+- **Turning Auto off stops the farm,** in the lobby or in a match: auto join and Back to lobby go off with it (and a join under way is cancelled), so rejoining the lobby no longer starts another match. Before, only Auto off in the same lobby did this, and it was forgotten after a teleport. Deleting the Auto strategy does the same.
+
 ### 1.16.6
 Back to the lobby when the match is over, so the farm goes round again.
 

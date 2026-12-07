@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.6"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.7"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -95,7 +95,7 @@ local Cfg = {
 	ReplaySkips = true, ReplaySkipTiming = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
-	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false, AutoLobby = false,
+	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false, AutoLobby = false, FarmOn = false,
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
@@ -10648,9 +10648,7 @@ App.PageUpdate.Strategy = function()
 			local auto = U.Button(row, "Auto", isAuto and "primary" or "ghost", function()
 				if Cfg.AutoPlay == r.Name then
 					Cfg.AutoPlay = false
-					App.Flash("Auto-play is off", T.Sub)
-					-- in the lobby: auto join stops too if Auto switched it on
-					if Live.Lobby and App.AutoJoinedOn and Cfg.AutoJoin then App.AutoJoinedOn = nil App.SetOption("AutoJoin", false) end
+					App.Flash(App.FarmOff() and "Auto-play is off, and so are auto join and back to lobby" or "Auto-play is off", T.Sub)
 				else
 					Cfg.AutoPlay = r.Name
 					if Live.Lobby then
@@ -10704,7 +10702,7 @@ App.PageUpdate.Strategy = function()
 					return
 				end
 				SR.Delete(r)
-				if Cfg.AutoPlay == r.Name then Cfg.AutoPlay = false Store.Save() end
+				if Cfg.AutoPlay == r.Name then Cfg.AutoPlay = false App.FarmOff() Store.Save() end
 				App.SRSavedSig = nil
 				App.Flash("Deleted " .. r.Name, T.Sub)
 				pcall(App.PageUpdate.Strategy)
@@ -11084,7 +11082,7 @@ function App.AutoFarm(r)
 	local label = AJ.Target()
 	local ok, why = AJ.Get(label)
 	if ok then
-		App.AutoJoinedOn = not Cfg.AutoJoin
+		Cfg.FarmOn = true   -- saved: Auto off stops auto join even after the teleports
 		App.SetOption("AutoJoin", true)
 		AJ.Reset()
 		App.Flash("Auto: " .. r.Name .. ". Joins " .. label .. (mapKnown and (", votes for " .. r.Map) or "") .. ", plays it, then comes back to the lobby. Joining in "
@@ -11104,6 +11102,18 @@ function App.AutoFarm(r)
 		Con.Log("INFO", "auto: couldn't read your loadout here, so the towers weren't checked")
 	end
 	pcall(App.PageUpdate["Auto join"])
+end
+-- Auto switched off (in the lobby or in a match, also after teleports): what Auto in the lobby switched on goes
+-- off with it, so no next match is joined and none is left by itself. Says whether there was anything to stop
+function App.FarmOff()
+	if not (Cfg.FarmOn or (Cfg.JoinFollowAuto and Cfg.AutoJoin)) then return false end   -- following Auto: nothing left to follow
+	Cfg.FarmOn = false
+	if Cfg.AutoJoin then App.SetOption("AutoJoin", false) end
+	if Cfg.AutoLobby then App.SetOption("AutoLobby", false) end
+	if Live.Lobby and (App.Joining() or AJ.Sent) then pcall(AJ.Cancel) end   -- the window comes back if joining folded it
+	Store.Save()
+	pcall(App.PageUpdate["Auto join"])
+	return true
 end
 -- stop a join (the page's Cancel and the bar's): the window comes back if joining folded it
 function App.AJCancelJoin()
