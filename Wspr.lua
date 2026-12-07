@@ -6657,9 +6657,20 @@ end
 -- the floating help card: one for all "?" badges, on the toast layer so no scroll area clips it. It sits
 -- under the badge (above it near the bottom of the screen) and always inside the screen
 U.TIP_W = 300
+-- it stays open while the mouse is on the "?" or on the card itself (a short grace covers the gap between
+-- them), and closes once it's on neither. A click on the "?" pins it open until the next click anywhere
+U.TipOverBadge, U.TipOverCard, U.TipPinned, U.TipGen = false, false, false, 0
 function U.TipHide()
 	if U.Tip then U.Tip.Visible = false end
-	U.TipFor = nil
+	U.TipFor, U.TipPinned, U.TipOverCard = nil, false, false
+end
+function U.TipLater()
+	U.TipGen += 1
+	local gen = U.TipGen
+	task.delay(0.3, function()
+		if gen ~= U.TipGen or U.TipPinned then return end
+		if not U.TipOverBadge and not U.TipOverCard then U.TipHide() end
+	end)
 end
 function U.TipShow(anchor)
 	local text = anchor:GetAttribute("WsprTip")
@@ -6673,6 +6684,22 @@ function U.TipShow(anchor)
 		U.List(Enum.FillDirection.Vertical, 4).Parent = tip
 		U.TipHead = U.Text({ Parent = tip, Text = "", Font = T.Bold, TextSize = 10, TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 13), ZIndex = 81, LayoutOrder = 1 })
 		U.TipBody = U.Text({ Parent = tip, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Text, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), ZIndex = 81, LayoutOrder = 2 })
+		tip.Active = true
+		tip.MouseEnter:Connect(function() U.TipOverCard = true end)
+		tip.MouseLeave:Connect(function() U.TipOverCard = false U.TipLater() end)
+		-- a pinned card closes on a click anywhere else
+		S.UserInputService.InputBegan:Connect(function(input)
+			if not (U.Tip and U.Tip.Visible and U.TipPinned) then return end
+			local t = input.UserInputType
+			if t ~= Enum.UserInputType.MouseButton1 and t ~= Enum.UserInputType.Touch then return end
+			local pos = Vector2.new(input.Position.X, input.Position.Y)
+			local function inside(o)
+				if not o then return false end
+				local a, z = o.AbsolutePosition, o.AbsoluteSize
+				return pos.X >= a.X and pos.X <= a.X + z.X and pos.Y >= a.Y and pos.Y <= a.Y + z.Y
+			end
+			if not inside(U.Tip) and not inside(U.TipFor) then U.TipHide() end
+		end)
 		U.Tip = tip
 	end
 	-- colours read now, so a theme change since last time shows
@@ -6689,11 +6716,14 @@ function U.TipShow(anchor)
 	local h = (ok and sz.Y or math.ceil(#text / 48) * 15) + 21 + (U.TipHead.Visible and 17 or 0)
 	local screen = App.ToastGui.AbsoluteSize
 	local ap, as = anchor.AbsolutePosition, anchor.AbsoluteSize
-	local x = math.clamp(ap.X + as.X / 2 - 22, 8, math.max(8, screen.X - U.TIP_W - 8))
-	local y = ap.Y + as.Y + 8
-	if y + h > screen.Y - 8 then y = math.max(8, ap.Y - h - 8) end
+	local x = ap.X + as.X + 12
+	if x + U.TIP_W > screen.X - 8 then x = ap.X - U.TIP_W - 12 end
+	x = math.clamp(x, 8, math.max(8, screen.X - U.TIP_W - 8))
+	local y = math.clamp(ap.Y - 8, 8, math.max(8, screen.Y - h - 8))
 	tip.Position = UDim2.fromOffset(x, y)
+	if U.TipFor ~= anchor then U.TipPinned = false end
 	U.TipFor = anchor
+	U.TipGen += 1
 	if not tip.Visible then
 		tip.Visible = true
 		tip.BackgroundTransparency = 1
@@ -6727,10 +6757,20 @@ function U.Help(parent, text, props, title)
 		U.Tween(st, 0.15, { Color = on and T.Accent or T.White, Transparency = on and 0.25 or 0.8 })
 		U.Tween(b, 0.15, { TextColor3 = on and T.Text or T.Muted, BackgroundTransparency = on and 0.88 or 0.94 })
 	end
-	b.MouseEnter:Connect(function() hot(true) U.TipShow(b) end)
-	b.MouseLeave:Connect(function() hot(false) if U.TipFor == b then U.TipHide() end end)
+	b.MouseEnter:Connect(function() hot(true) U.TipOverBadge = true U.TipShow(b) end)
+	b.MouseLeave:Connect(function()
+		hot(false)
+		U.TipOverBadge = false
+		if U.TipFor == b then U.TipLater() end
+	end)
+	-- a click pins it open (click again, or anywhere else, to close)
 	b.MouseButton1Click:Connect(function()
-		if U.TipFor == b and U.Tip and U.Tip.Visible then U.TipHide() else U.TipShow(b) end
+		if U.TipFor == b and U.Tip and U.Tip.Visible and U.TipPinned then
+			U.TipHide()
+		else
+			U.TipShow(b)
+			U.TipPinned = true
+		end
 	end)
 	return b
 end

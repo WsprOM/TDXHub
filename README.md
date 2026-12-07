@@ -49,7 +49,7 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 Less text, faster lists. Looks only: nothing Wspr does changed.
 
 **Changed**
-- **Help moved into "?" badges:** the how-to paragraphs on Strategy, Abilities, Upgrade queue, Battle log and Auto-replace are now a small round "?" beside the section title. Hover it (or tap it) for a floating card with the full text, always kept on screen. Strategy's "?" sits beside the page title and changes between the recording and replay how-to.
+- **Help moved into "?" badges:** the how-to paragraphs on Strategy, Abilities, Upgrade queue, Battle log and Auto-replace are now a small round "?" beside the section title. Hover it for a floating card with the full text, beside the "?" so your pointer doesn't cover it, always kept on screen. The card stays open while your mouse is on the "?" or on the card, and closes when it's on neither. Click the "?" to keep it open until you click again. Strategy's "?" sits beside the page title and changes between the recording and replay how-to.
 - **Long option descriptions** keep their one line and get a "?" beside the title with the whole text.
 - **The "Adding a tower" card** on the Upgrade queue page is gone: its text is the Queue section's "?".
 - **Compact tower rows:** Choose which towers, the upgrade queue and Upgrade by tower type rows are about 25% shorter, so more towers fit without scrolling.
