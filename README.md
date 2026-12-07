@@ -45,6 +45,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.15.4
+Steadier matches: who spends the cash, smoother frames, and a clean unload.
+
+**Fixed**
+- **The upgrade queue spent the replay's cash.** While a running replay waits for cash to place a tower or buy an upgrade, the upgrade queue now waits too ("waiting - the replay needs the cash first"), so the replay stays in step with its recording. Auto-replace still goes before both. A paused replay doesn't hold anything.
+- **Small stutters every second.** The tower list, the tick, auto-replace and the scan all used to run on the same frame. Now each frame runs at most one of them (the others follow a frame or two later). Loops that wait for a placed or sold tower to show up no longer rebuild the tower list right after the main loop did. The slow memory search (only used when the game's tower list isn't found) runs every 12s instead of every 3s.
+- **Unload left things running.** The "?" card's two input listeners are now disconnected on unload, a join that's still pressing the game's menus stops, and guide mode no longer piles up old connections each time it starts.
+
 ### 1.15.3
 **Changed**
 - **No shadow behind the window:** the dark drop shadow around the window is gone. The window's glass, rounded corners and thin border stay.

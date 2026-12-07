@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.15.3"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.15.4"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -45,6 +45,12 @@ local LP = S.Players.LocalPlayer
 local Live = { Conns = {}, Alive = true, Start = os.clock() }
 local Con, Hash, D, Reg, Tele, App, AR, AB, UQ, SR, VS, AJ, BL, GD = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 local function On(sig, fn) local c = sig:Connect(fn) table.insert(Live.Conns, c) return c end
+-- disconnect one and forget it (things that connect again each time they start, like guide mode)
+function Live.Drop(c)
+	if not c then return end
+	pcall(function() c:Disconnect() end)
+	for i = #Live.Conns, 1, -1 do if Live.Conns[i] == c then table.remove(Live.Conns, i) end end
+end
 -- what Wspr costs: its own work each frame (ms) and the requests it sends the game, over the last minute.
 -- Shown on the About page and in Copy Report.
 local Perf = { Buckets = {}, Cur = { T = 0, Worst = 0, Frames = 0, Sent = 0 }, CurAt = os.clock() }
@@ -1391,6 +1397,11 @@ function Reg.Entry(m, why, s)
 	e.Blocked = Reg.Blocked(e)
 	return e
 end
+-- rebuild only if the list is older than age (default 0.2s): loops that wait for a tower to show up use this, so
+-- they don't rebuild again right after the main loop did
+function Reg.Fresh(age)
+	if os.clock() - (Reg.Last or 0) >= (age or 0.2) then return Reg.Rebuild() end
+end
 function Reg.Rebuild()
 	Reg.Last = os.clock()
 	Reg.Dirty = false
@@ -1935,7 +1946,7 @@ function AR.Reupgrade(q, e)
 		AR.UpJobs[job] = true
 		-- no time limit: keeps going (and waits for cash) as long as the tower is alive
 		while Live.Alive and Cfg.AutoReplace and Cfg.ReUpgrade do
-			pcall(Reg.Rebuild)
+			pcall(Reg.Fresh)
 			local cur = AR.FindByHash(h)
 			if not cur then
 				Con.Log("WARN", q.Name .. " disappeared while re-upgrading")
@@ -2339,6 +2350,7 @@ function UQ.Step()
 		return 0.2
 	end
 	if AR.PlacingFirst() or AR.UpBusy() then q.Why = "waiting - auto-replace goes first" return 1 end
+	if SR.WantsCash() then q.Why = "waiting - the replay needs the cash first" return 1 end
 	local lv = AR.ParseLevel(cur.Level)
 	if not lv then q.Why = "can't read its level" return 2 end
 	local path
@@ -3056,6 +3068,12 @@ function SR.Playing()
 	local P = SR.Play
 	return P ~= nil and (P.State == "running" or P.State == "paused")
 end
+-- the running replay's next place / upgrade is waiting for cash: the upgrade queue holds so it doesn't spend it
+-- first (auto-replace still goes before both). Paused or stopped replays don't hold anything
+function SR.WantsCash()
+	local P = SR.Play
+	return P ~= nil and P.State == "running" and P.CashAt ~= nil
+end
 function SR.MapDiffers(rec)
 	local now = SR.MapName()
 	return rec.Map ~= nil and rec.Map ~= now and rec.Map ~= "unknown map" and now ~= "unknown map", now
@@ -3143,6 +3161,7 @@ function SR.NextStep(P)
 	P.Done += 1
 	P.I += 1
 	P.Cur = nil
+	P.CashAt = nil
 	SR.PlayRev = (SR.PlayRev or 0) + 1
 	local gap = tonumber(Cfg.ReplayGap) or 0
 	return gap > 0 and gap or 0.05
@@ -3170,6 +3189,7 @@ function SR.SkipStep(P, why, quiet)
 	end
 	P.I += 1
 	P.Cur = nil
+	P.CashAt = nil
 	SR.PlayRev = (SR.PlayRev or 0) + 1
 	return 0.05
 end
@@ -3274,6 +3294,7 @@ function SR.DoPlace(P, s, cur)
 	if not ok then
 		if string.find(why, "cash", 1, true) then
 			cur.Since = os.clock()   -- waiting for cash never counts towards giving up
+			P.CashAt = os.clock()    -- and the upgrade queue holds until it's placed
 			P.Why = why
 			return 0.5
 		end
@@ -3288,6 +3309,7 @@ function SR.DoPlace(P, s, cur)
 		return 1
 	end
 	cur.Tries += 1
+	P.CashAt = nil
 	P.Why = "placing " .. s.Tower
 	local before = AR.Snapshot()
 	local tpl = AR.Tpl or AR.DefaultTpl()
@@ -3296,7 +3318,7 @@ function SR.DoPlace(P, s, cur)
 	local t0, placed = os.clock(), nil
 	repeat
 		task.wait(0.25)
-		pcall(Reg.Rebuild)
+		pcall(Reg.Fresh)
 		placed = AR.NewNear(pos, before, 2.5, s.Tower) or SR.FreeTowerAt(P, pos, s.Tower, 1)
 	until placed or not Live.Alive or os.clock() - t0 > ((okP and res) and 6 or 1.5)
 	if placed then
@@ -3338,7 +3360,12 @@ function SR.DoUpgrade(P, s, cur)
 		return SR.NextStep(P)
 	end
 	local can, why = AR.UpCheck(e.Obj, e.Name, s.Path)
-	if can == false then P.Why = why return 0.5 end
+	if can == false then
+		if string.find(string.lower(tostring(why)), "cash", 1, true) then P.CashAt = os.clock() end
+		P.Why = why
+		return 0.5
+	end
+	P.CashAt = nil
 	P.Why = "upgrading " .. e.Name .. " path " .. s.Path
 	local before = e.Level
 	AR.Upgrade(h, s.Path, "replay")
@@ -3366,6 +3393,7 @@ function SR.DoUpgrade(P, s, cur)
 		return 2
 	end
 	cur.Misses += 1
+	P.CashAt = os.clock()
 	P.Why = "waiting for cash"
 	return math.min(2 + cur.Misses, 8)
 end
@@ -3383,7 +3411,7 @@ function SR.DoSell(P, s, cur)
 	local t0 = os.clock()
 	repeat
 		task.wait(0.25)
-		pcall(Reg.Rebuild)
+		pcall(Reg.Fresh)
 	until not AR.FindByHash(h) or not Live.Alive or os.clock() - t0 > 4
 	if not AR.FindByHash(h) then
 		pcall(SR.OnSell, h)
@@ -5144,7 +5172,7 @@ function AJ.RunGuided(entry, label, run)
 	AJ.Seen = {}
 	G.WsprJoinWatch = true
 	for si, st in ipairs(entry.Stages) do
-		if AJ.Run ~= run then break end
+		if AJ.Run ~= run or not Live.Alive then break end
 		AJ.Doing = "step " .. si .. " of " .. #entry.Stages .. ": " .. AJ.StageSay(st, label)
 		local calls = {}
 		for _, s in ipairs(type(st.Calls) == "table" and st.Calls or {}) do
@@ -5176,7 +5204,7 @@ function AJ.RunGuided(entry, label, run)
 		if not done and #calls > 0 and not entry.ButtonsOnly then
 			for k, c in ipairs(calls) do
 				if k > 1 then task.wait(math.max(0.3, tonumber(c.S.Gap) or 0.3)) end
-				if AJ.Run ~= run then break end
+				if AJ.Run ~= run or not Live.Alive then break end
 				if c.Remote then
 					local args = AJ.ArgsOf(c.S, ctx)
 					local fn = c.S.Method == "InvokeServer" and c.Remote.InvokeServer or c.Remote.FireServer
@@ -6146,7 +6174,7 @@ function AR.PlaceOne(q)
 		local t0, placed = os.clock(), nil
 		while true do
 			task.wait(0.25)
-			pcall(Reg.Rebuild)
+			pcall(Reg.Fresh)
 			placed = AR.FindPlaced(q, before, 2.5)
 			if placed then break end
 			local waited = os.clock() - t0
@@ -6915,14 +6943,14 @@ function U.TipShow(anchor)
 		tip.MouseEnter:Connect(function() U.TipOnCard = true end)
 		tip.MouseLeave:Connect(function() U.TipOnCard = false if U.TipOpen then U.TipLater() end end)
 		-- the mouse moved off both without a leave event (it happens when things overlap): close it too
-		S.UserInputService.InputChanged:Connect(function(input)
+		On(S.UserInputService.InputChanged, function(input)
 			if not U.TipOpen or input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
 			if U.TipOnCard or (U.TipOnBadge and U.TipOnBadge == U.TipFor) then return end
 			local pos = U.TipPointer(input)
 			if not U.TipInside(U.TipFor, pos, 14) and not U.TipInside(U.Tip, pos, 14) then U.TipLater() end
 		end)
 		-- a tap or click anywhere else closes it (touch has no mouse to move away)
-		S.UserInputService.InputBegan:Connect(function(input)
+		On(S.UserInputService.InputBegan, function(input)
 			if not U.TipOpen then return end
 			local t = input.UserInputType
 			if t ~= Enum.UserInputType.MouseButton1 and t ~= Enum.UserInputType.Touch then return end
@@ -12509,24 +12537,8 @@ function App.Beat()
 		end
 		return
 	end
-	if now - App.T.Sweep > 3 then
-		App.T.Sweep = now
-		task.spawn(function() pcall(Hash.Sweep) end)
-	end
-	if now - App.T.Stats > 0.5 then
-		App.T.Stats = now
-		local ok, err = pcall(App.Tick)
-		if not ok then Con.Log("WARN", "tick: " .. tostring(err)) end
-	end
-	if now - App.T.AR > 1 then
-		App.T.AR = now
-		local ok, err = pcall(AR.Step)
-		if not ok then Con.Log("WARN", "auto-replace step: " .. tostring(err)) end
-	end
-	if now - App.T.Scan > 5 then
-		App.T.Scan = now
-		pcall(D.Scan)
-	end
+	-- one heavy job per frame: they used to all land on the same frame every second (and every 5s with the scan).
+	-- The tower list first, so the tick after it reads fresh towers; the rest wait a frame or two at most
 	if (Reg.Dirty and now - Reg.Last > 0.25) or now - Reg.Last > 0.5 then
 		local ok, err = pcall(Reg.Rebuild)
 		if not ok then Con.Log("WARN", "rebuild: " .. tostring(err)) end
@@ -12535,6 +12547,29 @@ function App.Beat()
 		ok, err = pcall(AR.Track)
 		if not ok then Con.Log("WARN", "auto-replace: " .. tostring(err)) end
 		pcall(SR.Track)
+		return
+	end
+	if now - App.T.Stats > 0.5 then
+		App.T.Stats = now
+		local ok, err = pcall(App.Tick)
+		if not ok then Con.Log("WARN", "tick: " .. tostring(err)) end
+		return
+	end
+	if now - App.T.AR > 1 then
+		App.T.AR = now
+		local ok, err = pcall(AR.Step)
+		if not ok then Con.Log("WARN", "auto-replace step: " .. tostring(err)) end
+		return
+	end
+	if now - App.T.Scan > 5 then
+		App.T.Scan = now
+		pcall(D.Scan)
+		return
+	end
+	-- the slow fallback search through memory (getgc): only while the game's list isn't found, and not often
+	if now - App.T.Sweep > 12 then
+		App.T.Sweep = now
+		pcall(Hash.Sweep)
 	end
 end
 On(S.RunService.Heartbeat, function()
@@ -12825,9 +12860,9 @@ function GD.CatchUp()
 end
 function GD.Stop(quiet)
 	GD.On = false
-	if GD.Conn then pcall(function() GD.Conn:Disconnect() end) GD.Conn = nil end
+	if GD.Conn then Live.Drop(GD.Conn) GD.Conn = nil end
 	if GD.Glow then pcall(function() GD.Glow:Destroy() end) GD.Glow = nil end
-	if GD.C and GD.C.DragConn then pcall(function() GD.C.DragConn:Disconnect() end) end
+	if GD.C and GD.C.DragConn then Live.Drop(GD.C.DragConn) GD.C.DragConn = nil end
 	local gui = GD.Gui
 	GD.Gui = nil
 	if gui then
@@ -13975,6 +14010,7 @@ G.Wspr = {
 		if SR.Recording then pcall(SR.Stop) end
 		pcall(BL.SaveNow)   -- the next Wspr files it with the other battles
 		pcall(AJ.StopTeach)
+		pcall(AJ.Cancel)   -- a join still pressing the game's menus stops
 		pcall(GD.Stop, true)
 		pcall(App.Unfocus)
 		pcall(Store.Flush)
