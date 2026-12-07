@@ -45,6 +45,10 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.15.3
+**Changed**
+- **No shadow behind the window:** the dark drop shadow around the window is gone. The window's glass, rounded corners and thin border stay.
+
 ### 1.15.2
 **Added**
 - **Minimise while joining** (Auto join page, on by default): when auto join starts a join, Wspr folds into its bar so you can watch it press the game's menus. The bar gets wider and shows **JOINING**, the mode, and the step it's on ("step 3 of 5: pick PARTY"), then "looking for players" or the teleport wait. A ring flashes on each game button as Wspr presses it.
