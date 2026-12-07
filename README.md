@@ -45,6 +45,17 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.6
+Back to the lobby when the match is over, so the farm goes round again.
+
+**Added**
+- **Back to lobby after the match** (Strategy page, Replay settings; Auto in the lobby turns it on): when the match ends, Wspr saves the battle log, stops the replay, and presses RETURN TO LOBBY 5s later, so auto join can start the next match. The bar shows OVER and a countdown. If the press doesn't take after 5 tries, it asks you to press it yourself.
+- **How the end is noticed:** a lobby button is on screen and something says the match is over: Victory, Defeat or Game over, end-screen words next to the button (rewards, waves survived), a panel named like an end screen, or the base at 0. A lobby button in a menu you opened mid-match is never pressed; the console says when it saw one and left it.
+
+**Changed**
+- The battle log knows a few more result words (Match complete, Base destroyed and others).
+- "Back to lobby" left the Teach page's Coming later list.
+
 ### 1.16.5
 Auto in the lobby starts the whole farm.
 

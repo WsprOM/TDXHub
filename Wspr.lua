@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.5"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.6"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -95,7 +95,7 @@ local Cfg = {
 	ReplaySkips = true, ReplaySkipTiming = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
-	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false,
+	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false, AutoLobby = false,
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
@@ -3898,8 +3898,8 @@ end
 BL.File, BL.NowFile = "Wspr_battles.json", "Wspr_battle_now.json"
 BL.R, BL.List, BL.Loaded = nil, {}, false
 BL.MODE_KEYS = { gamemode = "mode", mode = "mode", modename = "mode", currentmode = "mode", difficulty = "diff", currentdifficulty = "diff", difficultyname = "diff" }
-BL.WIN = { ["victory"] = true, ["you win"] = true, ["you won"] = true, ["mission complete"] = true, ["triumph"] = true }
-BL.LOSE = { ["defeat"] = true, ["game over"] = true, ["you lose"] = true, ["you lost"] = true, ["mission failed"] = true }
+BL.WIN = { ["victory"] = true, ["you win"] = true, ["you won"] = true, ["mission complete"] = true, ["triumph"] = true, ["match complete"] = true, ["game complete"] = true, ["match won"] = true }
+BL.LOSE = { ["defeat"] = true, ["game over"] = true, ["you lose"] = true, ["you lost"] = true, ["mission failed"] = true, ["match lost"] = true, ["base destroyed"] = true }
 -- the mode / difficulty: what the game exposes, else what auto join joined a few minutes ago
 function BL.ModeNow()
 	local found = {}
@@ -6883,6 +6883,135 @@ end
 end
 
 --// ----------------------------------------------------------
+--// MATCH END  (the result screen: save the battle, then RETURN TO LOBBY)
+--// ----------------------------------------------------------
+-- A lobby button on screen counts only on an end screen: a result word (Victory, Defeat, Game over...), words
+-- around it that only an end screen has (rewards, waves survived...), a parent named like one, or the base at 0.
+-- So the lobby button of a settings menu you opened mid-match is never pressed. Then the battle log is saved,
+-- the replay stops, and with "Back to lobby after the match" on Wspr presses it after 5s, so auto join goes again
+App.End = {
+	LOBBY = { "returntolobby", "backtolobby", "returntothelobby", "backtothelobby", "gotolobby", "lobby" },
+	NAMES = { "result", "gameover", "victory", "defeat", "reward", "summary", "complete", "endscreen", "endgame", "gameend", "matchend", "matchover", "finish", "postgame" },
+	WORDS = { "victory", "defeat", "gameover", "youwin", "youwon", "youlose", "youlost", "missionfailed", "missioncomplete", "matchcomplete", "triumph", "rewards", "wavessurvived", "wavesurvived", "wavesreached", "wavereached", "timeplayed", "matchsummary" },
+	WAIT = 5, TRIES = 5,
+}
+do
+	local E = App.End
+	-- the game's lobby button, when one is on screen (one look through your screen: "return to lobby" first)
+	function E.Button()
+		local pg = LP:FindFirstChildOfClass("PlayerGui")
+		if not pg then return nil end
+		local best, rank, n = nil, math.huge, 0
+		for _, d in ipairs(pg:GetDescendants()) do
+			n += 1
+			if n > 20000 then break end
+			if d:IsA("GuiButton") then
+				local t = App.MV.Norm(AJ.TextOf(d))
+				if string.find(t, "lobby", 1, true) then
+					for i, w in ipairs(E.LOBBY) do
+						if i < rank and string.find(t, w, 1, true) and VS.Shown(d) then best, rank = d, i break end
+					end
+				end
+			end
+		end
+		return best
+	end
+	-- the button is on an end screen: a parent named like one, or end-screen words in the same panel
+	function E.OnEndScreen(b)
+		local o, top = b.Parent, nil
+		while o and not o:IsA("LayerCollector") and not o:IsA("PlayerGui") do
+			local n = App.MV.Norm(o.Name)
+			for _, k in ipairs(E.NAMES) do if string.find(n, k, 1, true) then return true, "panel " .. o.Name end end
+			top = o
+			o = o.Parent
+		end
+		if not top then return false end
+		local n = 0
+		for _, d in ipairs(top:GetDescendants()) do
+			n += 1
+			if n > 4000 then break end
+			if d:IsA("TextLabel") and d.Text ~= "" and VS.Shown(d) then
+				local t = App.MV.Norm(d.ContentText ~= "" and d.ContentText or d.Text)
+				for _, k in ipairs(E.WORDS) do if string.find(t, k, 1, true) then return true, "\"" .. string.sub(d.ContentText ~= "" and d.ContentText or d.Text, 1, 30) .. "\"" end end
+			end
+		end
+		return false
+	end
+	function E.Reset()
+		E.SeenAt, E.Why, E.Pressed, E.Tries, E.Told, E.GoneAt = nil, nil, nil, nil, nil, nil
+	end
+	-- once a second in a match (from App.Tick)
+	function E.Step()
+		local now = os.clock()
+		if now - (E.CheckAt or 0) < 1 then return end
+		E.CheckAt = now
+		if App.MV.Pending() or App.MV.ScreenUp() then return end   -- the voting room isn't the end
+		local b = E.Button()
+		if not b then
+			if E.Pressed then
+				-- pressed and the button went: the teleport to the lobby is on its way
+				E.GoneAt = E.GoneAt or now
+				E.Why = "going back to the lobby..."
+				if now - E.GoneAt > 30 then E.Reset() end   -- no teleport after all (a new match here?): start over
+			elseif E.SeenAt then
+				E.Reset()
+			end
+			return
+		end
+		E.GoneAt = nil
+		if not E.SeenAt then
+			local res = BL.FindResult()
+			local hp = App.Data and tonumber(App.Data.Hp)
+			local over, sign = res ~= nil, res
+			if not over then over, sign = E.OnEndScreen(b) end
+			if not over and hp and hp <= 0 then over, sign = true, "base at 0" end
+			if not over then
+				if E.Odd ~= b then
+					E.Odd = b
+					Con.Log("INFO", "match end: a lobby button is on screen (" .. b:GetFullName() .. ") but nothing says the match is over - not pressing it")
+				end
+				return
+			end
+			E.SeenAt, E.Tries = now, 0
+			Con.Event("info", "The match is over (" .. tostring(sign) .. ")" .. (Cfg.AutoLobby and " - back to the lobby in " .. E.WAIT .. "s" or ""))
+			Con.Log("INFO", "match end: " .. tostring(sign) .. ", lobby button " .. b:GetFullName())
+			if BL.R and res and not BL.R.Rec.Result then
+				BL.R.Rec.Result = res
+				BL.R.Rev += 1
+			end
+			pcall(BL.SaveNow)
+			if SR.Playing() then pcall(SR.Halt) end
+		end
+		if not Cfg.AutoLobby then
+			E.Why = "match over (Back to lobby is off)"
+			return
+		end
+		local left = E.WAIT - (now - E.SeenAt)
+		if left > 0 then
+			E.Why = "back to the lobby in " .. math.ceil(left) .. "s"
+			return
+		end
+		if E.Tries >= E.TRIES then
+			E.Why = "couldn't leave: press " .. AJ.TextOf(b) .. " yourself"
+			if not E.Told then
+				E.Told = true
+				App.Flash("Pressed " .. AJ.TextOf(b) .. " " .. E.TRIES .. " times and it's still there: press it yourself.", T.Warn)
+				Con.Event("warn", "Back to lobby: " .. AJ.TextOf(b) .. " didn't take Wspr's press")
+			end
+			return
+		end
+		if now - (E.Pressed or -math.huge) < 4 then return end
+		E.Tries += 1
+		E.Pressed = now
+		E.Why = "pressing " .. AJ.TextOf(b) .. (E.Tries > 1 and (" (try " .. E.Tries .. ")") or "")
+		if E.Tries == 1 then App.Flash("Match over: back to the lobby", T.Good) end
+		pcall(BL.SaveNow)
+		pcall(Store.Flush)
+		task.spawn(App.MV.Click, b)
+	end
+end
+
+--// ----------------------------------------------------------
 --// LOADOUT  (which towers you brought, and which of them auto-replace may re-place)
 --// Sources, best first: your player data in memory -> folders/values on you -> the hotbar
 --// on your screen -> towers you've placed this match. Names you add by hand are kept too.
@@ -9597,7 +9726,6 @@ do
 	U.Section(later, "Coming later", 0, nil, "Ideas for what Wspr could learn next, the same way: you do it once by hand and Wspr remembers the call. Not built yet.")
 	local IDEAS = {
 		{ "Play again", "The end-of-match button, so endless farming can start the next match by itself." },
-		{ "Back to lobby", "Leave a finished match by itself, for auto join to pick the next one." },
 		{ "Ready / start early", "Start the first wave without waiting for the timer." },
 		{ "Difficulty vote", "Vote for the same difficulty every time (the map vote is built: Map vote, above)." },
 		{ "Other gamepasses", "Speed or perks from other gamepasses (like a 2x speed), learned like the game speed." },
@@ -10353,6 +10481,7 @@ do
 	App.OptionSwitch(rs, "Auto-play only on its own map", "With a strategy set to Auto: on another map, it doesn't start.", "AutoPlayMap", 90)
 	App.OptionSwitch(rs, "Vote for its map", "In the voting room after joining a mode: votes for the Auto strategy's map and presses Ready. With VIP it chooses the map; without, it votes for new maps until it shows. It finds the map's board by its name and presses E there; if that doesn't work in your game, teach the vote (Developer mode, Teach, Map vote).", "MapVote", 91)
 	App.OptionSwitch(rs, "I have VIP", "Lets the map vote use OVERRIDE MAP: it searches the map and picks it when it isn't on the boards. Leave off without VIP (the button may offer to buy it).", "MapVip", 92)
+	App.OptionSwitch(rs, "Back to lobby after the match", "When the match ends (Victory, Defeat or Game over on screen), saves the battle log and presses RETURN TO LOBBY 5s later, so auto join can start the next one. Auto in the lobby turns it on.", "AutoLobby", 94)
 	App.MVStatus = U.Text({ Parent = rs, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 93 })
 	App.OptionSwitch(rs, "Repeat abilities and tower options", "Uses the abilities you clicked and sets the tower options you picked (an Aviator's flight path, targeting), on the same towers. Waits for an ability's cooldown.", "ReplayActs", 100)
 	App.OptionSwitch(rs, "Use towers I already have", "Started partway through: your towers count as the first place steps of their kind, wherever they stand, and upgrades they have are passed.", "ReplayCatchUp", 110)
@@ -10949,6 +11078,7 @@ end
 -- Party or Solo), the map vote votes for its map, then it plays. Says what it will do, and which towers are missing
 function App.AutoFarm(r)
 	App.SetOption("JoinFollowAuto", true)
+	App.SetOption("AutoLobby", true)
 	local mapKnown = type(r.Map) == "string" and r.Map ~= "" and r.Map ~= "unknown map"
 	if mapKnown then App.SetOption("MapVote", true) end
 	local label = AJ.Target()
@@ -10957,7 +11087,7 @@ function App.AutoFarm(r)
 		App.AutoJoinedOn = not Cfg.AutoJoin
 		App.SetOption("AutoJoin", true)
 		AJ.Reset()
-		App.Flash("Auto: " .. r.Name .. ". Joins " .. label .. (mapKnown and (", votes for " .. r.Map) or "") .. ", then plays it. Joining in "
+		App.Flash("Auto: " .. r.Name .. ". Joins " .. label .. (mapKnown and (", votes for " .. r.Map) or "") .. ", plays it, then comes back to the lobby. Joining in "
 			.. (tonumber(Cfg.JoinDelay) or 10) .. "s (Cancel on the Auto join page).", T.Good)
 	else
 		App.Flash("Auto: " .. r.Name .. " is set, but Wspr can't join " .. tostring(label) .. " yet (" .. tostring(why) .. "). Teach it first (Teach, Game modes).", T.Warn)
@@ -12519,6 +12649,8 @@ function App.UpdateMiniHud(force)
 		state = col(T.Accent) .. U.Esc(App.MV.Why or "") .. "</font>"
 	elseif not Live.Lobby and App.MV.Up and not App.MV.Done and App.MV.Why then
 		state = col(T.Accent) .. "<b>MAP</b> " .. U.Esc(App.MV.Why) .. "</font>"
+	elseif not Live.Lobby and App.End.SeenAt and App.End.Why then
+		state = col(T.Accent) .. "<b>OVER</b> " .. U.Esc(App.End.Why) .. "</font>"
 	elseif SR.Recording and SR.Rec then
 		state = col(T.Bad) .. "● REC " .. #SR.Rec.Steps .. "</font>"
 	elseif SR.Playing() and P and P.Rec then
@@ -13264,6 +13396,8 @@ function App.Tick()
 	pcall(SR.TeachTick)
 	local okMV, errMV = pcall(App.MV.Step)
 	if not okMV then Con.Log("WARN", "map vote: " .. tostring(errMV)) end
+	local okE, errE = pcall(App.End.Step)
+	if not okE then Con.Log("WARN", "match end: " .. tostring(errE)) end
 	local okVS, errVS = pcall(VS.Step)
 	if not okVS then Con.Log("WARN", "auto skip: " .. tostring(errVS)) end
 	local nC = AR.Count(D.Containers)
