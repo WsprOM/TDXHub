@@ -45,6 +45,16 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.14
+Teach Wspr how to open your inventory.
+
+**Added**
+- **Inventory button** (Strategy page, Replay settings): in the lobby press Teach, then click what opens your inventory (in TDX, your loadout). Wspr folds into its bar while you do it, and saves it once the inventory shows up (a click that doesn't open it is ignored, and it waits for the next). From then on, equipping presses it to open the inventory and again to close it. Forget clears it.
+- The bar shows EQUIP and the tower while Wspr equips.
+
+**Changed**
+- The optional "Learn equipping" call is gone from the page: TDX's lobby has nothing for it to learn (equipping goes through the inventory).
+
 ### 1.16.13
 Equipping works in TDX's lobby.
 

@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.13"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.14"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -95,12 +95,12 @@ local Cfg = {
 	ReplaySkips = true, ReplaySkipTiming = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
-	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false, AutoLobby = false, FarmOn = false, PlayOnce = false, AutoAlso = {}, FarmRun = false, FarmMaxMatches = 0, FarmMaxHours = 0, FarmMaxLosses = 0, FarmWrongMap = "Stay", AutoEquip = true, EquipCall = false, UnequipCall = false, EquipOK = false,
+	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false, AutoLobby = false, FarmOn = false, PlayOnce = false, AutoAlso = {}, FarmRun = false, FarmMaxMatches = 0, FarmMaxHours = 0, FarmMaxLosses = 0, FarmWrongMap = "Stay", AutoEquip = true, EquipCall = false, UnequipCall = false, EquipOK = false, InvOpen = false,
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
-local FLEX = { MapScreen = "table", PlayOnce = "table", FarmRun = "table", EquipCall = "table", UnequipCall = "table", EquipOK = "table", AbilityBarPos = "table", GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
+local FLEX = { MapScreen = "table", PlayOnce = "table", FarmRun = "table", EquipCall = "table", UnequipCall = "table", EquipOK = "table", InvOpen = "table", AbilityBarPos = "table", GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
 local LISTS = { AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
@@ -7408,11 +7408,89 @@ do
 		return best.B, best.Un
 	end
 	-- open the inventory on its Towers tab (yours or Wspr's press). The window's ScreenGui, and whether Wspr opened it
+	-- teaching the button that opens the inventory (your loadout in the lobby): the next thing you click
+	function EQ.TeachOpen()
+		if not Live.Lobby then return false, "teach this in the lobby" end
+		if EQ.InvRoot() then return false, "close the inventory first, then press Teach" end
+		EQ.OpenTeaching = { Started = os.clock() }
+		EQ.OpenFolded = false
+		if not App.Minimized and App.Root.Enabled and App.Holder.Visible then App.Minimize() EQ.OpenFolded = true end
+		return true
+	end
+	function EQ.EndOpenTeach(msg, col)
+		EQ.OpenTeaching = nil
+		if EQ.OpenFolded and App.Minimized then App.Restore() end
+		EQ.OpenFolded = false
+		if msg then App.Flash(msg, col or T.Sub) end
+		pcall(App.PageUpdate.Strategy)
+	end
+	-- what's under the mouse: the game's button, else the topmost thing of the game's there (the loadout bar
+	-- can be a picture that opens the inventory)
+	function EQ.ThingAt(pos)
+		local b = AJ.ButtonAt(pos)
+		if b then return b end
+		local pg = LP:FindFirstChildOfClass("PlayerGui")
+		local ok, list = pcall(function() return pg:GetGuiObjectsAtPosition(pos.X, pos.Y) end)
+		for _, o in ipairs(ok and list or {}) do if o:IsA("GuiObject") and VS.Shown(o) then return o end end
+		return nil
+	end
+	function EQ.OnOpenClick(pos)
+		local t = EQ.OpenTeaching
+		if not t or t.Id then return end
+		if App.OverWspr and App.OverWspr(pos) then return end
+		local hit = EQ.ThingAt(pos)
+		local id = hit and AJ.ButtonId(hit)
+		if not id then return end
+		id.Button = hit:IsA("GuiButton")
+		t.Id, t.At = id, os.clock()
+		Con.Log("INFO", "equip: the inventory opens with " .. (id.Text ~= "" and AJ.Short(id.Text) or hit.ClassName) .. " (" .. table.concat(id.Path, ".") .. ")")
+	end
+	-- twice a second while teaching: saved once the inventory shows up after your click
+	function EQ.OpenTick()
+		local t = EQ.OpenTeaching
+		if not t then return end
+		if not t.Id then
+			if os.clock() - t.Started > 60 then EQ.EndOpenTeach("Nothing clicked in a minute: press Teach and try again.", T.Warn) end
+			return
+		end
+		if EQ.InvRoot() then
+			Cfg.InvOpen = t.Id
+			Store.Save()
+			pcall(Store.Flush)
+			EQ.EndOpenTeach("Learned how to open your inventory. Wspr presses it to equip towers (you can close the inventory).", T.Good)
+		elseif os.clock() - t.At > 3 then
+			-- that click didn't open it: wait for the next one
+			Con.Log("INFO", "equip: that didn't open the inventory - waiting for the next click")
+			t.Id, t.At = nil, nil
+			t.Started = os.clock()
+			App.Flash("That didn't open the inventory: click the button that does", T.Warn)
+		end
+	end
+	-- the taught opener again, by its path (a button, or the picture you clicked)
+	function EQ.Opener()
+		local id = Cfg.InvOpen
+		if type(id) ~= "table" or type(id.Path) ~= "table" then return nil end
+		if id.Button ~= false then
+			local b = AJ.FindButton(id)
+			if b then return b end
+		end
+		local level = { LP:FindFirstChildOfClass("PlayerGui") }
+		for _, name in ipairs(id.Path) do
+			local nxt = {}
+			for _, inst in ipairs(level) do
+				for _, c in ipairs(inst:GetChildren()) do if c.Name == name then table.insert(nxt, c) end end
+			end
+			level = nxt
+			if #level == 0 then return nil end
+		end
+		for _, o in ipairs(level) do if o:IsA("GuiObject") and VS.Shown(o) then return o end end
+		return level[1]
+	end
 	function EQ.Open()
 		local root = EQ.InvRoot()
 		local opened = false
 		if not root then
-			local b = EQ.OpenButton()
+			local b = EQ.Opener() or EQ.OpenButton()
 			if b then
 				MV.Click(b)
 				opened = true
@@ -7423,7 +7501,7 @@ do
 				end
 			end
 			if not root then
-				App.Flash("Open your inventory (the backpack button): Wspr equips the strategy's towers there", T.Accent)
+				App.Flash("Open your inventory: Wspr equips the strategy's towers there. Teach it the button once (Strategy page, Inventory button) and it opens it itself.", T.Accent)
 				EQ.Why = "waiting for you to open the inventory"
 				for _ = 1, 40 do
 					task.wait(0.5)
@@ -7450,7 +7528,7 @@ do
 			end
 		end
 		if EQ.InvRoot() then
-			local b = EQ.OpenButton()   -- the backpack again closes it
+			local b = EQ.Opener() or EQ.OpenButton()   -- the opener again closes it
 			if b then MV.Click(b) end
 		end
 	end
@@ -7696,7 +7774,13 @@ do
 	-- the Strategy page's line
 	function EQ.Status()
 		if EQ.Teaching then return "Equip: " .. tostring(EQ.Why) end
-		if not EQ.Learned() then return "Equip: through your inventory (backpack, Search, Equip / Unequip)" .. (Cfg.AutoEquip and "." or " - off.") .. (EQ.Why and ("  " .. EQ.Why) or "") end
+		if EQ.OpenTeaching then return "Equip: click what opens your inventory (" .. math.max(0, math.ceil(60 - (os.clock() - EQ.OpenTeaching.Started))) .. "s)" end
+		if not EQ.Learned() then
+			local id = Cfg.InvOpen
+			return "Equip: through your inventory (Search, Equip / Unequip). Opens it with "
+				.. (type(id) == "table" and ("what you taught (" .. AJ.Short(id.Text ~= "" and id.Text or id.Path[#id.Path]) .. ")") or "a backpack button if it finds one - teach the button if it doesn't open")
+				.. (Cfg.AutoEquip and "." or ". Off.") .. (EQ.Why and ("  " .. EQ.Why) or "")
+		end
 		local c = Cfg.EquipCall
 		return "Equip: learned (" .. tostring(c.Name or c.Remote) .. (c.Slot and ", picks the slot" or "") .. (type(Cfg.UnequipCall) == "table" and ", takes a tower out when it must" or "") .. ")."
 			.. (Cfg.AutoEquip and "" or " Off.") .. (EQ.Why and ("  " .. EQ.Why) or "")
@@ -11170,23 +11254,26 @@ do
 	local pcur = "Off"
 	for k, v in pairs(GAP) do if v == (tonumber(Cfg.ReplayGap) or 0) then pcur = k end end
 	U.Segmented(pslot, { "Off", "0.5s", "1s", "2s" }, pcur, function(v) Cfg.ReplayGap = GAP[v] or 0 Store.Save() end, 240)
-	App.OptionSwitch(rs, "Equip the strategy's towers", "In the lobby, Auto and Play put the strategy's missing towers in your loadout before joining, in the place of towers it doesn't use: through your inventory (backpack, Search, Equip), or with the call you let it learn below.", "AutoEquip", 86)
-	local _, eqslot = U.OptionRow(rs, "Learn equipping (optional)", "Faster than the inventory window: press Learn in the lobby, then equip any tower by hand. Wspr keeps the call that did it.", 87, 200)
-	App.EQLearnB = U.Button(eqslot, "Learn", "primary", function()
+	App.OptionSwitch(rs, "Equip the strategy's towers", "In the lobby, Auto and Play put the strategy's missing towers in your loadout before joining, in the place of towers it doesn't use, through your inventory (Search, Equip / Unequip).", "AutoEquip", 86)
+	local _, eqslot = U.OptionRow(rs, "Inventory button", "In the lobby press Teach, then click what opens your inventory (your loadout). Wspr folds away while you do it, and presses it to equip towers.", 87, 200)
+	App.EQLearnB = U.Button(eqslot, "Teach", "primary", function()
 		local EQ = App.EQ
-		if EQ.Teaching then
-			EQ.StopTeach("cancelled")
-			App.Flash("Equip learning cancelled", T.Sub)
+		if EQ.OpenTeaching then
+			EQ.EndOpenTeach("Teaching cancelled")
+			return
+		end
+		local ok, why = EQ.TeachOpen()
+		if ok then
+			App.Flash("Click what opens your inventory (your loadout) - " .. "Wspr is in its bar meanwhile", T.Accent)
 		else
-			local ok, why = EQ.StartTeach()
-			App.Flash(ok and "Now equip any tower by hand (take one out first if your loadout is full)" or ("Can't learn: " .. tostring(why)), ok and T.Accent or T.Warn)
+			App.Flash("Can't teach: " .. tostring(why), T.Warn)
 		end
 		pcall(App.PageUpdate.Strategy)
 	end, 110, 1)
 	App.EQForgetB = U.Button(eqslot, "Forget", "ghost", function()
-		Cfg.EquipCall, Cfg.UnequipCall = false, false
+		Cfg.InvOpen, Cfg.EquipCall, Cfg.UnequipCall = false, false, false
 		Store.Save()
-		App.Flash("Forgot the learned call: equipping goes through the inventory again", T.Sub)
+		App.Flash("Forgot the inventory button", T.Sub)
 		pcall(App.PageUpdate.Strategy)
 	end, 80, 2)
 	App.EQStatus = U.Text({ Parent = rs, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 88 })
@@ -11341,8 +11428,8 @@ App.PageUpdate.Strategy = function()
 	if App.FarmStatusL then App.FarmStatusL.Text = App.FarmSay() end
 	if App.EQStatus then
 		App.EQStatus.Text = App.EQ.Status()
-		App.EQLearnB.Text = App.EQ.Teaching and "Cancel" or (App.EQ.Learned() and "Learn again" or "Learn")
-		App.EQForgetB.Visible = App.EQ.Learned() and not App.EQ.Teaching
+		App.EQLearnB.Text = App.EQ.OpenTeaching and "Cancel" or (type(Cfg.InvOpen) == "table" and "Teach again" or "Teach")
+		App.EQForgetB.Visible = type(Cfg.InvOpen) == "table" and not App.EQ.OpenTeaching
 	end
 	App.SRAutoLobby = nil
 	local autoNames = SR.AutoNames()
@@ -13642,7 +13729,11 @@ function App.UpdateMiniHud(force)
 		local n = #P.Rec.Steps
 		state = col(P.State == "paused" and T.Warn or T.Good) .. (P.State == "paused" and "PAUSED " or "PLAY ") .. math.min(P.I or 0, n) .. "/" .. n .. "</font>"
 	elseif Live.Lobby then
-		if AJ.Teaching and AJ.Why and AJ.Why ~= "" then
+		if App.EQ.OpenTeaching then
+			state = col(T.Accent) .. "<b>TEACH</b> click what opens your inventory (your loadout)</font>"
+		elseif App.EQ.Busy then
+			state = col(T.Accent) .. "<b>EQUIP</b> " .. U.Esc(App.EQ.Why or "checking your towers") .. "</font>"
+		elseif AJ.Teaching and AJ.Why and AJ.Why ~= "" then
 			state = col(T.Accent) .. U.Esc(AJ.Why) .. "</font>"
 		elseif App.Joining() then
 			state = col(T.Accent) .. "<b>JOINING</b> " .. U.Esc(AJ.SentLabel or "") .. "</font>" .. mute .. "  ·  </font>" .. U.Esc(AJ.Doing or AJ.Why or "")
@@ -14402,6 +14493,7 @@ function App.LobbyTick()
 	App.Data = {}
 	pcall(App.FarmCheck)   -- a limit reached: no next join
 	if App.EQ.Teaching then U.Safe("equip learning", App.EQ.TeachTick) end
+	if App.EQ.OpenTeaching then U.Safe("inventory teaching", App.EQ.OpenTick) end
 	local okJ, errJ = pcall(AJ.Step)
 	if not okJ then Con.Log("WARN", "auto join: " .. tostring(errJ)) end
 	pcall(App.JoinCheck)
@@ -15955,6 +16047,15 @@ do
 		if #names > 0 then Con.Log("INFO", "tower remotes: " .. table.concat(names, ", ")) end
 	end
 end
+-- teaching the inventory button (lobby): what you click
+On(S.UserInputService.InputBegan, function(input)
+	if not App.EQ.OpenTeaching then return end
+	local ty = input.UserInputType
+	if ty == Enum.UserInputType.MouseButton1 or ty == Enum.UserInputType.Touch then
+		local ok, err = pcall(App.EQ.OnOpenClick, Vector2.new(input.Position.X, input.Position.Y))
+		if not ok then Con.Log("WARN", "inventory teaching: " .. tostring(err)) end
+	end
+end)
 if not Live.Lobby then
 	-- teaching the map vote: which of the game's buttons you press
 	On(S.UserInputService.InputBegan, function(input)
