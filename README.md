@@ -45,6 +45,15 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.9
+Play in the lobby plays a strategy from the start, and VIP only when you say so.
+
+**Added**
+- **Play on a strategy, in the lobby,** now does the whole thing once: it joins the strategy's mode the way it was played (Matchmaking, Party or Solo, and the difficulty), votes for its map in the voting room (with or without VIP, as you set it), and replays it in that match. Auto isn't switched on: the match after that is up to you. It warns about towers that aren't equipped, and asks you to teach the mode if Wspr can't join it yet. Cancel on the Auto join page calls it off.
+
+**Fixed**
+- **"I have VIP" off now means no VIP.** If you had taught OVERRIDE MAP, the map vote used it even with the switch off. Now the switch decides: off, it only votes and presses CHANGE MAPS. Teaching OVERRIDE MAP switches it on for you.
+
 ### 1.16.8
 Auto off really stops the farm.
 

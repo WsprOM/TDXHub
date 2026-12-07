@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.8"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.9"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -95,12 +95,12 @@ local Cfg = {
 	ReplaySkips = true, ReplaySkipTiming = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
-	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false, AutoLobby = false, FarmOn = false,
+	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false, AutoLobby = false, FarmOn = false, PlayOnce = false,
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
-local FLEX = { MapScreen = "table", AbilityBarPos = "table", GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
+local FLEX = { MapScreen = "table", PlayOnce = "table", AbilityBarPos = "table", GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
 local LISTS = { AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
@@ -3630,16 +3630,31 @@ function SR.PlayStep()
 	return SR.SkipStep(P, "unknown step type " .. tostring(s.K), true)
 end
 -- AUTO-PLAY: the strategy you marked Auto starts by itself when a match starts (only on its own map, if set)
+-- Play pressed in the lobby: that strategy, for the next match only (its mode was joined, its map is voted for).
+-- Stale after 15 minutes, so a join that never happened doesn't play it some later day
+function SR.OnceName()
+	local o = Cfg.PlayOnce
+	if type(o) ~= "table" or type(o.Name) ~= "string" then return nil end
+	if os.time() - (tonumber(o.At) or 0) > 900 then return nil end
+	return o.Name
+end
+-- the strategy this match is for: Play from the lobby first, else the Auto one
+function SR.FarmName()
+	return SR.OnceName() or (Cfg.AutoPlay or nil)
+end
 function SR.AutoPlayLoop()
 	local t0 = os.clock()
 	while Live.Alive and os.clock() - t0 < 60 do
 		task.wait(2)
-		if not Cfg.AutoPlay or SR.Playing() or SR.Recording then return end
+		local name = SR.FarmName()
+		if not name or SR.Playing() or SR.Recording then return end
 		if App.MV.Pending() or App.MV.ScreenUp() then t0 = os.clock() continue end   -- still in the voting room: wait for the map
 		SR.Load()
 		local rec
-		for _, r in ipairs(SR.Saved) do if r.Name == Cfg.AutoPlay then rec = r break end end
-		if not rec then Con.Log("WARN", "auto-play: no saved strategy is called " .. tostring(Cfg.AutoPlay)) return end
+		for _, r in ipairs(SR.Saved) do if r.Name == name then rec = r break end end
+		local once = SR.OnceName() == name
+		if once then Cfg.PlayOnce = false Store.Save() end   -- once: this match only
+		if not rec then Con.Log("WARN", "auto-play: no saved strategy is called " .. tostring(name)) return end
 		local now = SR.MapName()
 		-- wait for the map to be known (up to 20s) so the map check means something
 		if now ~= "unknown map" or os.clock() - t0 > 20 then
@@ -3649,7 +3664,7 @@ function SR.AutoPlayLoop()
 			end
 			local ok, why = SR.Begin(rec)
 			if ok then
-				App.Flash("Auto-play: replaying " .. rec.Name, T.Good)
+				App.Flash((once and "Play: replaying " or "Auto-play: replaying ") .. rec.Name, T.Good)
 			else
 				Con.Log("WARN", "auto-play: " .. tostring(why))
 			end
@@ -5369,10 +5384,11 @@ function AJ.Join(label)
 end
 -- what auto join joins: what you picked, or (Follow the Auto-play strategy) that strategy's mode, the way you picked
 function AJ.Target()
-	if not (Cfg.JoinFollowAuto and Cfg.AutoPlay) then return Cfg.JoinPick end
+	local name = SR.OnceName() or (Cfg.JoinFollowAuto and Cfg.AutoPlay)   -- Play from the lobby always follows its strategy
+	if not name then return Cfg.JoinPick end
 	SR.Load()
 	local mode, join
-	for _, r in ipairs(SR.Saved) do if r.Name == Cfg.AutoPlay then mode, join = r.Mode, r.Join end end
+	for _, r in ipairs(SR.Saved) do if r.Name == name then mode, join = r.Mode, r.Join end end
 	if type(join) == "string" and AJ.Get(join) then return join end   -- Matchmaking / Party / Solo as it was played
 	if type(mode) ~= "string" or mode == "" then return Cfg.JoinPick end
 	if AJ.Get(mode) and AJ.WayOf(mode) == AJ.WayOf(Cfg.JoinPick) then return mode end
@@ -6288,12 +6304,13 @@ MV.STAGES = {
 function MV.Taught() return type(Cfg.MapScreen) == "table" and Cfg.MapScreen or nil end
 -- "Crossroads", "Cross-roads " -> "crossroads"
 function MV.Norm(s) return (string.gsub(string.lower(tostring(s or "")), "[^%w]", "")) end
--- the map Wspr goes for: the Auto-play strategy's
+-- the map Wspr goes for: the strategy Play was pressed on in the lobby, else the Auto-play one
 function MV.Target()
-	if not Cfg.AutoPlay then return nil end
+	local name = SR.FarmName()
+	if not name then return nil end
 	SR.Load()
 	for _, r in ipairs(SR.Saved) do
-		if r.Name == Cfg.AutoPlay then
+		if r.Name == name then
 			return (type(r.Map) == "string" and r.Map ~= "" and r.Map ~= "unknown map") and r.Map or nil
 		end
 	end
@@ -6653,9 +6670,9 @@ function MV.Vip(map, taught)
 	task.wait(1.5)
 	return true
 end
--- VIP is used when you have it: you taught OVERRIDE MAP, or switched on "I have VIP" (without VIP the button
--- may offer to buy it, so Wspr never presses it otherwise)
-function MV.HasVip(taught) return (taught.Choose ~= nil) or Cfg.MapVip == true end
+-- VIP is used only while "I have VIP" is on (teaching OVERRIDE MAP switches it on; switched off, the normal way
+-- is used even with OVERRIDE MAP taught). Without VIP the button may offer to buy it, so Wspr never presses it then
+function MV.HasVip() return Cfg.MapVip == true end
 function MV.Run(map, taught)
 	if MV.VoteFor(map, taught) then return end
 	if MV.HasVip(taught) and not MV.TriedVip then
@@ -6719,12 +6736,12 @@ function MV.ScreenUp()
 end
 -- in the voting room and Wspr is (or will be) voting there: auto-play waits for the map
 function MV.Pending()
-	return Cfg.MapVote and MV.Up and not MV.Done and true or false
+	return (Cfg.MapVote or SR.OnceName() ~= nil) and MV.Up and not MV.Done and true or false
 end
 -- twice a second in a match
 function MV.Step()
 	if MV.Teaching then MV.TeachTick() return end
-	if Live.Lobby or MV.Done or not Cfg.MapVote then MV.Up = false return end
+	if Live.Lobby or MV.Done or not (Cfg.MapVote or SR.OnceName()) then MV.Up = false return end   -- Play from the lobby always votes
 	local taught = MV.Taught() or {}
 	local deep = os.clock() - (MV.DeepAt or 0) > 4
 	if deep then MV.DeepAt = os.clock() end
@@ -6815,7 +6832,8 @@ function MV.Finish()
 	for _ in pairs(out) do n += 1 end
 	Con.Log("INFO", "map vote: learned the voting room (" .. n .. " of " .. #t.Stages .. " buttons)")
 	MV.EndTeach()
-	App.Flash("Learned the map vote" .. (out.Choose and " with VIP choose" or "") .. ". Switch on Vote for its map on the Strategy page.", T.Good)
+	if out.Choose and not Cfg.MapVip then App.SetOption("MapVip", true) end   -- you pressed OVERRIDE MAP: you have VIP
+	App.Flash("Learned the map vote" .. (out.Choose and " with VIP choose (I have VIP is on)" or "") .. ". Switch on Vote for its map on the Strategy page.", T.Good)
 end
 function MV.Advance()
 	local t = MV.Teaching
@@ -10488,7 +10506,7 @@ do
 	U.Segmented(pslot, { "Off", "0.5s", "1s", "2s" }, pcur, function(v) Cfg.ReplayGap = GAP[v] or 0 Store.Save() end, 240)
 	App.OptionSwitch(rs, "Auto-play only on its own map", "With a strategy set to Auto: on another map, it doesn't start.", "AutoPlayMap", 90)
 	App.OptionSwitch(rs, "Vote for its map", "In the voting room after joining a mode: votes for the Auto strategy's map and presses Ready. With VIP it chooses the map; without, it votes for new maps until it shows. It finds the map's board by its name and presses E there; if that doesn't work in your game, teach the vote (Developer mode, Teach, Map vote).", "MapVote", 91)
-	App.OptionSwitch(rs, "I have VIP", "Lets the map vote use OVERRIDE MAP: it searches the map and picks it when it isn't on the boards. Leave off without VIP (the button may offer to buy it).", "MapVip", 92)
+	App.OptionSwitch(rs, "I have VIP", "Lets the map vote use OVERRIDE MAP: it searches the map and picks it when it isn't on the boards. Off: it only votes and presses CHANGE MAPS, even if you taught OVERRIDE MAP. Leave off without VIP (the button may offer to buy it).", "MapVip", 92)
 	App.OptionSwitch(rs, "Back to lobby after the match", "When the match ends (Victory, Defeat or Game over on screen), saves the battle log and presses RETURN TO LOBBY 5s later, so auto join can start the next one. Auto in the lobby turns it on.", "AutoLobby", 94)
 	App.MVStatus = U.Text({ Parent = rs, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 93 })
 	App.OptionSwitch(rs, "Repeat abilities and tower options", "Uses the abilities you clicked and sets the tower options you picked (an Aviator's flight path, targeting), on the same towers. Waits for an ability's cooldown.", "ReplayActs", 100)
@@ -10675,7 +10693,7 @@ App.PageUpdate.Strategy = function()
 			auto.Position = UDim2.new(1, -300, 0.5, -15)
 			local armedPlay = 0
 			local play = U.Button(row, "Play", "primary", function()
-				if Live.Lobby then App.Flash("Join a match first, then press Play there", T.Warn) return end
+				if Live.Lobby then App.PlayFromLobby(r) return end
 				local differs, now = SR.MapDiffers(r)
 				if differs and os.clock() - armedPlay > 3 then
 					armedPlay = os.clock()
@@ -11169,8 +11187,46 @@ end
 -- stop a join: Wspr stops pressing the menus, and one already sent is cancelled in the game too
 function App.StopJoin()
 	local sent = AJ.Sent ~= nil and not AJ.Cancelled
+	if Cfg.PlayOnce then Cfg.PlayOnce = false Store.Save() end   -- a Play from the lobby is off too
 	pcall(AJ.Cancel)
 	if sent and Live.Lobby then task.spawn(App.LeaveQueue) end
+end
+-- Play pressed in the lobby: join the strategy's mode now (Matchmaking, Party or Solo, as it was played), vote
+-- for its map in the voting room, then replay it in that match. Once: Auto isn't switched on
+function App.PlayFromLobby(r)
+	if AJ.Teaching then App.Flash("Finish teaching first", T.Warn) return end
+	if App.Joining() then App.Flash("A join is already under way (Cancel is on the Auto join page)", T.Warn) return end
+	Cfg.PlayOnce = { Name = r.Name, At = os.time() }
+	local label = AJ.Target()
+	local ok, why = AJ.Get(label)
+	if not ok then
+		Cfg.PlayOnce = false
+		Store.Save()
+		App.Flash("Can't join " .. tostring(label) .. " for " .. r.Name .. " yet (" .. tostring(why) .. "). Teach it first (Teach, Game modes).", T.Warn)
+		return
+	end
+	Store.Save()
+	Store.Flush()   -- the teleport mustn't come before the save
+	AJ.Reset()
+	local okJ, whyJ = AJ.Join(label)
+	if not okJ then
+		Cfg.PlayOnce = false
+		Store.Save()
+		App.Flash("Can't join: " .. tostring(whyJ), T.Warn)
+		return
+	end
+	local mapKnown = type(r.Map) == "string" and r.Map ~= "" and r.Map ~= "unknown map"
+	App.Flash("Play: " .. r.Name .. ". Joining " .. label .. (mapKnown and (", votes for " .. r.Map) or "") .. ", then plays it once.", T.Good)
+	if r.Join == nil and (type(r.Mode) ~= "string" or r.Mode == "") then
+		Con.Event("info", "Play: " .. r.Name .. " doesn't say which mode it was played in, so it joins your pick (" .. Cfg.JoinPick .. ")")
+	end
+	local miss = App.MissingTowers(r)
+	if miss and #miss > 0 then
+		local text = "Not equipped: " .. table.concat(miss, ", ") .. ". The replay skips " .. (#miss == 1 and "it." or "them.")
+		task.delay(0.4, function() App.Flash(text, T.Warn) end)
+		Con.Event("warn", "Play: " .. r.Name .. ": " .. text)
+	end
+	pcall(App.PageUpdate["Auto join"])
 end
 -- stop a join (the page's Cancel and the bar's): the window comes back if joining folded it
 function App.AJCancelJoin()
