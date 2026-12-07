@@ -45,6 +45,21 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.15.0
+Teaching moves behind Developer mode.
+
+**Added**
+- **Developer mode** (Settings → Developer, at the bottom, off by default). Turning it on shows an **Open Teach** button and brings back the teach buttons around Wspr.
+- **Teach page** (DEV, opened from Settings; the sidebar keeps Settings lit, and Back to Settings returns): one card per thing Wspr can learn, each with a "?" for how:
+  - **Game modes** (lobby): the old Teach Wspr card, a new or event mode taught once in the game's menus.
+  - **Game speed**: the speed gamepass (0.5x / 1.5x) and its vote, moved here from Strategy's Replay settings.
+  - **Aimed abilities**: how many are learned (like a Medic's Uber), with a button to the Abilities page.
+  - **Picked up by watching**: placing, selling, the skip vote and the wave counter, learned or not.
+  - **Coming later**: ideas Wspr could learn the same way (play again, back to lobby, ready / start early, map and difficulty vote, other gamepasses, rewards), marked PLANNED.
+
+**Changed**
+- With Developer mode off, Auto join's Teach / Teach again / Forget buttons are hidden, and Ability rules show Learn only for an ability that isn't learned yet (a rule can't work without it); Relearn needs Developer mode. Everything already taught keeps working.
+
 ### 1.14.2
 **Added**
 - **Larger minimise** (Settings → Appearance, off by default): the minimise button gets wider (64px) with a thicker, longer dash, and a click anywhere on the window's top bar minimises it. Dragging the top bar still moves the window; only a click (no drag) minimises. A handle in the middle of the top bar lights up in your accent with "Click to minimise" when the mouse is over it.

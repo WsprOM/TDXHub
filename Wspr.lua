@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.14.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.15.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -84,7 +84,7 @@ local Cfg = {
 	ToggleKey = "RightShift", UnloadKey = "End", TowerPics = true, Tags = true, Glow = true, SpyLog = false, AutoReplace = false, ReUpgrade = true, ReplaceSold = false,
 	WaveSource = false, PlaceFormat = false, SellFormat = false, AutoAbility = false, AbilityOff = {}, StatusHud = true, HudPos = false, MiniHudPos = false,
 	ARSkip = {}, ARMinCash = {}, UQGroups = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
-	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, BigMinimize = false, UpgradeQueue = true, ChainAbilities = true, ReplayWaves = true, LoadAfterTeleport = true,
+	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, BigMinimize = false, DevMode = false, UpgradeQueue = true, ChainAbilities = true, ReplayWaves = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
 	ReplaySkips = true, ReplaySkipTiming = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
@@ -7715,9 +7715,11 @@ do
 	end
 	App.NavHeight = y
 end
+-- pages reached from another page, not the sidebar: the sidebar keeps their parent lit
+App.SubPages = { Teach = "Settings" }
 function App.PaintNav(animate)
 	for n, item in pairs(App.Nav) do
-		local sel = n == Cfg.Page
+		local sel = n == (App.SubPages[Cfg.Page] or Cfg.Page)
 		U.Look(item.Btn, { BackgroundTransparency = (not sel and item.Hover) and 0.95 or 1 }, animate)
 		U.Look(item.Label, { TextColor3 = sel and T.Text or (item.Hover and T.Text or T.Sub) }, animate)
 		item.Label.Font = sel and T.Bold or T.Font
@@ -7790,7 +7792,8 @@ function App.ScrollPage(name, title, sub)
 end
 function App.Go(name)
 	U.TipHide(true)
-	if not (App.Pages[name] and App.Nav[name]) then name = App.NAV[1][1] end
+	if name == "Teach" and not Cfg.DevMode then name = "Settings" end
+	if not (App.Pages[name] and (App.Nav[name] or App.Nav[App.SubPages[name] or ""])) then name = App.NAV[1][1] end
 	local changed = Cfg.Page ~= name
 	Cfg.Page = name
 	if Live.Lobby then Cfg.LobbyPage = name end
@@ -7808,7 +7811,7 @@ function App.Go(name)
 		end
 		p.Frame.Visible = show
 	end
-	local item = App.Nav[name]
+	local item = App.Nav[App.SubPages[name] or name]
 	if item then
 		if changed then
 			U.Tween(App.NavSel, 0.26, { Position = UDim2.fromOffset(0, item.Y) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
@@ -8806,6 +8809,74 @@ App.PageUpdate["Auto-replace"] = function()
 end
 
 --// ==========================================================
+--// PAGE: TEACH (developer mode): everything you can show Wspr by doing it once by hand
+--// ==========================================================
+App.PTeach = App.ScrollPage("Teach", "Teach Wspr", "Show Wspr how the game does something, once, by hand.")
+App.TagPill(App.PTeach.Bar, "DEV", 22 + U.TextWidth("Teach Wspr", 19, T.Black) + 8, 24, 2)
+U.Button(App.PTeach.Tools, "Back to Settings", "ghost", function() App.Go("Settings") end, nil, 1)
+-- a card for one thing Wspr can learn: title with a "?", one line of what it's for, a status line
+function App.TeachCard(order, title, what, help)
+	local c = U.Panel(App.PTeach.Scroll, order, 8)
+	local _, slot = U.Section(c, title, 0, true, help)
+	U.Text({ Parent = c, Text = what, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
+	local status = U.Text({ Parent = c, Text = "", RichText = true, Font = T.Mono, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
+	return c, slot, status
+end
+do
+	-- picked up by watching you play (no button: do it once by hand)
+	local _, _, st = App.TeachCard(40, "Picked up by watching",
+		"These learn by themselves the first time you do them by hand in a match.",
+		"Placing a tower: place one by hand. Selling: sell one by hand. Skip vote: vote to skip a wave by hand. Wave counter: found by itself; Match shows where it reads from.")
+	App.TeachWatch = st
+	-- coming later: things Wspr could learn the same way
+	local later = U.Panel(App.PTeach.Scroll, 90, 6)
+	U.Section(later, "Coming later", 0, nil, "Ideas for what Wspr could learn next, the same way: you do it once by hand and Wspr remembers the call. Not built yet.")
+	local IDEAS = {
+		{ "Play again", "The end-of-match button, so endless farming can start the next match by itself." },
+		{ "Back to lobby", "Leave a finished match by itself, for auto join to pick the next one." },
+		{ "Ready / start early", "Start the first wave without waiting for the timer." },
+		{ "Map and difficulty vote", "Vote for the same map and difficulty every time." },
+		{ "Other gamepasses", "Speed or perks from other gamepasses (like a 2x speed), learned like the game speed." },
+		{ "Rewards", "Claim daily rewards and quests from the lobby." },
+	}
+	for i, idea in ipairs(IDEAS) do
+		local row = U.Frame({ Parent = later, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.7, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = i })
+		U.Corner(9).Parent = row
+		U.Text({ Parent = row, Text = idea[1], Font = T.Bold, TextSize = 13, TextColor3 = T.Sub, Position = UDim2.fromOffset(12, 2), Size = UDim2.new(1, -110, 0, 16) })
+		U.Text({ Parent = row, Text = idea[2], Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Position = UDim2.fromOffset(12, 17), Size = UDim2.new(1, -110, 0, 14) })
+		local tag = App.TagPill(row, "PLANNED", 0, 17, 2)
+		tag.AnchorPoint = Vector2.new(1, 0.5)
+		tag.Position = UDim2.new(1, -12, 0.5, 0)
+	end
+end
+if not Live.Lobby then
+	local _, _, st = App.TeachCard(10, "Game modes", "Modes for auto join are taught in the lobby: open this page there.", nil)
+	st.Text = ""
+end
+App.PageUpdate.Teach = function()
+	local function col(c) return '<font color="' .. T.Hex(c) .. '">' end
+	local function line(name, ok, how)
+		return col(ok and T.Good or T.Muted) .. (ok and "● " or "○ ") .. "</font>" .. name .. col(T.Muted) .. "  ·  " .. how .. "</font>"
+	end
+	App.TeachWatch.Text = table.concat({
+		line("Placing a tower", AR.Tpl ~= nil, AR.Tpl and (AR.TplSaved and "remembered" or "learned") or "place one by hand"),
+		line("Selling", type(Cfg.SellFormat) == "table", type(Cfg.SellFormat) == "table" and "learned" or "sell one by hand"),
+		line("Skip vote", type(Cfg.SkipFormat) == "table" or VS.Tpl ~= nil, (type(Cfg.SkipFormat) == "table" or VS.Tpl ~= nil) and "learned" or "vote to skip by hand"),
+		line("Wave counter", Cfg.WaveSource and true or false, Cfg.WaveSource and tostring(Cfg.WaveSource) or "found by itself"),
+	}, "\n")
+	if App.SRSpeedStatus then
+		App.SRSpeedStatus.Text = SR.SpeedStatus()
+		App.SRLearn.Text = SR.SpeedTeach and "Done" or (SR.SpeedFmt() and "Learn again" or "Learn")
+	end
+	if App.TeachAim then
+		local n = 0
+		for _ in pairs(AB.AimCalls()) do n += 1 end
+		App.TeachAim.Text = n > 0 and (col(T.Good) .. "● </font>" .. U.Plural(n, "aimed ability", "aimed abilities") .. " learned") or (col(T.Muted) .. "○ </font>none learned yet")
+	end
+	if Live.Lobby and App.PageUpdate["Auto join"] then pcall(App.PageUpdate["Auto join"]) end
+end
+
+--// ==========================================================
 --// PAGE: ABILITIES
 --// ==========================================================
 App.PB = App.ScrollPage("Abilities", "Abilities", "Fires your towers' abilities the moment they're ready.")
@@ -8907,6 +8978,13 @@ end
 
 -- ---------- ability rules (an ability you aim at a tower: a Medic's Uber) ----------
 do
+	local c, slot, st = App.TeachCard(30, "Aimed abilities",
+		"Abilities you aim at a tower, like a Medic's Uber, so a rule can use them on the right tower.",
+		"On the Abilities page, under Ability rules: press Learn (Relearn once learned) and use the ability by hand on any tower.")
+	App.TeachAim = st
+	U.Button(slot, "Open Abilities", "ghost", function() App.Go("Abilities") end, nil, 1)
+end
+do
 	local p = U.Panel(App.PB.Scroll, 3, 8)
 	U.Section(p, "Ability rules", 0, nil, "For an ability you aim at a tower, like a Medic's Uber. Press Learn and use it once by hand on any tower. Then pick the towers it goes on, first pick first (1 Phaser, 2 Refractor), and switch the rule on: it's used the moment it's ready, from the wave you set, on the nearest tower of the first kind you have. Its key works once it's learned: it goes on the rule's towers in your order; with none picked or none free, point your mouse at a tower and press it.")
 	App.ARuleList = U.Frame({ Parent = p, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
@@ -8970,7 +9048,7 @@ function App.ARuleRender(list)
 		U.Text({ Parent = top, Text = status, Font = T.Regular, TextSize = 12, TextColor3 = scol, Position = UDim2.fromOffset(40, 17), Size = UDim2.new(1, -230, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })
 		local right = U.Frame({ Parent = top, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(180, 30) })
 		U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
-		U.Button(right, teaching and "Cancel" or (call and "Relearn" or "Learn"), (teaching or call) and "ghost" or "primary", function()
+		local learnB = U.Button(right, teaching and "Cancel" or (call and "Relearn" or "Learn"), (teaching or call) and "ghost" or "primary", function()
 			if teaching then
 				AB.StopAimTeach()
 				App.Flash("Stopped learning", T.Sub)
@@ -8982,6 +9060,7 @@ function App.ARuleRender(list)
 			end
 			App.ARuleSig = nil
 		end, 78, 1)
+		learnB.Visible = teaching or not call or Cfg.DevMode
 		local _, sw = U.Switch(right, rule.On, function(v)
 			if v and not call then App.Flash("Learn it first: press Learn and use it once by hand", T.Warn) end
 			if v and #rule.Targets == 0 then App.Flash("Pick the towers it goes on", T.Warn) end
@@ -9444,7 +9523,11 @@ do
 	App.OptionSwitch(rs, "Repeat skip votes", "Votes to skip the same waves the recording skipped. Off while auto skip is on (it does the voting).", "ReplaySkips", 20)
 	App.OptionSwitch(rs, "Skip at the same moment", "Votes as many seconds into the wave as the recording did (0:08 in), not as soon as the vote opens.", "ReplaySkipTiming", 25)
 	App.OptionSwitch(rs, "Repeat game speed", "Picks the same speed (0.5x / 1.5x) when the recording did, then votes for it. Needs the speed gamepass.", "ReplaySpeed", 30)
-	local _, lslot = U.OptionRow(rs, "Learn game speed", "Change the speed by hand once (>>>, 0.5x or 1.5x, vote) so Wspr knows the calls and the vote.", 40, 120)
+	local speedCard, _, speedSt = App.TeachCard(20, "Game speed",
+		"The speed gamepass (0.5x / 1.5x) and its vote, so a replay can change the speed like the recording did.",
+		"In a match: press Learn, then press >>> in the game, pick 0.5x or 1.5x and vote. Then press Done. Learn again replaces it.")
+	speedSt.Visible = false
+	local _, lslot = U.OptionRow(speedCard, "Learn game speed", "Change the speed by hand once (>>>, 0.5x or 1.5x, vote).", 3, 120)
 	App.SRLearn = U.Button(lslot, "Learn", nil, function()
 		if SR.SpeedTeach then
 			local ok, res = SR.FinishSpeedTeach()
@@ -9454,8 +9537,9 @@ do
 			App.Flash(ok and "Learning: press >>>, pick 0.5x or 1.5x, then vote. Then press Done." or ("Can't learn: " .. tostring(why)), ok and T.Accent or T.Warn)
 		end
 		pcall(App.PageUpdate.Strategy)
+		pcall(App.PageUpdate.Teach)
 	end, 110)
-	App.SRSpeedStatus = U.Text({ Parent = rs, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 50 })
+	App.SRSpeedStatus = U.Text({ Parent = speedCard, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4 })
 	App.OptionSwitch(rs, "Skip towers you don't have", "A tower that isn't in your loadout is skipped straight away, with its upgrades.", "ReplaySkipMissing", 60)
 	local _, gslot = U.OptionRow(rs, "Give up on a step after", "A step that keeps failing (not cash: that always waits) is skipped after this long.", 70, 240)
 	local GIVE = { ["15s"] = 15, ["30s"] = 30, ["60s"] = 60, ["Never"] = 0 }
@@ -9934,11 +10018,13 @@ if Live.Lobby then
 	App.AJList = U.Frame({ Parent = pick, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.AJList
 
-	local teach = U.Panel(sc, 3, 8)
-	U.Section(teach, "Teach Wspr", 0)
-	App.AJHow = U.Text({ Parent = teach, Text = "", RichText = true, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
-	App.AJHow2 = U.Text({ Parent = teach, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
-	local other = U.Frame({ Parent = teach, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
+	local teach, _, teachSt = App.TeachCard(10, "Game modes",
+		"A mode Wspr can't join yet (a new or event mode): do it once in the game's menus while Wspr watches.",
+		"Type the mode's name as the game shows it and press Teach, then follow the steps in Wspr's bar. The modes in What to join on the Auto join page have their own Teach button here in developer mode.")
+	teachSt.Visible = false
+	App.AJHow = U.Text({ Parent = teach, Text = "", RichText = true, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 11 })
+	App.AJHow2 = U.Text({ Parent = teach, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 12 })
+	local other = U.Frame({ Parent = teach, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 13 })
 	App.AJCustom = U.Field(other, "Another mode, like Halloween 2026", 200, 1)
 	App.AJCustom.Size = UDim2.new(1, -100, 0, 30)
 	local tb = U.Button(other, "Teach", "primary", function()
@@ -10069,6 +10155,7 @@ function App.AJRender()
 			App.AJStartTeach(label)
 		end, 96, nil)
 		teachB.Position = UDim2.new(1, -184, 0.5, -15)
+		teachB.Visible = Cfg.DevMode and true or false
 		if type(own) == "table" then
 			local forget = U.Button(row, "Forget", "danger", function()
 				AJ.Forget(label)
@@ -10077,6 +10164,7 @@ function App.AJRender()
 				pcall(App.PageUpdate["Auto join"])
 			end, 76, nil)
 			forget.Position = UDim2.new(1, -84, 0.5, -15)
+			forget.Visible = Cfg.DevMode and true or false
 		end
 	end
 	U.FilterRows(App.AJList, App.Filters.Join)
@@ -11097,6 +11185,25 @@ do
 		App.Flash("Settings reset - reloading the look", T.Good)
 		task.defer(App.Rebuild)
 	end, nil, 2)
+
+	-- developer mode: the Teach page and the teach buttons
+	local dev = U.Panel(sc, 6, 10)
+	U.Section(dev, "Developer", 0, nil, "Teaching shows Wspr how the game does something (a new mode, the speed gamepass, an aimed ability). What Wspr already knows keeps working with this off.")
+	App.OptionSwitch(dev, "Developer mode", "Shows the Teach page and the Teach / Relearn buttons.", "DevMode", 1, function() App.DevApply() end)
+	local _, oslot = U.OptionRow(dev, "Teach Wspr", "Game modes, game speed, aimed abilities and more.", 2, 120)
+	App.DevOpen = U.Button(oslot, "Open Teach", "primary", function() App.Go("Teach") end, 110)
+	App.DevRow = oslot.Parent
+	App.DevRow.Visible = Cfg.DevMode and true or false
+end
+function App.DevApply()
+	App.DevRow.Visible = Cfg.DevMode and true or false
+	App.AJSig, App.ARuleSig = nil, nil
+	if Cfg.DevMode then
+		App.Flash("Developer mode is on: Teach is under Settings, and the teach buttons are back", T.Accent)
+	else
+		if Cfg.Page == "Teach" then App.Go("Settings") end
+		App.Flash("Developer mode is off: teach buttons are hidden", T.Sub)
+	end
 end
 
 --// ==========================================================
@@ -11997,6 +12104,7 @@ function App.Rebuild()
 	App.Holder.Position = UDim2.fromScale(0.5, 0.5)
 	App.Fit()
 	pcall(App.ApplyBigMin, false)
+	if App.DevRow then App.DevRow.Visible = Cfg.DevMode and true or false end
 	for k, b in pairs(App.KeyBtns) do b.Text = Cfg[k] end
 	App.Go(Cfg.Page)
 end
