@@ -45,6 +45,17 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.11
+Farm stop rules: the farm stops by itself.
+
+**Added**
+- **The farm counts its matches.** From pressing Auto in the lobby, every match it finishes is counted with its result, across the teleports. The Strategy page shows "Farm: 4 matches (3 won, 1 lost) in 1h 12m", and the lobby's Auto line shows "4 matches played of 10".
+- **Stop after** (Strategy page, Replay settings): so many matches (5, 10, 25, 50), so many hours (1, 2, 4, 8; a match under way is played to the end first), or so many losses in a row (1, 2, 3). When one is reached, auto join goes off, Back to lobby still brings you to the lobby, and Wspr waits there. Switch Join automatically on to start a new run (the counts start from 0).
+- **A map it has no strategy for:** Stay (the match runs unplayed, as before), Leave (back to the lobby to join again), or Stop (the farm stops).
+
+**Changed**
+- Back to lobby's teleport fallback and Leave share one way back to the lobby.
+
 ### 1.16.10
 Map-aware farming: Auto on a strategy for each map, and the farm plays whichever map comes up.
 

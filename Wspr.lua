@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.10"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.11"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -95,12 +95,12 @@ local Cfg = {
 	ReplaySkips = true, ReplaySkipTiming = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
-	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false, AutoLobby = false, FarmOn = false, PlayOnce = false, AutoAlso = {},
+	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false, AutoLobby = false, FarmOn = false, PlayOnce = false, AutoAlso = {}, FarmRun = false, FarmMaxMatches = 0, FarmMaxHours = 0, FarmMaxLosses = 0, FarmWrongMap = "Stay",
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
-local FLEX = { MapScreen = "table", PlayOnce = "table", AbilityBarPos = "table", GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
+local FLEX = { MapScreen = "table", PlayOnce = "table", FarmRun = "table", AbilityBarPos = "table", GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
 local LISTS = { AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
@@ -3720,6 +3720,7 @@ function SR.AutoPlayLoop()
 				for _, r in ipairs(recs) do table.insert(maps, tostring(r.Map)) end
 				Con.Event("info", (#recs == 1 and ("Auto-play: " .. recs[1].Name .. " is for " .. maps[1]) or ("Auto-play: no Auto strategy is for " .. now .. " (" .. table.concat(maps, ", ") .. ")"))
 					.. ", this is " .. now .. " - not playing")
+				if Cfg.FarmOn and not once then U.Safe("farm wrong map", App.FarmWrongMap, now) end
 				return
 			end
 			local ok, why = SR.Begin(rec)
@@ -7097,6 +7098,7 @@ do
 			end
 			pcall(BL.SaveNow)
 			if SR.Playing() then pcall(SR.Halt) end
+			U.Safe("farm count", App.FarmMatchOver, res or (sign == "base at 0" and "lost" or nil))
 		end
 		if not Cfg.AutoLobby then
 			E.Why = "match over (Back to lobby is off)"
@@ -7112,9 +7114,7 @@ do
 			if not E.Told then
 				E.Told = true
 				Con.Event("warn", "Back to lobby: " .. AJ.TextOf(b) .. " didn't take Wspr's press - teleporting to the lobby instead")
-				if Cfg.LoadAfterTeleport then pcall(App.QueueTeleport) end
-				local ok, err = pcall(function() S.TeleportService:Teleport(PLACE.Lobby, LP) end)
-				if not ok then Con.Log("WARN", "back to lobby: teleport failed: " .. tostring(err)) end
+				App.GoLobby(AJ.TextOf(b) .. " didn't take the press")
 				E.TeleAt = now
 			end
 			E.Why = now - (E.TeleAt or now) < 30 and "teleporting to the lobby..." or ("couldn't leave: press " .. AJ.TextOf(b) .. " yourself")
@@ -10606,6 +10606,25 @@ do
 	App.OptionSwitch(rs, "Vote for its map", "In the voting room after joining a mode: votes for the Auto strategy's map and presses Ready. With VIP it chooses the map; without, it votes for new maps until it shows. It finds the map's board by its name and presses E there; if that doesn't work in your game, teach the vote (Developer mode, Teach, Map vote).", "MapVote", 91)
 	App.OptionSwitch(rs, "I have VIP", "Lets the map vote use OVERRIDE MAP: it searches the map and picks it when it isn't on the boards. Off: it only votes and presses CHANGE MAPS, even if you taught OVERRIDE MAP. Leave off without VIP (the button may offer to buy it).", "MapVip", 92)
 	App.OptionSwitch(rs, "Back to lobby after the match", "When the match ends (Victory, Defeat or Game over on screen), saves the battle log and presses RETURN TO LOBBY 5s later, so auto join can start the next one. Auto in the lobby turns it on.", "AutoLobby", 94)
+	local _, fm = U.OptionRow(rs, "Farm: stop after", "Matches played. The farm (Auto pressed in the lobby) stops joining, goes back to the lobby and waits.", 95, 280)
+	local FM = { ["Off"] = 0, ["5"] = 5, ["10"] = 10, ["25"] = 25, ["50"] = 50 }
+	local fmCur = "Off"
+	for k, v in pairs(FM) do if v == (tonumber(Cfg.FarmMaxMatches) or 0) then fmCur = k end end
+	U.Segmented(fm, { "Off", "5", "10", "25", "50" }, fmCur, function(v) Cfg.FarmMaxMatches = FM[v] or 0 Store.Save() end, 280)
+	local _, fh = U.OptionRow(rs, "Farm: stop after hours", "Hours since you pressed Auto. A match under way is played to the end first.", 96, 280)
+	local FH = { ["Off"] = 0, ["1h"] = 1, ["2h"] = 2, ["4h"] = 4, ["8h"] = 8 }
+	local fhCur = "Off"
+	for k, v in pairs(FH) do if v == (tonumber(Cfg.FarmMaxHours) or 0) then fhCur = k end end
+	U.Segmented(fh, { "Off", "1h", "2h", "4h", "8h" }, fhCur, function(v) Cfg.FarmMaxHours = FH[v] or 0 Store.Save() end, 280)
+	local _, fl = U.OptionRow(rs, "Farm: stop after losses in a row", "A strategy that keeps losing (a game update, a missing tower) stops instead of losing all night.", 97, 280)
+	local FL = { ["Off"] = 0, ["1"] = 1, ["2"] = 2, ["3"] = 3 }
+	local flCur = "Off"
+	for k, v in pairs(FL) do if v == (tonumber(Cfg.FarmMaxLosses) or 0) then flCur = k end end
+	U.Segmented(fl, { "Off", "1", "2", "3" }, flCur, function(v) Cfg.FarmMaxLosses = FL[v] or 0 Store.Save() end, 280)
+	local _, fw = U.OptionRow(rs, "Farm: a map it has no strategy for", "The vote didn't get one of your maps. Stay: the match runs unplayed. Leave: back to the lobby to join again. Stop: the farm stops.", 98, 280)
+	local fwCur = (Cfg.FarmWrongMap == "Leave" or Cfg.FarmWrongMap == "Stop") and Cfg.FarmWrongMap or "Stay"
+	U.Segmented(fw, { "Stay", "Leave", "Stop" }, fwCur, function(v) Cfg.FarmWrongMap = v Store.Save() end, 280)
+	App.FarmStatusL = U.Text({ Parent = rs, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 99 })
 	App.MVStatus = U.Text({ Parent = rs, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 93 })
 	App.OptionSwitch(rs, "Repeat abilities and tower options", "Uses the abilities you clicked and sets the tower options you picked (an Aviator's flight path, targeting), on the same towers. Waits for an ability's cooldown.", "ReplayActs", 100)
 	App.OptionSwitch(rs, "Use towers I already have", "Started partway through: your towers count as the first place steps of their kind, wherever they stand, and upgrades they have are passed.", "ReplayCatchUp", 110)
@@ -10731,6 +10750,7 @@ App.PageUpdate.Strategy = function()
 	App.SRLearn.Text = SR.SpeedTeach and "Done" or (SR.SpeedFmt() and "Learn again" or "Learn")
 	SR.Load()
 	if App.MVStatus then App.MVStatus.Text = "Map vote: " .. App.MV.Status() end
+	if App.FarmStatusL then App.FarmStatusL.Text = App.FarmSay() end
 	App.SRAutoLobby = nil
 	local autoNames = SR.AutoNames()
 	if Live.Lobby and Cfg.AutoPlay and App.SRAutoText then
@@ -10748,6 +10768,15 @@ App.PageUpdate.Strategy = function()
 			end
 			if #maps > 0 then table.insert(bits, (Cfg.MapVote and (#maps > 1 and "votes for any of " or "votes for ") or "map vote off: ") .. table.concat(maps, ", ")) end
 			if #miss > 0 then table.insert(bits, "NOT EQUIPPED: " .. table.concat(miss, ", ")) end
+			local run = Cfg.FarmRun
+			if type(run) == "table" and tonumber(run.Started) then
+				if Cfg.FarmOn then
+					local maxM = tonumber(Cfg.FarmMaxMatches) or 0
+					table.insert(bits, U.Plural(tonumber(run.Matches) or 0, "match", "matches") .. " played" .. (maxM > 0 and (" of " .. maxM) or ""))
+				elseif run.Stopped then
+					table.insert(bits, "FARM STOPPED: " .. run.Stopped .. " (switch Join automatically on to farm again)")
+				end
+			end
 			App.SRAutoLobby = table.concat(bits, "  ·  ")
 		end
 	end
@@ -11103,6 +11132,12 @@ if Live.Lobby then
 	App.OptionSwitch(hero, "Join automatically", "In the lobby, Wspr joins what you picked below after the countdown. Switching it off stops a join under way (the game's Cancel too).", "AutoJoin", 3,
 		function()
 			if not Cfg.AutoJoin and Live.Lobby and (AJ.Sent or AJ.Doing) then App.StopJoin() end   -- the window comes back if joining folded it
+			-- the farm stopped at a limit: switching auto join on again starts a new farm run
+			if Cfg.AutoJoin and Live.Lobby and Cfg.AutoPlay and not Cfg.FarmOn and type(Cfg.FarmRun) == "table" and Cfg.FarmRun.Stopped then
+				Cfg.FarmOn = true
+				App.FarmNewRun()
+				App.Flash("Farm started again: the counts start from 0", T.Good)
+			end
 			AJ.Reset()
 			pcall(App.PageUpdate["Auto join"])
 		end)
@@ -11239,6 +11274,7 @@ function App.AutoFarm(r)
 	local ok, why = AJ.Get(label)
 	if ok then
 		Cfg.FarmOn = true   -- saved: Auto off stops auto join even after the teleports
+		App.FarmNewRun()
 		App.SetOption("AutoJoin", true)
 		AJ.Reset()
 		App.Flash("Auto: " .. r.Name .. ". Joins " .. label .. (mapKnown and (", votes for " .. r.Map) or "") .. ", plays it, then comes back to the lobby. Joining in "
@@ -11272,6 +11308,97 @@ function App.FarmOff()
 	Store.Flush()   -- now: a teleport straight after mustn't bring Auto back
 	pcall(App.PageUpdate["Auto join"])
 	return true
+end
+-- FARM STOP RULES: a farm run (Auto pressed in the lobby) counts its matches, wins and losses across the
+-- teleports (saved in Cfg.FarmRun). It stops by itself after so many matches, so many hours, or so many losses in
+-- a row: auto join goes off, Back to lobby still brings you to the lobby, and Wspr waits there
+function App.FarmNewRun()
+	Cfg.FarmRun = { Started = os.time(), Matches = 0, Wins = 0, Losses = 0, Streak = 0 }
+	Store.Save()
+	return Cfg.FarmRun
+end
+function App.FarmRunNow()
+	local run = Cfg.FarmRun
+	if type(run) ~= "table" or not tonumber(run.Started) then run = App.FarmNewRun() end
+	for _, k in ipairs({ "Matches", "Wins", "Losses", "Streak" }) do run[k] = tonumber(run[k]) or 0 end
+	return run
+end
+function App.FarmClock(secs)
+	secs = math.max(0, math.floor(secs))
+	local h, m = secs // 3600, secs % 3600 // 60
+	return h > 0 and (h .. "h " .. m .. "m") or (m .. "m")
+end
+-- a limit the run has reached, as a reason ("played 10 matches"), or nil
+function App.FarmLimit(run)
+	local maxM, maxH, maxL = tonumber(Cfg.FarmMaxMatches) or 0, tonumber(Cfg.FarmMaxHours) or 0, tonumber(Cfg.FarmMaxLosses) or 0
+	if maxM > 0 and run.Matches >= maxM then return "played " .. U.Plural(run.Matches, "match", "matches") end
+	if maxL > 0 and run.Streak >= maxL then return "lost " .. (run.Streak == 1 and "a match" or (run.Streak .. " in a row")) end
+	if maxH > 0 and os.time() - run.Started >= maxH * 3600 then return "ran for " .. App.FarmClock(os.time() - run.Started) end
+	return nil
+end
+function App.FarmStop(why)
+	if not Cfg.FarmOn then return end
+	local run = App.FarmRunNow()
+	Cfg.FarmOn = false
+	run.Stopped, run.StoppedAt = why, os.time()
+	if Cfg.AutoJoin then App.SetOption("AutoJoin", false) end
+	Store.Save()
+	Store.Flush()
+	Con.Event("warn", "Farm stopped: " .. why)
+	App.Flash("Farm stopped: " .. why .. (Live.Lobby and "." or (Cfg.AutoLobby and ". Wspr goes back to the lobby and waits there." or "."))
+		.. " Switch Join automatically on to farm again.", T.Warn)
+	pcall(App.PageUpdate["Auto join"])
+end
+-- the match is over (App.End): count it, then check the limits
+function App.FarmMatchOver(res)
+	if not Cfg.FarmOn then return end
+	local run = App.FarmRunNow()
+	run.Matches += 1
+	if res == "won" then run.Wins += 1 run.Streak = 0 elseif res == "lost" then run.Losses += 1 run.Streak += 1 end
+	Store.Save()
+	Con.Log("INFO", "farm: match " .. run.Matches .. " over (" .. tostring(res or "result not seen") .. ")")
+	local why = App.FarmLimit(run)
+	if why then App.FarmStop(why) end
+end
+-- twice a second in the lobby, before auto join: the hours may have run out while you were in a match
+function App.FarmCheck()
+	if not Cfg.FarmOn or type(Cfg.FarmRun) ~= "table" then return end
+	local why = App.FarmLimit(App.FarmRunNow())
+	if why then App.FarmStop(why) end
+end
+-- the map that loaded isn't one any Auto strategy is for: stay (and let the match run), leave it, or stop the farm
+function App.FarmWrongMap(map)
+	local w = Cfg.FarmWrongMap
+	if w == "Leave" then
+		App.Flash("No strategy for " .. map .. ": leaving to join again", T.Warn)
+		task.delay(3, function()
+			if Live.Alive and not Live.Lobby and Cfg.FarmOn then App.GoLobby("no Auto strategy is for " .. map) end
+		end)
+	elseif w == "Stop" then
+		App.FarmStop("got " .. map .. ", which none of its strategies is for")
+	end
+end
+-- the run so far, for the Strategy page: "4 matches (3 won, 1 lost) in 1h 12m · stops after 10 matches"
+function App.FarmSay()
+	local run = Cfg.FarmRun
+	local lim = {}
+	if (tonumber(Cfg.FarmMaxMatches) or 0) > 0 then table.insert(lim, Cfg.FarmMaxMatches .. " matches") end
+	if (tonumber(Cfg.FarmMaxHours) or 0) > 0 then table.insert(lim, Cfg.FarmMaxHours .. "h") end
+	if (tonumber(Cfg.FarmMaxLosses) or 0) > 0 then table.insert(lim, Cfg.FarmMaxLosses == 1 and "a loss" or (Cfg.FarmMaxLosses .. " losses in a row")) end
+	local limits = #lim > 0 and ("Stops after " .. table.concat(lim, ", or ") .. ".") or "No limits: it farms until you stop it."
+	if type(run) ~= "table" or not tonumber(run.Started) then return "Farm: not started (press Auto on a strategy in the lobby). " .. limits end
+	local secs = (Cfg.FarmOn and os.time() or (tonumber(run.StoppedAt) or os.time())) - run.Started
+	local head = (Cfg.FarmOn and "Farm: " or (run.Stopped and ("Farm stopped (" .. run.Stopped .. "): ") or "Last farm: "))
+		.. U.Plural(tonumber(run.Matches) or 0, "match", "matches") .. " (" .. (tonumber(run.Wins) or 0) .. " won, " .. (tonumber(run.Losses) or 0) .. " lost) in " .. App.FarmClock(secs) .. "."
+	return head .. " " .. limits
+end
+-- leave this match for the lobby (Settings' Go to lobby, without asking twice)
+function App.GoLobby(why)
+	Con.Event("info", "Back to the lobby: " .. tostring(why))
+	if Cfg.LoadAfterTeleport then pcall(App.QueueTeleport) end
+	local ok, err = pcall(function() S.TeleportService:Teleport(PLACE.Lobby, LP) end)
+	if not ok then Con.Log("WARN", "back to lobby: teleport failed: " .. tostring(err)) end
+	return ok
 end
 -- the game's own Cancel / Leave for a join it already has (looking for players, a party waiting to start).
 -- Only right after Wspr sent a join, and only a short button that says just that, so nothing else is pressed
@@ -13664,6 +13791,7 @@ function App.Tick()
 end
 function App.LobbyTick()
 	App.Data = {}
+	pcall(App.FarmCheck)   -- a limit reached: no next join
 	local okJ, errJ = pcall(AJ.Step)
 	if not okJ then Con.Log("WARN", "auto join: " .. tostring(errJ)) end
 	pcall(App.JoinCheck)
