@@ -45,6 +45,10 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.14.2
+**Added**
+- **Larger minimise** (Settings → Appearance, off by default): the minimise button gets wider (64px) with a thicker, longer dash, and a click anywhere on the window's top bar minimises it. Dragging the top bar still moves the window; only a click (no drag) minimises. A handle in the middle of the top bar lights up in your accent with "Click to minimise" when the mouse is over it.
+
 ### 1.14.1
 One minimise, done better.
 

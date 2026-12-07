@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.14.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.14.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -84,7 +84,7 @@ local Cfg = {
 	ToggleKey = "RightShift", UnloadKey = "End", TowerPics = true, Tags = true, Glow = true, SpyLog = false, AutoReplace = false, ReUpgrade = true, ReplaceSold = false,
 	WaveSource = false, PlaceFormat = false, SellFormat = false, AutoAbility = false, AbilityOff = {}, StatusHud = true, HudPos = false, MiniHudPos = false,
 	ARSkip = {}, ARMinCash = {}, UQGroups = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
-	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, UpgradeQueue = true, ChainAbilities = true, ReplayWaves = true, LoadAfterTeleport = true,
+	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, BigMinimize = false, UpgradeQueue = true, ChainAbilities = true, ReplayWaves = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
 	ReplaySkips = true, ReplaySkipTiming = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
@@ -7482,15 +7482,22 @@ function App.SavePos(p)
 	Cfg.WinPos = { p.X.Scale, p.X.Offset, p.Y.Scale, p.Y.Offset }
 	Store.Save()
 end
-function U.Drag(handle)
+-- onClick (optional): a press that ends without moving the window is a click
+function U.Drag(handle, onClick)
 	handle.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			App.DragFrom = { Mouse = Vector2.new(input.Position.X, input.Position.Y), Pos = App.Holder.Position }
+			local d = { Mouse = Vector2.new(input.Position.X, input.Position.Y), Pos = App.Holder.Position }
+			App.DragFrom = d
 			local c
 			c = input.Changed:Connect(function()
 				if input.UserInputState == Enum.UserInputState.End then
 					App.DragFrom = nil
 					c:Disconnect()
+					if onClick and not d.Moved then
+						App.Holder.Position = d.Pos
+						U.Safe("click", onClick)
+						return
+					end
 					App.SavePos(App.ClampWindow(true))
 				end
 			end)
@@ -7501,11 +7508,13 @@ On(S.UserInputService.InputChanged, function(input)
 	local d = App.DragFrom
 	if d and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
 		local delta = Vector2.new(input.Position.X, input.Position.Y) - d.Mouse
+		if delta.Magnitude > 4 then d.Moved = true end
 		App.Holder.Position = UDim2.new(d.Pos.X.Scale, d.Pos.X.Offset + delta.X, d.Pos.Y.Scale, d.Pos.Y.Offset + delta.Y)
 	end
 end)
 U.Drag(App.SideHead)
-U.Drag(App.TitleBar)
+-- Larger minimise: a click on the top bar (not a drag) minimises
+U.Drag(App.TitleBar, function() if Cfg.BigMinimize then App.Minimize() end end)
 
 -- fit to the screen, times the interface size you picked in Settings
 function App.Fit()
@@ -7546,12 +7555,12 @@ function App.WinIcon(kind, parent)
 	else
 		bar(-2, 4.5, 14, 1, 45) bar(-2, 4.5, 14, 1, -45)
 	end
-	return function(c) for _, f in ipairs(parts) do f.BackgroundColor3 = c end end
+	return function(c) for _, f in ipairs(parts) do f.BackgroundColor3 = c end end, box, parts
 end
 function App.WinButton(kind, order, cb)
 	local b = U.Text({ Class = "TextButton", Parent = App.WinBtns, Text = "", BackgroundColor3 = T.White, BackgroundTransparency = 1, Size = UDim2.fromOffset(40, 26), LayoutOrder = order, ZIndex = 7 })
 	U.Corner(6).Parent = b
-	local setIcon = App.WinIcon(kind, b)
+	local setIcon, box, parts = App.WinIcon(kind, b)
 	local hover = false
 	local function paint(animate)
 		if kind == "close" and hover then
@@ -7568,15 +7577,45 @@ function App.WinButton(kind, order, cb)
 	b.MouseEnter:Connect(function() hover = true paint(true) end)
 	b.MouseLeave:Connect(function() hover = false paint(true) end)
 	b.MouseButton1Click:Connect(function() U.Safe("window button " .. kind, cb) end)
-	return b
+	return b, box, parts
 end
-App.WinButton("min", 1, function() App.Minimize() end)
+App.MinBtn, App.MinBox, App.MinParts = App.WinButton("min", 1, function() App.Minimize() end)
 App.WinButton("max", 2, function() App.SetZoom(not Cfg.Zoomed) end)
 App.WinButton("close", 3, function()
 	if os.clock() - App.QuitArmed < 2.5 then G.Wspr.Unload() return end
 	App.QuitArmed = os.clock()
 	App.Flash("Click × again to quit Wspr (or press " .. Cfg.UnloadKey .. ")", T.Bad)
 end)
+-- Larger minimise: a wider button with a thicker dash, and a handle in the middle of the top bar that
+-- lights up under the mouse ("Click to minimise")
+App.TopHandle = U.Frame({ Parent = App.TitleBar, BackgroundColor3 = T.White, BackgroundTransparency = 0.8, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(56, 5), Visible = false, ZIndex = 6 })
+U.Corner(UDim.new(1, 0)).Parent = App.TopHandle
+App.TopHint = U.Text({ Parent = App.TitleBar, Text = "Click to minimise", Font = T.Regular, TextSize = 11, TextColor3 = T.Sub, TextTransparency = 1, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, 46, 0.5, 0), Size = UDim2.fromOffset(130, 14), Visible = false, ZIndex = 6 })
+function App.TopHover(on)
+	if not Cfg.BigMinimize then return end
+	local q, o = Enum.EasingStyle.Quint, Enum.EasingDirection.Out
+	U.Tween(App.TopHandle, 0.18, { Size = UDim2.fromOffset(on and 76 or 56, 5), BackgroundColor3 = on and T.Accent or T.White, BackgroundTransparency = on and 0.25 or 0.8 }, q, o)
+	U.Tween(App.TopHint, 0.18, { TextTransparency = on and 0.1 or 1, Position = UDim2.new(0.5, on and 50 or 46, 0.5, 0) }, q, o)
+end
+App.TitleBar.MouseEnter:Connect(function() App.TopHover(true) end)
+App.TitleBar.MouseLeave:Connect(function() App.TopHover(false) end)
+function App.ApplyBigMin(animate)
+	local big = Cfg.BigMinimize and true or false
+	local q, o = Enum.EasingStyle.Quint, Enum.EasingDirection.Out
+	local t = animate and 0.2 or 0
+	local bw = big and 64 or 40
+	App.WinBtns.Size = UDim2.fromOffset(bw + 40 + 40 + 2 * 2, 26)
+	U.Tween(App.MinBtn, t, { Size = UDim2.fromOffset(bw, 26) }, q, o)
+	U.Tween(App.MinBox, t, { Size = UDim2.fromOffset(big and 20 or 10, 10) }, q, o)
+	local dash = App.MinParts and App.MinParts[1]
+	if dash then
+		if not dash:FindFirstChildOfClass("UICorner") then U.Corner(UDim.new(1, 0)).Parent = dash end
+		U.Tween(dash, t, { Size = UDim2.fromOffset(big and 20 or 10, big and 3 or 1), Position = UDim2.fromOffset(0, big and 3.5 or 5) }, q, o)
+	end
+	App.TopHandle.Visible, App.TopHint.Visible = big, big
+	if not big then App.TopHint.TextTransparency = 1 end
+end
+App.ApplyBigMin(false)
 function App.SetZoom(z)
 	Cfg.Zoomed = z and true or false
 	Store.Save()
@@ -10980,6 +11019,8 @@ do
 		pcall(App.RenderLoadout)
 		App.ABSig = nil
 	end)
+	U.Divider(look, 6)
+	App.OptionSwitch(look, "Larger minimise", "A bigger minimise button, and a click on the window's top bar minimises it.", "BigMinimize", 7, function() App.ApplyBigMin(true) end)
 
 	local world = U.Panel(sc, 2, 10)
 	U.Section(world, "In the world", 0)
@@ -11955,6 +11996,7 @@ function App.Rebuild()
 	App.Holder.Size = UDim2.fromOffset(App.WinSize())
 	App.Holder.Position = UDim2.fromScale(0.5, 0.5)
 	App.Fit()
+	pcall(App.ApplyBigMin, false)
 	for k, b in pairs(App.KeyBtns) do b.Text = Cfg[k] end
 	App.Go(Cfg.Page)
 end
