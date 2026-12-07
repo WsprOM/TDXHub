@@ -45,6 +45,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.13
+Equipping works in TDX's lobby.
+
+**Fixed**
+- **The missing tower wasn't equipped and it joined straight away.** TDX's lobby keeps your loadout inside the inventory, where Wspr couldn't read it, so it thought there was nothing to check. Now, when the loadout can't be read, Wspr opens the inventory and checks each of the strategy's towers there: a card that says Unequip is in already, Equip puts it in. Auto join waits until it's done. Between farm matches it doesn't open the inventory again for the same towers (12 hours).
+- With a full loadout, the tower it takes out to make room is read off the inventory too: a card that says Unequip whose tower none of your strategies uses.
+- **Learn equipping** no longer just says Wspr can't read your loadout: in the lobby there's no call to learn, and you don't need one, since equipping goes through the inventory.
+
 ### 1.16.12
 Wspr equips the strategy's towers for you.
 
