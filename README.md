@@ -45,6 +45,16 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.8
+Auto off really stops the farm.
+
+**Fixed**
+- **Auto off cancels the join it was going for.** Switching auto join off used to forget the join before it could be stopped, so a match that was already being looked for still went ahead. Now Wspr stops pressing the menus, and a join it already sent is cancelled with the game's own Cancel / Leave button (it says so if it can't find one). Cancel on the Auto join page and switching Join automatically off do the same.
+- **Auto stays off after you rejoin.** When Wspr loads in the lobby with no Auto strategy but auto join still on from the farm (also when Auto was turned off in an older Wspr), auto join goes off too, so nothing starts by itself. Turning Auto off is saved straight away, so a teleport right after can't bring it back.
+
+**Changed**
+- Back to lobby after the match: if RETURN TO LOBBY doesn't take 5 presses, Wspr teleports to the lobby instead (the way Settings' Go to lobby does).
+
 ### 1.16.7
 Auto off stops the farm.
 

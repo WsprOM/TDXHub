@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.7"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.8"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -6938,7 +6938,7 @@ do
 		return false
 	end
 	function E.Reset()
-		E.SeenAt, E.Why, E.Pressed, E.Tries, E.Told, E.GoneAt = nil, nil, nil, nil, nil, nil
+		E.SeenAt, E.Why, E.Pressed, E.Tries, E.Told, E.GoneAt, E.TeleAt, E.ToldAgain = nil, nil, nil, nil, nil, nil, nil, nil
 	end
 	-- once a second in a match (from App.Tick)
 	function E.Step()
@@ -6992,11 +6992,19 @@ do
 			return
 		end
 		if E.Tries >= E.TRIES then
-			E.Why = "couldn't leave: press " .. AJ.TextOf(b) .. " yourself"
+			-- the button doesn't take Wspr's press: go the way Settings' Go to lobby goes (a teleport to the lobby)
 			if not E.Told then
 				E.Told = true
-				App.Flash("Pressed " .. AJ.TextOf(b) .. " " .. E.TRIES .. " times and it's still there: press it yourself.", T.Warn)
-				Con.Event("warn", "Back to lobby: " .. AJ.TextOf(b) .. " didn't take Wspr's press")
+				Con.Event("warn", "Back to lobby: " .. AJ.TextOf(b) .. " didn't take Wspr's press - teleporting to the lobby instead")
+				if Cfg.LoadAfterTeleport then pcall(App.QueueTeleport) end
+				local ok, err = pcall(function() S.TeleportService:Teleport(PLACE.Lobby, LP) end)
+				if not ok then Con.Log("WARN", "back to lobby: teleport failed: " .. tostring(err)) end
+				E.TeleAt = now
+			end
+			E.Why = now - (E.TeleAt or now) < 30 and "teleporting to the lobby..." or ("couldn't leave: press " .. AJ.TextOf(b) .. " yourself")
+			if now - (E.TeleAt or now) >= 30 and not E.ToldAgain then
+				E.ToldAgain = true
+				App.Flash("Couldn't leave the match: press " .. AJ.TextOf(b) .. " yourself.", T.Warn)
 			end
 			return
 		end
@@ -10948,8 +10956,12 @@ if Live.Lobby then
 	local _, wslot = U.OptionRow(hero, "Play", "Play Group (Matchmaking or Party), or Play Solo.", 2, 300)
 	U.Glow(App.AJJoin, function() return T.Accent end, 12, 0.68)
 	App.AJWaySet = U.Segmented(wslot, AJ.WAYS, AJ.WayOf(Cfg.JoinPick), function(way) App.AJWay(way) end, 300)
-	App.OptionSwitch(hero, "Join automatically", "In the lobby, Wspr joins what you picked below after the countdown.", "AutoJoin", 3,
-		function() AJ.Reset() pcall(App.PageUpdate["Auto join"]) end)
+	App.OptionSwitch(hero, "Join automatically", "In the lobby, Wspr joins what you picked below after the countdown. Switching it off stops a join under way (the game's Cancel too).", "AutoJoin", 3,
+		function()
+			if not Cfg.AutoJoin and Live.Lobby and (AJ.Sent or AJ.Doing) then App.StopJoin() end   -- the window comes back if joining folded it
+			AJ.Reset()
+			pcall(App.PageUpdate["Auto join"])
+		end)
 	App.OptionSwitch(hero, "Follow the Auto-play strategy", "Joins the mode the Auto-play strategy was recorded in (the way you picked above). In the voting room Wspr votes for its map (Strategy page).", "JoinFollowAuto", 6,
 		function() AJ.Reset() pcall(App.PageUpdate["Auto join"]) end)
 	App.OptionSwitch(hero, "Minimise while joining", "Wspr folds into its small bar so you can watch it press the game's menus. The bar shows each step and has Cancel.", "JoinMinimize", 5)
@@ -11108,16 +11120,61 @@ end
 function App.FarmOff()
 	if not (Cfg.FarmOn or (Cfg.JoinFollowAuto and Cfg.AutoJoin)) then return false end   -- following Auto: nothing left to follow
 	Cfg.FarmOn = false
-	if Cfg.AutoJoin then App.SetOption("AutoJoin", false) end
+	-- auto join off stops a join under way (its switch does: App.StopJoin); a join started by Join now stops too
+	if Cfg.AutoJoin then App.SetOption("AutoJoin", false)
+	elseif Live.Lobby and (AJ.Sent or AJ.Doing) then App.StopJoin() end
 	if Cfg.AutoLobby then App.SetOption("AutoLobby", false) end
-	if Live.Lobby and (App.Joining() or AJ.Sent) then pcall(AJ.Cancel) end   -- the window comes back if joining folded it
 	Store.Save()
+	Store.Flush()   -- now: a teleport straight after mustn't bring Auto back
 	pcall(App.PageUpdate["Auto join"])
 	return true
 end
+-- the game's own Cancel / Leave for a join it already has (looking for players, a party waiting to start).
+-- Only right after Wspr sent a join, and only a short button that says just that, so nothing else is pressed
+App.LEAVE = { "cancelmatchmaking", "leavematchmaking", "leavequeue", "cancelqueue", "cancelsearch", "stopsearching", "leaveparty", "leavegroup", "leave", "cancel" }
+function App.LeaveButton()
+	local pg = LP:FindFirstChildOfClass("PlayerGui")
+	if not pg then return nil end
+	local best, rank, n = nil, math.huge, 0
+	for _, d in ipairs(pg:GetDescendants()) do
+		n += 1
+		if n > 20000 then break end
+		if d:IsA("GuiButton") then
+			local t = App.MV.Norm(AJ.TextOf(d))
+			if #t > 0 and #t <= 20 then
+				for i, w in ipairs(App.LEAVE) do
+					if i < rank and string.sub(t, 1, #w) == w and VS.Shown(d) then best, rank = d, i break end
+				end
+			end
+		end
+	end
+	return best
+end
+function App.LeaveQueue()
+	for _ = 1, 6 do
+		if not (Live.Alive and Live.Lobby) or AJ.Teleporting then return false end
+		local b = App.LeaveButton()
+		if b then
+			Con.Log("INFO", "auto join: pressed the game's " .. AJ.TextOf(b) .. " (" .. b:GetFullName() .. ")")
+			App.MV.Click(b)
+			App.Flash("Left the game's queue (" .. AJ.TextOf(b) .. ")", T.Sub)
+			return true
+		end
+		task.wait(0.5)
+	end
+	Con.Log("INFO", "auto join: no Cancel / Leave button of the game on screen - the join it already has may still go ahead")
+	App.Flash("Wspr stopped joining, but couldn't find the game's Cancel. Press it yourself if it's still looking.", T.Warn)
+	return false
+end
+-- stop a join: Wspr stops pressing the menus, and one already sent is cancelled in the game too
+function App.StopJoin()
+	local sent = AJ.Sent ~= nil and not AJ.Cancelled
+	pcall(AJ.Cancel)
+	if sent and Live.Lobby then task.spawn(App.LeaveQueue) end
+end
 -- stop a join (the page's Cancel and the bar's): the window comes back if joining folded it
 function App.AJCancelJoin()
-	AJ.Cancel()
+	App.StopJoin()
 	App.Flash("Auto join cancelled", T.Sub)
 	AJ.Rev = (AJ.Rev or 0) + 1
 	App.JoinMin = nil
@@ -15009,6 +15066,10 @@ if Live.Lobby then
 	end)
 	AJ.Reset()
 	pcall(App.LobbyTick)
+	-- Auto was switched off (maybe in an older Wspr) but what it switched on is still on: off too, no join by itself
+	if not Cfg.AutoPlay and (Cfg.FarmOn or (Cfg.JoinFollowAuto and Cfg.AutoJoin)) and App.FarmOff() then
+		task.delay(1, function() App.Flash("Auto is off, so auto join is off too. Press Auto on a strategy to farm again.", T.Sub) end)
+	end
 	if Cfg.AutoJoin and AJ.Get(Cfg.JoinPick) then
 		task.delay(1, function() App.Flash("Auto join: " .. Cfg.JoinPick .. " in " .. (tonumber(Cfg.JoinDelay) or 10) .. "s. Cancel is on the Auto join page.", T.Accent) end)
 	end
