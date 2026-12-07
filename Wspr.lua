@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.13.4"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.13.5"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -6654,15 +6654,100 @@ function U.Label(parent, text, size, color, font, order, props)
 	props.Size = props.Size or UDim2.new(1, 0, 0, math.ceil((size or 13) * 1.25))
 	return U.Text(props)
 end
-function U.Section(parent, title, order, right)
+-- the floating help card: one for all "?" badges, on the toast layer so no scroll area clips it. It sits
+-- under the badge (above it near the bottom of the screen) and always inside the screen
+U.TIP_W = 300
+function U.TipHide()
+	if U.Tip then U.Tip.Visible = false end
+	U.TipFor = nil
+end
+function U.TipShow(anchor)
+	local text = anchor:GetAttribute("WsprTip")
+	if type(text) ~= "string" or text == "" or not anchor.Parent then return end
+	local tip = U.Tip
+	if not (tip and tip.Parent) then
+		tip = U.Frame({ Parent = App.ToastGui, BackgroundTransparency = 0, Size = UDim2.fromOffset(U.TIP_W, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 80, Visible = false })
+		U.Corner(10).Parent = tip
+		U.Stroke(0.85, T.White, 1).Parent = tip
+		U.Pad(10, 12, 11, 12).Parent = tip
+		U.List(Enum.FillDirection.Vertical, 4).Parent = tip
+		U.TipHead = U.Text({ Parent = tip, Text = "", Font = T.Bold, TextSize = 10, TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 13), ZIndex = 81, LayoutOrder = 1 })
+		U.TipBody = U.Text({ Parent = tip, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Text, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), ZIndex = 81, LayoutOrder = 2 })
+		U.Tip = tip
+	end
+	-- colours read now, so a theme change since last time shows
+	tip.BackgroundColor3 = T.GlassBottom or T.Card
+	tip.BackgroundTransparency = 0.03
+	U.TipBody.TextColor3 = T.Text
+	U.TipHead.TextColor3 = T.Muted
+	local head = anchor:GetAttribute("WsprTipTitle")
+	U.TipHead.Visible = type(head) == "string" and head ~= ""
+	U.TipHead.Text = U.TipHead.Visible and string.upper(head) or ""
+	U.TipBody.Text = text
+	-- its height before it's drawn: the wrapped text, the title and the padding
+	local ok, sz = pcall(function() return S.TextService:GetTextSize(text, 12, T.Regular, Vector2.new(U.TIP_W - 24, 4000)) end)
+	local h = (ok and sz.Y or math.ceil(#text / 48) * 15) + 21 + (U.TipHead.Visible and 17 or 0)
+	local screen = App.ToastGui.AbsoluteSize
+	local ap, as = anchor.AbsolutePosition, anchor.AbsoluteSize
+	local x = math.clamp(ap.X + as.X / 2 - 22, 8, math.max(8, screen.X - U.TIP_W - 8))
+	local y = ap.Y + as.Y + 8
+	if y + h > screen.Y - 8 then y = math.max(8, ap.Y - h - 8) end
+	tip.Position = UDim2.fromOffset(x, y)
+	U.TipFor = anchor
+	if not tip.Visible then
+		tip.Visible = true
+		tip.BackgroundTransparency = 1
+		U.TipBody.TextTransparency, U.TipHead.TextTransparency = 1, 1
+		U.Tween(tip, 0.12, { BackgroundTransparency = 0.03 })
+		U.Tween(U.TipBody, 0.12, { TextTransparency = 0 })
+		U.Tween(U.TipHead, 0.12, { TextTransparency = 0 })
+	end
+end
+-- a small round "?" badge; hovering it shows text in the help card (clicking toggles it, for touch).
+-- change it later with badge:SetAttribute("WsprTip", text)
+function U.Help(parent, text, props, title)
+	props = props or {}
+	props.Class = "TextButton"
+	props.Parent = parent
+	props.Text = "?"
+	props.Font = T.Bold
+	props.TextSize = 10
+	props.TextColor3 = T.Muted
+	props.TextXAlignment = Enum.TextXAlignment.Center
+	props.BackgroundColor3 = T.White
+	props.BackgroundTransparency = 0.94
+	props.Size = props.Size or UDim2.fromOffset(16, 16)
+	local b = U.Text(props)
+	U.Corner(UDim.new(1, 0)).Parent = b
+	local st = U.Stroke(0.8, T.White, 1)
+	st.Parent = b
+	b:SetAttribute("WsprTip", text)
+	if title then b:SetAttribute("WsprTipTitle", title) end
+	local function hot(on)
+		U.Tween(st, 0.15, { Color = on and T.Accent or T.White, Transparency = on and 0.25 or 0.8 })
+		U.Tween(b, 0.15, { TextColor3 = on and T.Text or T.Muted, BackgroundTransparency = on and 0.88 or 0.94 })
+	end
+	b.MouseEnter:Connect(function() hot(true) U.TipShow(b) end)
+	b.MouseLeave:Connect(function() hot(false) if U.TipFor == b then U.TipHide() end end)
+	b.MouseButton1Click:Connect(function()
+		if U.TipFor == b and U.Tip and U.Tip.Visible then U.TipHide() else U.TipShow(b) end
+	end)
+	return b
+end
+-- section header: small caps title, optional "?" help right after it, optional slot on the right for buttons
+function U.Section(parent, title, order, right, help)
 	local f = U.Frame({ Parent = parent, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = order })
-	U.Text({ Parent = f, Text = string.upper(title), Font = T.Bold, TextSize = 11, TextColor3 = T.Muted, Size = UDim2.new(1, -120, 1, 0) })
-	local slot
+	local caps = string.upper(title)
+	U.Text({ Parent = f, Text = caps, Font = T.Bold, TextSize = 11, TextColor3 = T.Muted, Size = UDim2.new(1, -120, 1, 0) })
+	local slot, badge
 	if right then
 		slot = U.Frame({ Parent = f, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, 260, 0, 26) })
 		U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = slot
 	end
-	return f, slot
+	if help then
+		badge = U.Help(f, help, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, U.TextWidth(caps, 11, T.Bold) + 7, 0.5, 0) }, title)
+	end
+	return f, slot, badge
 end
 function U.Divider(parent, order, inset)
 	return U.Frame({ Parent = parent, BackgroundColor3 = T.White, BackgroundTransparency = 0.93, Size = UDim2.new(1, -(inset or 0) * 2, 0, 1), Position = UDim2.fromOffset(inset or 0, 0), LayoutOrder = order })
@@ -6872,12 +6957,16 @@ function U.KV(parent, key, value, order, valueColor)
 	}), row
 end
 -- a settings row: title + description on the left, a control slot on the right
+U.DESC_MAX = 95   -- longer than this doesn't fit on the line: the rest is in the "?" next to the title
 function U.OptionRow(parent, title, desc, order, slotWidth)
 	local row = U.Frame({ Parent = parent, Size = UDim2.new(1, 0, 0, desc and 44 or 32), LayoutOrder = order })
 	local sw = slotWidth or 60
 	U.Text({ Parent = row, Text = title, Font = T.Font, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(0, desc and 4 or 0), Size = UDim2.new(1, -sw - 12, 0, desc and 18 or 32) })
 	if desc then
 		U.Text({ Parent = row, Text = desc, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(0, 23), Size = UDim2.new(1, -sw - 12, 0, 16) })
+		if #desc > U.DESC_MAX then
+			U.Help(row, desc, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, U.TextWidth(title, 13, T.Font) + 7, 0, 13) }, title)
+		end
 	end
 	local slot = U.Frame({ Parent = row, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, sw, 0, 30) })
 	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = slot
@@ -7453,6 +7542,10 @@ function App.NewPage(name, title, sub)
 	App.Pages[name] = p
 	return p
 end
+-- a "?" beside a page's title; x: where it goes (default: right after the title)
+function App.PageHelp(p, text, x)
+	return U.Help(p.Bar, text, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(x or (22 + U.TextWidth(p.Title.Text, 19, T.Black) + 8), 24) }, p.Title.Text)
+end
 function App.ScrollPage(name, title, sub)
 	local p = App.NewPage(name, title, sub)
 	p.Scroll = U.Scroll(p.Body)
@@ -7461,6 +7554,7 @@ function App.ScrollPage(name, title, sub)
 	return p
 end
 function App.Go(name)
+	U.TipHide()
 	if not (App.Pages[name] and App.Nav[name]) then name = App.NAV[1][1] end
 	local changed = Cfg.Page ~= name
 	Cfg.Page = name
@@ -8315,7 +8409,8 @@ do
 
 	-- which towers: by type (saved), and single towers switched off this match
 	local ch = U.Panel(sc, 3, 6)
-	local _, cslot = U.Section(ch, "Choose which towers", 0, true)
+	local _, cslot = U.Section(ch, "Choose which towers", 0, true,
+		"Switch a tower type off and it's never put back (saved for every match). For a single tower, open it on the Towers page and switch off Replace this tower (this match only). Min money per type is on the Loadout page.")
 	U.Button(cslot, "Min money", "ghost", function() App.Go("Loadout") end, nil, 1)
 	U.Button(cslot, "All off", "ghost", function()
 		for _, n in ipairs(AR.Loadout) do AR.SetAllowed(n, false) end
@@ -8327,8 +8422,6 @@ do
 		App.ARChooseSig = nil
 		App.Flash("Every tower is auto-replaced again", T.Good)
 	end, nil, 3)
-	U.Text({ Parent = ch, Text = "Switch a tower type off and it's never put back (saved for every match). For a single tower, open it on the Towers page and switch off Replace this tower (this match only). Min money per type is on the Loadout page.",
-		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 	App.ARChooseList = U.Frame({ Parent = ch, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.ARChooseList
 	App.ARChooseRows, App.ARChooseSig = {}, nil
@@ -8417,18 +8510,19 @@ function App.ARChooseUpdate()
 	for i, n in ipairs(types) do
 		local k = AR.Key(n)
 		local on = AR.Allowed(n)
-		local r = U.Frame({ Parent = App.ARChooseList, BackgroundColor3 = T.Raised, BackgroundTransparency = on and 0.5 or 0.75, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = i })
+		local r = U.Frame({ Parent = App.ARChooseList, BackgroundColor3 = T.Raised, BackgroundTransparency = on and 0.5 or 0.75, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = i })
 		U.Corner(10).Parent = r
 		U.HoverBorder(r)
-		App.TowerIcon(r, n, 28, { Position = UDim2.new(0, 10, 0.5, -14) })
-		U.Text({ Parent = r, Text = n, Font = T.Bold, TextSize = 13, TextColor3 = on and T.Text or T.Sub, Position = UDim2.fromOffset(48, 6), Size = UDim2.new(1, -230, 0, 17) })
+		App.RowStrip(r, on, 7, 24)
+		App.TowerIcon(r, n, 24, { Position = UDim2.new(0, 14, 0.5, -12) })
+		U.Text({ Parent = r, Text = n, Font = T.Bold, TextSize = 13, TextColor3 = on and T.Text or T.Sub, Position = UDim2.fromOffset(48, 2), Size = UDim2.new(1, -230, 0, 16) })
 		local bits = { (placed[k] or 0) > 0 and ((placed[k]) .. " placed") or "none placed" }
 		if not on then table.insert(bits, "never replaced") end
 		if on and (off[k] or 0) > 0 then table.insert(bits, off[k] .. " switched off this match") end
 		local m = AR.MinCash(n)
 		if m then table.insert(bits, "waits for $" .. U.Short(m)) end
-		U.Text({ Parent = r, Text = table.concat(bits, "  ·  "), Font = T.Regular, TextSize = 12, TextColor3 = (on and (off[k] or 0) > 0) and T.Warn or T.Sub, Position = UDim2.fromOffset(48, 23), Size = UDim2.new(1, -230, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })
-		local right = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(200, 30) })
+		U.Text({ Parent = r, Text = table.concat(bits, "  ·  "), Font = T.Regular, TextSize = 12, TextColor3 = (on and (off[k] or 0) > 0) and T.Warn or T.Sub, Position = UDim2.fromOffset(48, 17), Size = UDim2.new(1, -230, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd })
+		local right = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(200, 28) })
 		U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
 		if on and offList[k] then
 			local hs = offList[k]
@@ -8482,9 +8576,7 @@ do
 	App.ABCount = U.Text({ Parent = hero, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 3 })
 	App.OptionSwitch(hero, "Ability hotbar", "Your abilities with a key, at the bottom of the screen: cooldowns, how many are ready, click to use. Drag it by its handle.", "AbilityBar", 4)
 	local list = U.Panel(sc, 2, 4)
-	U.Section(list, "Your towers' abilities", 0)
-	U.Text({ Parent = list, Text = "Set key, then press a key: in a match it uses that ability right away, no tower to click. One: the next tower that's ready; All: every ready one. An ability you aim starts the game's own aiming, then you click the spot. Backspace clears a key.",
-		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
+	U.Section(list, "Your towers' abilities", 0, nil, "Set key, then press a key: in a match it uses that ability right away, no tower to click. One: the next tower that's ready; All: every ready one. An ability you aim starts the game's own aiming, then you click the spot. Backspace clears a key.")
 	App.ABList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.ABList
 	App.ABRows, App.ABSig = {}, nil
@@ -8574,9 +8666,7 @@ end
 -- ---------- ability rules (an ability you aim at a tower: a Medic's Uber) ----------
 do
 	local p = U.Panel(App.PB.Scroll, 3, 8)
-	U.Section(p, "Ability rules", 0)
-	U.Text({ Parent = p, Text = "For an ability you aim at a tower, like a Medic's Uber. Press Learn and use it once by hand on any tower. Then pick the towers it goes on, first pick first (1 Phaser, 2 Refractor), and switch the rule on: it's used the moment it's ready, from the wave you set, on the nearest tower of the first kind you have. Its key works once it's learned: it goes on the rule's towers in your order; with none picked or none free, point your mouse at a tower and press it.",
-		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
+	U.Section(p, "Ability rules", 0, nil, "For an ability you aim at a tower, like a Medic's Uber. Press Learn and use it once by hand on any tower. Then pick the towers it goes on, first pick first (1 Phaser, 2 Refractor), and switch the rule on: it's used the moment it's ready, from the wave you set, on the nearest tower of the first kind you have. Its key works once it's learned: it goes on the rule's towers in your order; with none picked or none free, point your mouse at a tower and press it.")
 	App.ARuleList = U.Frame({ Parent = p, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 6).Parent = App.ARuleList
 	App.ARuleRows, App.ARuleSig = {}, nil
@@ -8748,7 +8838,7 @@ do
 	App.BindSwitch("UpgradeQueue", (U.Switch(slot, Cfg.UpgradeQueue, function(v) App.SetOption("UpgradeQueue", v, true) end)))
 	App.UQCount = U.Text({ Parent = hero, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
 	local list = U.Panel(sc, 2, 4)
-	local _, qslot = U.Section(list, "Queue", 0, true)
+	local _, qslot = U.Section(list, "Queue", 0, true, "Open one of your towers on the Towers page, pick the level you want on each path under Upgrade queue, then press Add to queue. A tower that's sold or dies leaves the queue. A tower you add yourself keeps your levels for the match, even after it's done: no group takes it.")
 	U.Button(qslot, "Clear", "ghost", function()
 		if #UQ.List == 0 then return end
 		local n = #UQ.List
@@ -8763,16 +8853,10 @@ do
 	App.UQRows, App.UQSig = {}, nil
 	-- by tower type
 	local gp = U.Panel(sc, 3, 6)
-	U.Section(gp, "Upgrade by tower type", 0)
-	U.Text({ Parent = gp, Text = "Set the levels for a tower type and switch it on: every one of your towers of that type below those levels is queued, towers you place later too. Press Split to send some of them to another path, e.g. 1 Oil Derrick to 4-0 and All the rest to 0-4: towers join in the order you place them and keep their group. Saved for your next matches.",
-		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
+	U.Section(gp, "Upgrade by tower type", 0, nil, "Set the levels for a tower type and switch it on: every one of your towers of that type below those levels is queued, towers you place later too. Press Split to send some of them to another path, e.g. 1 Oil Derrick to 4-0 and All the rest to 0-4: towers join in the order you place them and keep their group. Saved for your next matches.")
 	App.UQGroupList = U.Frame({ Parent = gp, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.UQGroupList
 	App.UQGroupRows, App.UQGroupSig = {}, nil
-	local how = U.Panel(sc, 4, 6)
-	U.Section(how, "Adding a tower", 0)
-	U.Text({ Parent = how, Text = "Open one of your towers on the Towers page, pick the level you want on each path under Upgrade queue, then press Add to queue. A tower that's sold or dies leaves the queue. A tower you add yourself keeps your levels for the match, even after it's done: no group takes it.",
-		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 end
 function App.RenderUpgradeQueue()
 	for _, x in ipairs(App.UQRows) do x.Row:Destroy() end
@@ -8783,12 +8867,14 @@ function App.RenderUpgradeQueue()
 		return
 	end
 	for i, q in ipairs(UQ.List) do
-		local r = U.Frame({ Parent = App.UQList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
+		local r = U.Frame({ Parent = App.UQList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 36), LayoutOrder = i })
 		U.Corner(10).Parent = r
-		U.Avatar(r, tostring(i), T.HashColor(q.Hash), 30, { Position = UDim2.new(0, 10, 0.5, -15) })
-		U.Text({ Parent = r, Text = q.Name .. "  #" .. tostring(q.Hash) .. (q.Group and "  ·  by type" or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(50, 7), Size = UDim2.new(1, -260, 0, 17) })
-		local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(50, 25), Size = UDim2.new(1, -260, 0, 15) })
-		local right = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(200, 30) })
+		local strip = App.RowStrip(r, Cfg.UpgradeQueue, 7, 24)
+		local _, avt = U.Avatar(r, tostring(i), T.HashColor(q.Hash), 24, { Position = UDim2.new(0, 14, 0.5, -12) })
+		if avt then U.Mono(avt, true) end
+		U.Text({ Parent = r, Text = q.Name .. "  #" .. tostring(q.Hash) .. (q.Group and "  ·  by type" or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(48, 3), Size = UDim2.new(1, -260, 0, 16) })
+		local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(48, 18), Size = UDim2.new(1, -260, 0, 14) })
+		local right = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(200, 28) })
 		U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
 		local h = q.Hash
 		local function moveBy(d)
@@ -8807,7 +8893,22 @@ function App.RenderUpgradeQueue()
 			App.UQSig = nil
 			pcall(App.PageUpdate.Upgrades)
 		end, 70, 3)
-		table.insert(App.UQRows, { Row = r, Sub = sub, Q = q })
+		table.insert(App.UQRows, { Row = r, Sub = sub, Q = q, Strip = strip })
+	end
+end
+-- a 3px strip at the left edge of a row's tower picture: your accent while it's automated, grey while it's off.
+-- returns a function to change it (true / false)
+-- top: the picture's top edge (default: centred in the row)
+function App.RowStrip(row, on, x, h, top)
+	local strip = U.Frame({ Parent = row, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0, top and 0 or 0.5), Position = top and UDim2.fromOffset(x, top) or UDim2.new(0, x, 0.5, 0), Size = UDim2.fromOffset(3, h) })
+	U.Corner(UDim.new(1, 0)).Parent = strip
+	local state = on
+	Theme.Bind(strip, "BackgroundColor3", function() return state and T.Accent or T.Muted end)
+	strip.BackgroundTransparency = on and 0 or 0.45
+	return function(v)
+		if v == state then return end
+		state = v
+		U.Tween(strip, 0.15, { BackgroundColor3 = v and T.Accent or T.Muted, BackgroundTransparency = v and 0 or 0.45 })
 	end
 end
 -- a tower type you have equipped this match (in your loadout, or one you've placed). Before the loadout is
@@ -8886,12 +8987,13 @@ function App.RenderUQGroups()
 			end
 			local count = tonumber(g and g.Count) or 0   -- 0: all the rest
 			local W = math.max(44 + paths * 104 + 48, 300)   -- label, steppers, switch
-			local r = U.Frame({ Parent = App.UQGroupList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 128), LayoutOrder = order })
+			local r = U.Frame({ Parent = App.UQGroupList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 96), LayoutOrder = order })
 			U.Corner(10).Parent = r
-			App.TowerIcon(r, name, 32, { Position = UDim2.fromOffset(10, 10) })
-			U.Text({ Parent = r, Text = name .. (#list > 1 and ("  ·  group " .. k) or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(52, 9), Size = UDim2.new(1, -64 - W, 0, 17) })
-			local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(52, 27), Size = UDim2.new(1, -64 - W, 0, 15) })
-			local hint = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Position = UDim2.fromOffset(52, 51), Size = UDim2.new(1, -64 - W, 0, 68), TextWrapped = true, TextTruncate = Enum.TextTruncate.None, TextYAlignment = Enum.TextYAlignment.Top })
+			local setStrip = App.RowStrip(r, g ~= nil and g.On == true, 7, 28, 6)
+			App.TowerIcon(r, name, 28, { Position = UDim2.fromOffset(14, 6) })
+			U.Text({ Parent = r, Text = name .. (#list > 1 and ("  ·  group " .. k) or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(52, 5), Size = UDim2.new(1, -64 - W, 0, 16) })
+			local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(52, 21), Size = UDim2.new(1, -64 - W, 0, 14) })
+			local hint = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Position = UDim2.fromOffset(52, 40), Size = UDim2.new(1, -64 - W, 0, 52), TextWrapped = true, TextTruncate = Enum.TextTruncate.None, TextYAlignment = Enum.TextYAlignment.Top })
 			local function copy(a) local t = {} for p = 1, paths do t[p] = a[p] end return t end
 			local function showHint()
 				local any, differs = false, false
@@ -8915,7 +9017,7 @@ function App.RenderUQGroups()
 				showHint()
 			end
 			-- goal row
-			local top = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 8), Size = UDim2.fromOffset(W, 30) })
+			local top = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 3), Size = UDim2.fromOffset(W, 30) })
 			U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = top
 			U.Text({ Parent = top, Text = "Goal", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(36, 30), LayoutOrder = 0 })
 			for p = 1, paths do App.LevelStepper(top, p, target, p, save) end
@@ -8923,6 +9025,7 @@ function App.RenderUQGroups()
 			U.Switch(swHolder, g ~= nil and g.On, function(v)
 				local ng = UQ.SetGroup(id, name, copy(target), v, copy(first))
 				App.UQSig = nil
+				setStrip(v and true or false)
 				if v and not UQ.GroupWants(ng) then
 					App.Flash("Pick a goal above 0 for " .. name .. " first", T.Warn)
 				elseif v then
@@ -8933,13 +9036,13 @@ function App.RenderUQGroups()
 				end
 			end)
 			-- first-step row
-			local bottom = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 48), Size = UDim2.fromOffset(W, 30) })
+			local bottom = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 33), Size = UDim2.fromOffset(W, 30) })
 			U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = bottom
 			U.Text({ Parent = bottom, Text = "First", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(36, 30), LayoutOrder = 0 })
 			for p = 1, paths do App.LevelStepper(bottom, p, first, p, save) end
 			U.Frame({ Parent = bottom, Size = UDim2.fromOffset(40, 22), LayoutOrder = 10 })   -- lines up with the switch above
 			-- How many, Split, Remove
-			local third = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 88), Size = UDim2.fromOffset(W, 30) })
+			local third = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 63), Size = UDim2.fromOffset(W, 30) })
 			U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = third
 			U.Text({ Parent = third, Text = "How many", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(60, 30), LayoutOrder = 0 })
 			local val
@@ -9026,6 +9129,7 @@ App.PageUpdate.Upgrades = function()
 		if q and x.Sub then
 			local cur = AR.FindByHash(q.Hash)
 			x.Sub.Text = string.format("%s  →  %s  ·  %s", cur and App.LevelText(cur.Level) or "?", UQ.Text(q.Target), Cfg.UpgradeQueue and (q.Why or "waiting") or "paused")
+			if x.Strip then x.Strip(Cfg.UpgradeQueue and true or false) end
 		end
 	end
 	App.UQCount.Text = U.Plural(UQ.Bought, "level") .. " bought from the queue this match" .. (Cfg.UpgradeQueue and "" or "  ·  paused")
@@ -9036,6 +9140,7 @@ end
 --// ==========================================================
 App.PSR = App.ScrollPage("Strategy", "Strategy", "Record a match, then play it back.")
 App.TagPill(App.PSR.Bar, "BETA", 22 + U.TextWidth("Strategy", 19, T.Black) + 8, 24, 2)
+App.SRHelp = App.PageHelp(App.PSR, "", 22 + U.TextWidth("Strategy", 19, T.Black) + 8 + U.TextWidth("BETA", 9, T.Bold) + 10 + 6)
 do
 	local sc = App.PSR.Scroll
 	local hero = U.Panel(sc, 1, 10)
@@ -9078,14 +9183,13 @@ do
 	App.SRPause.Visible, App.SRHalt.Visible = false, false
 	App.SRBarSet, App.SRBar = U.Progress(hero, { LayoutOrder = 2 })
 	App.SRBar.Visible = false
-	App.SRHint = U.Text({ Parent = hero, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 3 })
 	local cur = U.Panel(sc, 2, 4)
 	local sec = U.Section(cur, "This recording", 0)
 	App.SRCurTitle = sec:FindFirstChildWhichIsA("TextLabel")
 	App.SRSteps = U.Frame({ Parent = cur, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Vertical, 2).Parent = App.SRSteps
 	local saved = U.Panel(sc, 3, 4)
-	U.Section(saved, "Saved strategies", 0)
+	U.Section(saved, "Saved strategies", 0, nil, "Play starts from the first step. Start it at the beginning of a match, on the map it was recorded on. Auto plays it by itself at the start of every match. Share copies a code a friend can paste in the box below. A battle from the Battle log can be saved here too.")
 	App.SRAutoText = U.Text({ Parent = saved, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 	-- replay settings
 	local rs = U.Panel(sc, 4, 6)
@@ -9139,8 +9243,6 @@ do
 	local ib = U.Button(imp, "Import", "primary", doImport, 90)
 	ib.AnchorPoint = Vector2.new(1, 0)
 	ib.Position = UDim2.fromScale(1, 0)
-	U.Text({ Parent = saved, Text = "Play starts from the first step. Start it at the beginning of a match, on the map it was recorded on. Auto plays it by itself at the start of every match. Share copies a code a friend can paste above. A battle from the Battle log can be saved here too.", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted,
-		TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4 })
 	App.SRStepsRev, App.SRSavedSig = nil, nil
 end
 App.SR_HINT_REC = "Start at the beginning of a match. Every place, upgrade, sell, skip vote and game speed change is saved with its wave and cash. Auto-replace putting towers back isn't recorded; upgrades from the upgrade queue are. It saves as it goes, so a match that ends mid-recording keeps it."
@@ -9206,7 +9308,7 @@ App.PageUpdate.Strategy = function()
 	App.SRName.Visible = not playing
 	App.SRPause.Visible, App.SRHalt.Visible = playing, playing
 	App.SRBar.Visible = P ~= nil and not SR.Recording
-	App.SRHint.Text = (P and not SR.Recording) and App.SR_HINT_PLAY or App.SR_HINT_REC
+	App.SRHelp:SetAttribute("WsprTip", (P and not SR.Recording) and App.SR_HINT_PLAY or App.SR_HINT_REC)
 	if SR.Recording and rec then
 		local secs = math.floor(os.clock() - rec.Started)
 		App.SRDot.BackgroundColor3 = T.Bad
@@ -9330,11 +9432,11 @@ end
 --// ==========================================================
 --// PAGE: BATTLE LOG
 --// ==========================================================
-App.PBL = App.ScrollPage("Battle log", "Battle log", "Every match, recorded by itself. Save one as a strategy to play it again.")
+App.PBL = App.ScrollPage("Battle log", "Battle log", "Every match, recorded by itself.")
 do
 	local sc = App.PBL.Scroll
 	local hero = U.Panel(sc, 1, 10)
-	App.OptionSwitch(hero, "Record every match", "The map, mode, time, game speed, waves, cash and base health, and every place, upgrade, sell and skip vote.", "BattleLog", 1, function(v)
+	App.OptionSwitch(hero, "Record every match", "Waves, cash and every move, saved as you play.", "BattleLog", 1, function(v)
 		if v then pcall(BL.Begin) else pcall(BL.Finish) end
 		App.BLSig = nil
 	end)
@@ -9349,7 +9451,7 @@ do
 		App.BLSig = nil
 	end, 200)
 	local list = U.Panel(sc, 2, 4)
-	U.Section(list, "Battles", 0)
+	U.Section(list, "Battles", 0, nil, "Each battle keeps the map, mode, time, game speed, waves, cash and base health, and every place, upgrade, sell and skip vote. Open shows it all in order. Guide walks you through it step by step in a new match. Save as strategy puts it on the Strategy page to replay. Share copies a code a friend pastes on their Strategy page.")
 	App.BLList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.BLList
 	App.BLDetPanel = U.Panel(sc, 3, 4)
