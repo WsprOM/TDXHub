@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.13.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.13.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -86,7 +86,7 @@ local Cfg = {
 	ARSkip = {}, ARMinCash = {}, UQGroups = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
 	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, UpgradeQueue = true, ChainAbilities = true, ReplayWaves = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
-	ReplaySkips = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
+	ReplaySkips = true, ReplaySkipTiming = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
 	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join",
@@ -2389,9 +2389,34 @@ function SR.NewRecorder(rec)
 	for _, e in ipairs(Reg.List) do if e.Hash ~= nil then R.Before[tostring(e.Hash)] = true end end
 	return R
 end
+-- seconds since the wave you're on started (nil when that isn't known)
+function SR.WaveSecs()
+	local w = tonumber((App.Data or {}).Wave)
+	if not (SR.WaveSure and SR.WaveAt and w and w == SR.WaveNow) then return nil end
+	return math.floor((os.clock() - SR.WaveAt) * 10 + 0.5) / 10
+end
+-- a step's seconds into its wave: saved with it, or worked out from a battle's wave log (when each wave began)
+function SR.StepWT(rec, s)
+	if type(s.WT) == "number" then return s.WT end
+	if type(rec) ~= "table" or type(rec.WaveLog) ~= "table" or type(s.T) ~= "number" or type(s.Wave) ~= "number" then return nil end
+	for i = #rec.WaveLog, 1, -1 do
+		local x = rec.WaveLog[i]
+		if type(x) == "table" and x.W == s.Wave and type(x.T) == "number" and x.T <= s.T then
+			-- the first wave in the log may have started before the battle log did
+			if i == 1 and s.Wave > 1 then return nil end
+			return math.floor((s.T - x.T) * 10 + 0.5) / 10
+		end
+	end
+	return nil
+end
+function SR.Clock(secs)
+	secs = math.max(0, math.floor((tonumber(secs) or 0) + 0.5))
+	return string.format("%d:%02d", secs // 60, secs % 60)
+end
 function SR.Add(R, step)
 	local d = App.Data or {}
 	step.Wave, step.Cash = d.Wave, AR.Cash()
+	step.WT = SR.WaveSecs()
 	step.T = math.floor((os.clock() - (R.Rec.Started or os.clock())) * 10 + 0.5) / 10
 	table.insert(R.Rec.Steps, step)
 	step.I = #R.Rec.Steps
@@ -3374,7 +3399,21 @@ function SR.SendVote(v)
 	return ok
 end
 -- a recorded skip vote: once the game's skip vote is open (when it shows one)
+-- the moment a skip vote was recorded at, in this match: when that many seconds of its wave have passed.
+-- nil: go when the vote opens (no timing saved, or the wave's start wasn't seen)
+function SR.SkipDue(rec, s)
+	local wt = SR.StepWT(rec, s)
+	local w = tonumber((App.Data or {}).Wave)
+	if not (wt and wt > 0 and SR.WaveSure and SR.WaveAt and w and w == s.Wave and w == SR.WaveNow) then return nil end
+	return SR.WaveAt + wt
+end
 function SR.DoSkip(P, s, cur)
+	local due = Cfg.ReplaySkipTiming and SR.SkipDue(P.Rec, s)
+	if due and os.clock() < due then
+		cur.Since = os.clock()
+		P.Why = "skip vote in " .. math.ceil(due - os.clock()) .. "s (" .. SR.Clock(SR.StepWT(P.Rec, s)) .. " into the wave, like the recording)"
+		return 0.25
+	end
 	local w = tonumber((App.Data or {}).Wave)
 	if Cfg.ReplaySkips and not Cfg.AutoSkip and not (w and (VS.Done[w] or VS.YouVoted[w])) then
 		local okP, prompts = pcall(VS.Prompts)
@@ -3401,7 +3440,10 @@ function SR.RunLater(P)
 	local keep = {}
 	for _, idx in ipairs(P.Later) do
 		local st = P.Rec.Steps[idx]
-		if st and type(st.Wave) == "number" and w >= st.Wave then
+		local due = st and st.K == "skip" and Cfg.ReplaySkipTiming and SR.SkipDue(P.Rec, st)
+		if due and os.clock() < due then
+			table.insert(keep, idx)   -- its moment in the wave hasn't come yet
+		elseif st and type(st.Wave) == "number" and w >= st.Wave then
 			if st.K == "speed" then pcall(SR.SendSpeed, st) elseif w == st.Wave then pcall(SR.SendSkip, w) end
 		elseif st then
 			table.insert(keep, idx)
@@ -3569,7 +3611,8 @@ function SR.Export(rec)
 		elseif s.K == "sell" then
 			table.insert(steps, { "s", s.Ref, w })
 		elseif s.K == "skip" then
-			table.insert(steps, { "k", w })
+			local wt = SR.StepWT(rec, s)
+			table.insert(steps, { "k", w, wt and (math.floor(wt * 10 + 0.5) / 10) or false })
 		elseif s.K == "speed" then
 			local args = {}
 			for i = 1, tonumber(s.N) or 0 do args[i] = (type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)])) or { t = "nil" } end
@@ -3643,7 +3686,7 @@ function SR.Decode(code)
 				s = { K = "sell", Ref = ref }
 			end
 		elseif k == "k" then
-			s = { K = "skip" }
+			s = { K = "skip", WT = (num(a[3]) and a[3] >= 0 and a[3] <= 3600) and a[3] or nil }
 		elseif k == "a" then
 			-- a tower action: plain values, spots, and "the tower" in one place; never a buying or chat call
 			local ref, remote, method, n, args, idx = a[2], text(a[3], 200), a[4], a[5], a[6], a[7]
@@ -3964,7 +4007,10 @@ end
 -- a battle -> a saved strategy (every place, upgrade, sell, skip vote and speed change, in order)
 function BL.ToStrategy(b)
 	local steps = {}
-	for i, st in ipairs(b.Steps or {}) do steps[i] = table.clone(st) end
+	for i, st in ipairs(b.Steps or {}) do
+		steps[i] = table.clone(st)
+		if st.K == "skip" and steps[i].WT == nil then steps[i].WT = SR.StepWT(b, st) end
+	end
 	if #steps == 0 then return nil, "nothing was placed, upgraded or sold in this battle" end
 	local waves = 0
 	for _, st in ipairs(steps) do if type(st.Wave) == "number" and st.Wave > waves then waves = st.Wave end end
@@ -8948,10 +8994,11 @@ do
 	-- replay settings
 	local rs = U.Panel(sc, 4, 6)
 	U.Section(rs, "Replay settings", 0)
-	App.OptionSwitch(rs, "Follow the waves", "On: no step before the wave it was recorded in. Off: every step as soon as you can afford it.", "ReplayWaves", 1)
-	App.OptionSwitch(rs, "Repeat skip votes", "Votes to skip the same waves the recording skipped. Off while auto skip is on (it does the voting).", "ReplaySkips", 2)
-	App.OptionSwitch(rs, "Repeat game speed", "Picks the same speed (0.5x / 1.5x) when the recording did, then votes for it. Needs the speed gamepass.", "ReplaySpeed", 3)
-	local _, lslot = U.OptionRow(rs, "Learn game speed", "Change the speed by hand once (>>>, 0.5x or 1.5x, vote) so Wspr knows the calls and the vote.", 4, 120)
+	App.OptionSwitch(rs, "Follow the waves", "On: no step before the wave it was recorded in. Off: every step as soon as you can afford it.", "ReplayWaves", 10)
+	App.OptionSwitch(rs, "Repeat skip votes", "Votes to skip the same waves the recording skipped. Off while auto skip is on (it does the voting).", "ReplaySkips", 20)
+	App.OptionSwitch(rs, "Skip at the same moment", "Votes as many seconds into the wave as the recording did (0:08 in), not as soon as the vote opens.", "ReplaySkipTiming", 25)
+	App.OptionSwitch(rs, "Repeat game speed", "Picks the same speed (0.5x / 1.5x) when the recording did, then votes for it. Needs the speed gamepass.", "ReplaySpeed", 30)
+	local _, lslot = U.OptionRow(rs, "Learn game speed", "Change the speed by hand once (>>>, 0.5x or 1.5x, vote) so Wspr knows the calls and the vote.", 40, 120)
 	App.SRLearn = U.Button(lslot, "Learn", nil, function()
 		if SR.SpeedTeach then
 			local ok, res = SR.FinishSpeedTeach()
@@ -8962,21 +9009,21 @@ do
 		end
 		pcall(App.PageUpdate.Strategy)
 	end, 110)
-	App.SRSpeedStatus = U.Text({ Parent = rs, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 5 })
-	App.OptionSwitch(rs, "Skip towers you don't have", "A tower that isn't in your loadout is skipped straight away, with its upgrades.", "ReplaySkipMissing", 6)
-	local _, gslot = U.OptionRow(rs, "Give up on a step after", "A step that keeps failing (not cash: that always waits) is skipped after this long.", 7, 240)
+	App.SRSpeedStatus = U.Text({ Parent = rs, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 50 })
+	App.OptionSwitch(rs, "Skip towers you don't have", "A tower that isn't in your loadout is skipped straight away, with its upgrades.", "ReplaySkipMissing", 60)
+	local _, gslot = U.OptionRow(rs, "Give up on a step after", "A step that keeps failing (not cash: that always waits) is skipped after this long.", 70, 240)
 	local GIVE = { ["15s"] = 15, ["30s"] = 30, ["60s"] = 60, ["Never"] = 0 }
 	local gcur = "30s"
 	for k, v in pairs(GIVE) do if v == (tonumber(Cfg.ReplayGiveUp) or 30) then gcur = k end end
 	U.Segmented(gslot, { "15s", "30s", "60s", "Never" }, gcur, function(v) Cfg.ReplayGiveUp = GIVE[v] or 30 Store.Save() end, 240)
-	local _, pslot = U.OptionRow(rs, "Pause between steps", "Slows the replay down: a short wait after every step.", 8, 240)
+	local _, pslot = U.OptionRow(rs, "Pause between steps", "Slows the replay down: a short wait after every step.", 80, 240)
 	local GAP = { ["Off"] = 0, ["0.5s"] = 0.5, ["1s"] = 1, ["2s"] = 2 }
 	local pcur = "Off"
 	for k, v in pairs(GAP) do if v == (tonumber(Cfg.ReplayGap) or 0) then pcur = k end end
 	U.Segmented(pslot, { "Off", "0.5s", "1s", "2s" }, pcur, function(v) Cfg.ReplayGap = GAP[v] or 0 Store.Save() end, 240)
-	App.OptionSwitch(rs, "Auto-play only on its own map", "With a strategy set to Auto: on another map, it doesn't start.", "AutoPlayMap", 9)
-	App.OptionSwitch(rs, "Repeat abilities and tower options", "Uses the abilities you clicked and sets the tower options you picked (an Aviator's flight path, targeting), on the same towers. Waits for an ability's cooldown.", "ReplayActs", 10)
-	App.OptionSwitch(rs, "Use towers I already have", "Started partway through: your towers count as the first place steps of their kind, wherever they stand, and upgrades they have are passed.", "ReplayCatchUp", 11)
+	App.OptionSwitch(rs, "Auto-play only on its own map", "With a strategy set to Auto: on another map, it doesn't start.", "AutoPlayMap", 90)
+	App.OptionSwitch(rs, "Repeat abilities and tower options", "Uses the abilities you clicked and sets the tower options you picked (an Aviator's flight path, targeting), on the same towers. Waits for an ability's cooldown.", "ReplayActs", 100)
+	App.OptionSwitch(rs, "Use towers I already have", "Started partway through: your towers count as the first place steps of their kind, wherever they stand, and upgrades they have are passed.", "ReplayCatchUp", 110)
 	App.SRSaved = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.SRSaved
 	-- import a friend's code
@@ -9011,7 +9058,9 @@ function App.SRStepRow(parent, rec, s, order, state, note)
 	if state == "done" or state == "skipped" then col = T.Muted end
 	U.Text({ Parent = r, Text = "#" .. tostring(s.I), Font = T.Bold, TextSize = 12, TextColor3 = T.Muted, Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0, 40, 1, 0) })
 	U.Text({ Parent = r, Text = SR.Describe(rec, s) .. (s.Start and "  (already placed)" or ""), Font = T.Font, TextSize = 12, TextColor3 = col, Position = UDim2.fromOffset(50, 0), Size = UDim2.new(1, -330, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd })
-	local right = note or ((s.Wave ~= nil and ("wave " .. tostring(s.Wave)) or "wave ?") .. (s.Cash and ("  ·  $" .. U.Short(s.Cash)) or ""))
+	local wt = s.K == "skip" and SR.StepWT(rec, s)
+	local right = note or ((s.Wave ~= nil and ("wave " .. tostring(s.Wave)) or "wave ?") .. (wt and ("  ·  " .. SR.Clock(wt) .. " in") or "")
+		.. (s.Cash and ("  ·  $" .. U.Short(s.Cash)) or ""))
 	local rc = state == "skipped" and T.Warn or (now and T.Text or (state == "done" and T.Muted or T.Sub))
 	local lbl = U.Text({ Parent = r, Text = right, Font = T.Regular, TextSize = 12, TextColor3 = rc, TextTruncate = Enum.TextTruncate.AtEnd,
 		TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 0), Size = UDim2.fromOffset(270, 28) })
@@ -9274,7 +9323,9 @@ function App.BLRenderDetails(b)
 			if st.K ~= "speed" then   -- speed changes show from the speed list above
 				local col = st.K == "place" and T.Good or (st.K == "sell" and T.Bad or (st.K == "skip" and T.Warn or T.Text))
 				App.BLLine(App.BLDet, order, when, SR.Describe(b, st) .. (st.Start and "  (already placed)" or ""), col,
-					(st.Wave ~= nil and ("wave " .. tostring(st.Wave)) or "") .. (st.Cash and ("  ·  $" .. U.Short(st.Cash)) or ""))
+					(st.Wave ~= nil and ("wave " .. tostring(st.Wave)) or "")
+					.. ((st.K == "skip" and SR.StepWT(b, st)) and ("  ·  " .. SR.Clock(SR.StepWT(b, st)) .. " in") or "")
+					.. (st.Cash and ("  ·  $" .. U.Short(st.Cash)) or ""))
 			else
 				shown -= 1
 				order -= 1
@@ -11268,7 +11319,7 @@ function App.Report()
 	table.insert(out, string.format("STRATEGY  recording=%s  saved=%d  follow-waves=%s  place-call=%s  sell-call=%s", tostring(SR.Recording), #SR.Saved, tostring(Cfg.ReplayWaves),
 		AR.Tpl and "learned" or (AR.DefaultTpl() and "default" or "none"), AR.SellTpl and "learned" or (AR.SellCall() and "default" or "none")))
 	if SR.Rec then table.insert(out, string.format("  recording %s: %d steps, %d waiting to match", tostring(SR.Rec.Map), #SR.Rec.Steps, #SR.Pending)) end
-	table.insert(out, string.format("  replay: acts=%s  skips=%s  speed=%s  skip-missing=%s  catch-up=%s  give-up=%ss  gap=%ss  auto-play=%s  own-map=%s", tostring(Cfg.ReplayActs), tostring(Cfg.ReplaySkips), tostring(Cfg.ReplaySpeed),
+	table.insert(out, string.format("  replay: acts=%s  skips=%s  skip-timing=%s  speed=%s  skip-missing=%s  catch-up=%s  give-up=%ss  gap=%ss  auto-play=%s  own-map=%s", tostring(Cfg.ReplayActs), tostring(Cfg.ReplaySkips), tostring(Cfg.ReplaySkipTiming), tostring(Cfg.ReplaySpeed),
 		tostring(Cfg.ReplaySkipMissing), tostring(Cfg.ReplayCatchUp), tostring(Cfg.ReplayGiveUp), tostring(Cfg.ReplayGap), tostring(Cfg.AutoPlay), tostring(Cfg.AutoPlayMap)))
 	table.insert(out, "  speed: " .. SR.SpeedStatus())
 	local blr = BL.R and BL.R.Rec
@@ -11414,6 +11465,12 @@ function App.Tick()
 	local exact = AR.GameCash()
 	if exact then cash = exact end
 	App.Data = { Wave = okT and wave or nil, Cash = (okT or exact) and cash or nil, Hp = okT and hp or nil, Max = okT and max or nil }
+	-- when this wave started (the first wave Wspr sees may have started before it loaded: that one isn't sure)
+	local wNow = tonumber(App.Data.Wave)
+	if wNow and wNow ~= SR.WaveNow then
+		SR.WaveSure = SR.WaveNow ~= nil
+		SR.WaveNow, SR.WaveAt = wNow, now
+	end
 	if #App.Goals > 0 then U.Safe("cash goals", App.CheckGoals, exact or App.Data.Cash) end
 	local d = App.Data
 	local okH, errH = pcall(App.UpdateHud)

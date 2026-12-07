@@ -45,6 +45,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.13.2
+Skip votes keep their moment in the wave. Everything else is unchanged.
+
+**New**
+- **Seconds into the wave** are saved with every step (Record and the battle log), so a skip vote is now "wave 12, 0:08 in", not just "wave 12". Battles saved before this work it out from their wave log, when each wave began (except the first wave of a battle the log joined late).
+- **Skip at the same moment** (Replay settings, on by default): a replay votes to skip when that many seconds of the wave have passed, like the recording, instead of as soon as the vote opens. The status shows "skip vote in 5s (0:08 into the wave)". If the wave ends first, that vote is dropped as before. Without a saved moment (old share codes, or the wave started before Wspr loaded) it votes as soon as the vote opens.
+- The battle log timeline and the strategy steps show it on skip votes ("wave 12 · 0:08 in"). Share codes keep it. Copy report shows the setting.
+
 ### 1.13.1
 The replay adapts like the guide does. Everything else is unchanged.
 
