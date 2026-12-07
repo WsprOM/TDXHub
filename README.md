@@ -45,6 +45,18 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.3
+**Fixed**
+- **The replay knows the voting room.** After joining a mode you go to a voting room in the match's own server, vote there, then get moved onto the map. A replay started in the room (Play or Auto-play) now waits there: "waiting for the map - still in the voting room", then "waiting for the map to load" until the map is known or a wave counts, then it starts. Before, it ran through its steps in the room, where nothing can be placed. If Wspr can't name the map, it goes anyway 3 minutes after you leave the room.
+- Wspr knows you're in the room from the vote you taught (its screens are near your character) or from the game's CHANGE MAPS / OVERRIDE MAP buttons. Once you're moved onto the map, the room's screens are far away, so Wspr stops treating them as up (and the map vote only presses screens near you).
+- The map vote waits up to 4 minutes in the room (was 90 seconds), for parties that take a while.
+
+**Changed**
+- **The map vote works without teaching.** In the voting room (the MAP VOTING room with 4 map boards), Wspr reads the map names drawn on the boards, finds the one for your Auto strategy's map, **walks your character up to it** (the E only works up close), presses E there, and then presses **READY**. A short glow shows the board it votes on. CHANGE MAPS, READY and OVERRIDE MAP are found by their words. It knows it's in the room from the MAP VOTING title or those buttons. Teaching (Teach, Map vote) is now only needed if a part doesn't work in your game: what you taught is tried first.
+- **CHANGE MAPS until the map shows:** the game lets you press it as often as you like, so Wspr keeps pressing it (every 3 seconds) until the map is on a board, instead of stopping after 6. It only stops after 150 new sets, in case the strategy's map name never matches a board's, and says so. In a party it still stops once the counter shows the others haven't voted.
+- **"I have VIP"** (Strategy page, under Vote for its map): lets the map vote use OVERRIDE MAP without teaching it: it opens it, types the map into the search box, picks it, then votes for it on the left board. Leave it off without VIP (the button may offer to buy it). Teaching OVERRIDE MAP switches VIP on too.
+- "Map screen" is now called the **voting room** / **Map vote** everywhere (the Teach card is **Map vote**).
+
 ### 1.16.2
 **Fixed**
 - **A replay started on the map screen placed towers straight away.** Now a replay (Play, or Auto-play) waits while the map screen is up ("waiting for the map - the map screen is up") and starts once the map has loaded. Wspr knows the map screen from the buttons you taught, or from the game's CHANGE MAPS / OVERRIDE MAP buttons even if you haven't taught it.
