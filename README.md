@@ -45,6 +45,13 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.19
+Wspr knows TDX's maps by name.
+
+**Added**
+- **TDX's map list, built in** (from the TDX wiki's Maps page): the regular maps of every difficulty, the Nightmare maps, the event maps and the removed ones, with their old names (Military HQ is Military Base, R&D, G.U.N. Facility...).
+- **Map names match however they were written.** A name read in the game ("SecretForest", "Map_SecretForest") or saved with a strategy is matched to the map's real name: different spacing or punctuation, a "Map" or "TDX" around it, a difficulty after it, or a one-letter typo. The voting room finds the board for it under any of these, VIP types the real name into its search, Auto-play's map check and map-aware farming compare maps this way, and the Strategy page shows each strategy's map by its real name. New recordings save the real name.
+
 ### 1.16.18
 Equipping puts the strategy's whole loadout back.
 

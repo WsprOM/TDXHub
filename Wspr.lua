@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.18"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.19"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -2434,7 +2434,118 @@ SR.File = "Wspr_strategies.json"
 -- (the Strategy page shows them). The battle log's recorder is BL.R
 SR.Recording, SR.M, SR.Rec, SR.Pending = false, nil, nil, {}
 SR.Saved, SR.Loaded = {}, false
+--// TDX's MAPS  (from the TDX wiki's Maps page, December 2026): the names the voting boards show. A map name
+--// read in the game (a model's name, an attribute) or saved with a strategy is matched to one of these, so
+--// "SecretForest", "Map_SecretForest" and "Secret Forest" are the same map, and VIP searches the real name
+App.Maps = {
+	LIST = {
+		-- simple
+		"Anchor", "Coastal Defense", "Fort Summit", "Highrise", "Oil Field", "Oil Rig", "Outpost Forge", "Research Base",
+		-- easy
+		"Ancient Sky Island", "Apocalypse", "Blox Out", "Junction", "Moon Outpost", "R&D", "Singularity", "Treasure Cove",
+		-- normal
+		"Assembly Line", "Castle Valley", "Chalet", "Danger Beach", "GDI Port City", "Hakurei Shrine", "Headquarters", "Limbo",
+		"Military Harbor", "Purgatory", "Route", "Vapor City", "Vinland",
+		-- hard
+		"Cathedral", "Cow Annoyance", "Dead End Valley", "Gas Station", "Misleading Pond", "Obscure Island", "Scorched Passage",
+		"Secret Forest", "SFOTH", "Simulation", "Sorrows Harbor", "Survival 202", "Unforgiving Winter", "Volcanic Mishap", "Winter Fort",
+		-- impossible, other
+		"Asteroid", "Baseplate", "Blade Works", "Deserted Island", "Tutorial",
+		-- nightmare
+		"Castellan Reach", "Finality", "Supremacy Prime", "Pacifica Ruins", "G.U.N. Facility",
+		-- events
+		"Santa's Stronghold", "Baseplate Toilet", "Lava World", "Super Secret Forest", "Toilet City", "The Really Long Map",
+		"Western", "Borderlands", "Military Base", "Pond", "Grasslands", "Calamity", "Factorium", "Hellspire", "Ragnarok",
+		"Arctic Research Base", "Fortress Snowlyn", "Retro Road", "Cart Ride Into A Zombie", "Evil Obby", "Slime City",
+		"Shattered Moon", "Robot Contingency", "Northforge",
+		-- removed
+		"Carrier",
+	},
+	-- other ways a map has been called (old names, the wiki's page names)
+	ALIAS = { militaryhq = "Military Base", wintercontingency = "Robot Contingency", rnd = "R&D", randd = "R&D", researchanddevelopment = "R&D",
+		purgatorymap = "Purgatory", calamitymap = "Calamity", gunfacility = "G.U.N. Facility", santasstronghold = "Santa's Stronghold" },
+}
+do
+	local M = App.Maps
+	local function norm(s) return (string.gsub(string.lower(tostring(s or "")), "[^%w]", "")) end
+	M.Norm = norm
+	M.ByKey = {}
+	for _, n in ipairs(M.LIST) do M.ByKey[norm(n)] = n end
+	for k, n in pairs(M.ALIAS) do M.ByKey[k] = M.ByKey[k] or n end
+	-- one letter off ("Vinlnd"): at most one change between them
+	local function nearly(a, b)
+		if math.abs(#a - #b) > 1 then return false end
+		local i, j, diff = 1, 1, 0
+		while i <= #a and j <= #b do
+			if string.sub(a, i, i) == string.sub(b, j, j) then i += 1 j += 1
+			else
+				diff += 1
+				if diff > 1 then return false end
+				if #a > #b then i += 1 elseif #b > #a then j += 1 else i += 1 j += 1 end
+			end
+		end
+		return diff + (#a - i + 1) + (#b - j + 1) <= 1
+	end
+	local cache = {}
+	-- the wiki's name for a map name from anywhere, or nil when it isn't one of TDX's maps (that Wspr knows)
+	function M.Canon(name)
+		if type(name) ~= "string" then return nil end
+		local k = norm(name)
+		if k == "" or k == "unknownmap" then return nil end
+		if cache[k] ~= nil then return cache[k] or nil end
+		local hit = M.ByKey[k]
+		if not hit then
+			-- noise around it: "Map_SecretForest", "SecretForestMap", "TDX Chalet"
+			local core = k
+			for _, w in ipairs({ "map", "tdx", "level", "stage" }) do
+				if string.sub(core, 1, #w) == w and #core > #w + 2 then core = string.sub(core, #w + 1) end
+				if string.sub(core, -#w) == w and #core > #w + 2 then core = string.sub(core, 1, -#w - 1) end
+			end
+			hit = M.ByKey[core]
+			-- the longest map name inside it, when it's most of it ("SecretForestHard" -> Secret Forest)
+			if not hit then
+				local best = 0
+				for key, n in pairs(M.ByKey) do
+					if #key >= 5 and #key > best and #key >= #core * 0.6 and string.find(core, key, 1, true) then hit, best = n, #key end
+				end
+			end
+			-- a typo
+			if not hit and #core >= 6 then
+				for key, n in pairs(M.ByKey) do if #key >= 6 and nearly(core, key) then hit = n break end end
+			end
+		end
+		cache[k] = hit or false
+		return hit
+	end
+	-- the name to show and to type (the wiki's, else as it was read)
+	function M.Display(name) return M.Canon(name) or name end
+	-- every way a map's name can be written on a board: its own, the wiki's, its other names
+	function M.Keys(name)
+		local keys = {}
+		if type(name) ~= "string" then return keys end
+		keys[norm(name)] = true
+		local c = M.Canon(name)
+		if c then
+			keys[norm(c)] = true
+			for k, n in pairs(M.ALIAS) do if n == c then keys[k] = true end end
+		end
+		keys[""] = nil
+		return keys
+	end
+	-- the same map, however each was written
+	function M.Same(a, b)
+		if type(a) ~= "string" or type(b) ~= "string" then return false end
+		if norm(a) == norm(b) then return true end
+		local ca = M.Canon(a)
+		return ca ~= nil and ca == M.Canon(b)
+	end
+end
 function SR.MapName()
+	local raw = SR.MapNameRaw()
+	if raw == "unknown map" then return raw end
+	return App.Maps.Display(raw)
+end
+function SR.MapNameRaw()
 	local function str(v) return type(v) == "string" and v ~= "" and v or nil end
 	for _, holder in ipairs({ workspace, S.ReplicatedStorage, workspace:FindFirstChild("Game") }) do
 		if holder then
@@ -3094,7 +3205,7 @@ function SR.WantsCash()
 end
 function SR.MapDiffers(rec)
 	local now = SR.MapName()
-	return rec.Map ~= nil and rec.Map ~= now and rec.Map ~= "unknown map" and now ~= "unknown map", now
+	return rec.Map ~= nil and rec.Map ~= "unknown map" and now ~= "unknown map" and not App.Maps.Same(rec.Map, now), now
 end
 function SR.Begin(rec)
 	if SR.Playing() then return false, "a replay is already running" end
@@ -3728,7 +3839,7 @@ function SR.AutoPlayLoop()
 			-- the one for this map; on an unknown map the first; on another map none (unless the map check is off)
 			local rec
 			if now ~= "unknown map" then
-				for _, r in ipairs(recs) do if SR.KnowsMap(r) and App.MV.Norm(r.Map) == App.MV.Norm(now) then rec = r break end end
+				for _, r in ipairs(recs) do if SR.KnowsMap(r) and App.Maps.Same(r.Map, now) then rec = r break end end
 				if not rec then for _, r in ipairs(recs) do if not SR.KnowsMap(r) then rec = r break end end end
 			end
 			if not rec and (now == "unknown map" or not Cfg.AutoPlayMap) then rec = recs[1] end
@@ -6395,9 +6506,10 @@ function MV.Norm(s) return (string.gsub(string.lower(tostring(s or "")), "[^%w]"
 function MV.Targets()
 	local out, seen = {}, {}
 	for _, r in ipairs(SR.MatchRecs()) do
-		if SR.KnowsMap(r) and not seen[MV.Norm(r.Map)] then
-			seen[MV.Norm(r.Map)] = true
-			table.insert(out, r.Map)
+		local shown = SR.KnowsMap(r) and App.Maps.Display(r.Map)
+		if shown and not seen[MV.Norm(shown)] then
+			seen[MV.Norm(shown)] = true
+			table.insert(out, shown)   -- the name the boards show (and VIP types)
 		end
 	end
 	return out
@@ -6419,11 +6531,11 @@ function MV.Texts(inst)
 	return out
 end
 function MV.Has(inst, map)
-	local want = MV.Norm(map)
-	if want == "" then return false end
+	local want = App.Maps.Keys(map)
+	if next(want) == nil then return false end
 	for _, t in ipairs(MV.Texts(inst)) do
 		local plain = string.gsub(tostring(t), "<[^>]+>", "")
-		if MV.Norm(plain) == want then return true end
+		if want[MV.Norm(plain)] then return true end
 	end
 	return false
 end
@@ -6635,8 +6747,8 @@ function MV.PromptPos(p)
 	return nil
 end
 function MV.Board(map)
-	local want = MV.Norm(map)
-	if want == "" then return nil end
+	local want = App.Maps.Keys(map)
+	if next(want) == nil then return nil end
 	local boards, prompts = {}, {}
 	for _, root in ipairs({ LP:FindFirstChildOfClass("PlayerGui"), workspace }) do
 		if root then
@@ -6649,7 +6761,7 @@ function MV.Board(map)
 						local pos = MV.PromptPos(d)
 						if pos then table.insert(prompts, { P = d, Pos = pos }) end
 					end
-				elseif (d:IsA("TextLabel") or d:IsA("TextButton")) and MV.Norm((string.gsub(d.Text, "<[^>]+>", ""))) == want then
+				elseif (d:IsA("TextLabel") or d:IsA("TextButton")) and want[MV.Norm((string.gsub(d.Text, "<[^>]+>", "")))] then
 					local sg = d:FindFirstAncestorOfClass("SurfaceGui") or d:FindFirstAncestorOfClass("BillboardGui")
 					local part = sg and (sg.Adornee or sg.Parent)
 					if part and part:IsA("BasePart") and MV.Near(part) and not table.find(boards, part) then table.insert(boards, part) end
@@ -6738,7 +6850,7 @@ function MV.FindPick(id, map)
 		for _, root in ipairs({ r, r.Parent }) do
 			if root and root ~= game then
 				for _, d in ipairs(root:GetDescendants()) do
-					if d:IsA("GuiButton") and VS.Shown(d) and (MV.Norm(d.Name) == MV.Norm(map) or MV.Has(d, map)) then return d end
+					if d:IsA("GuiButton") and VS.Shown(d) and (App.Maps.Keys(map)[MV.Norm(d.Name)] or MV.Has(d, map)) then return d end
 				end
 			end
 		end
@@ -6773,7 +6885,7 @@ function MV.OnBoards(maps, taught)
 	end
 	if #maps == 1 then return maps[1] end   -- the vote looks for its board itself
 	local want, seen = {}, {}
-	for _, m in ipairs(maps) do want[MV.Norm(m)] = true end
+	for _, m in ipairs(maps) do for k in pairs(App.Maps.Keys(m)) do want[k] = want[k] or m end end
 	for _, root in ipairs({ LP:FindFirstChildOfClass("PlayerGui"), workspace }) do
 		if root then
 			local n = 0
@@ -6785,13 +6897,13 @@ function MV.OnBoards(maps, taught)
 					if want[t] and not seen[t] then
 						local sg = d:FindFirstAncestorOfClass("SurfaceGui") or d:FindFirstAncestorOfClass("BillboardGui")
 						local part = sg and (sg.Adornee or sg.Parent)
-						if part and part:IsA("BasePart") and MV.Near(part) then seen[t] = true end
+						if part and part:IsA("BasePart") and MV.Near(part) then seen[want[t]] = true end
 					end
 				end
 			end
 		end
 	end
-	for _, m in ipairs(maps) do if seen[MV.Norm(m)] then return m end end
+	for _, m in ipairs(maps) do if seen[m] then return m end end
 	return nil
 end
 function MV.Run(maps, taught)
@@ -11620,7 +11732,7 @@ App.PageUpdate.Strategy = function()
 			for _, s in ipairs(r.Steps) do
 				if s.K == "place" then places += 1 elseif s.K == "upgrade" then ups += 1 elseif s.K == "sell" then sells += 1 end
 			end
-			U.Text({ Parent = row, Text = string.format("%s%s  ·  %s, %s, %s  ·  up to wave %s", tostring(r.Map), r.Mode and ("  ·  " .. r.Mode) or "", U.Plural(places, "tower"), U.Plural(ups, "upgrade"), U.Plural(sells, "sell"), tostring(r.Waves or "?")),
+			U.Text({ Parent = row, Text = string.format("%s%s  ·  %s, %s, %s  ·  up to wave %s", tostring(App.Maps.Display(r.Map)), r.Mode and ("  ·  " .. r.Mode) or "", U.Plural(places, "tower"), U.Plural(ups, "upgrade"), U.Plural(sells, "sell"), tostring(r.Waves or "?")),
 				Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(12, 25), Size = UDim2.new(1, -400, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })
 			local guide = U.Button(row, "Guide", "primary", function() App.StartGuide(r, r.Name) end, 64, nil)
 			guide.Position = UDim2.new(1, -372, 0.5, -15)
