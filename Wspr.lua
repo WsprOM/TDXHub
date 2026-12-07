@@ -6247,8 +6247,8 @@ App.MV = { Rerolls = 0, MAX_REROLL = 6, Why = nil }
 do
 local MV = App.MV
 MV.STAGES = {
-	{ Key = "Change", Say = "vote for new maps: click it or press E (Skip if none)" },
-	{ Key = "Choose", Say = "press the VIP choose-map button (Skip if no VIP)" },
+	{ Key = "Change", Say = "press CHANGE MAPS (Skip if none)" },
+	{ Key = "Choose", Say = "press [VIP] OVERRIDE MAP (Skip if no VIP)" },
 	{ Key = "Search", Say = "click the map search box", Box = true },
 	{ Key = "Pick", Say = "click a map in the list" },
 	{ Key = "Vote", Say = "vote for a map: press E at its screen, or click Vote" },
@@ -6370,10 +6370,31 @@ function MV.Act(x)
 	return MV.Click(x)
 end
 -- one taught thing again: a button or a prompt
-function MV.FindOne(id, deep)
-	if type(id) ~= "table" then return nil end
-	if id.Prompt then return MV.Prompts(id, deep)[1] end
-	return AJ.FindButton(id)
+function MV.FindOne(id, deep, words)
+	if type(id) == "table" then
+		if id.Prompt then return MV.Prompts(id, deep)[1] end
+		local b = AJ.FindButton(id)
+		if b then return b end
+	end
+	return words and MV.ByWords(words) or nil
+end
+-- a button on screen by its words, whatever the counter or icon next to them: "changemaps" finds
+-- "🔁 CHANGE MAPS [0/1]", "overridemap" finds "[VIP] OVERRIDE MAP"
+function MV.ByWords(words)
+	local pg = LP:FindFirstChildOfClass("PlayerGui")
+	if not pg then return nil end
+	local n = 0
+	for _, d in ipairs(pg:GetDescendants()) do
+		n += 1
+		if n > 20000 then break end
+		if d:IsA("GuiButton") and string.find(MV.Norm(AJ.TextOf(d)), words, 1, true) and VS.Shown(d) then return d end
+	end
+	return nil
+end
+-- "[1/4]" on a button: votes so far, and how many players
+function MV.Count(b)
+	local have, need = string.match(AJ.TextOf(b), "(%d+)%s*/%s*(%d+)")
+	return tonumber(have), tonumber(need)
 end
 -- what you vote with on the map screen: the cards' Vote buttons, or the map screens' prompts
 function MV.Voters(id, deep)
@@ -6497,8 +6518,18 @@ function MV.Run(map, taught)
 		if ok and MV.VoteFor(map, taught) then return end
 		Con.Log("INFO", "map vote: VIP didn't work (" .. tostring(why or "it didn't show on a card") .. ")")
 	end
-	if taught.Change and MV.Rerolls < MV.MAX_REROLL then
-		local b = MV.FindOne(taught.Change, true)
+	if MV.Rerolls < MV.MAX_REROLL then
+		local b = MV.FindOne(taught.Change, true, "changemaps")
+		-- with others in the match, new maps need everyone's vote: once Wspr's vote is in and they haven't
+		-- voted, pressing again would only take it back
+		local have, need = nil, nil
+		if b then have, need = MV.Count(b) end
+		if MV.Rerolls > 0 and need and need > 1 and have and have < need then
+			MV.Voted = true
+			MV.Why = map .. " isn't on the cards - new maps need everyone's vote (" .. have .. "/" .. need .. ")"
+			Con.Event("warn", "Map vote: " .. MV.Why)
+			return
+		end
 		if MV.Live(b) then
 			MV.Rerolls += 1
 			MV.Why = map .. " isn't on the cards - voting for new maps (" .. MV.Rerolls .. " of " .. MV.MAX_REROLL .. ")"

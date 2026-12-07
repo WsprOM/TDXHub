@@ -52,6 +52,8 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 **Changed**
 - **Voting with E at a map screen:** teaching the map screen takes an E press at a map's screen as the vote (and for voting for new maps and Ready too), not only a click on a Vote button. Wspr then finds the other map screens like it, reads which map each one shows, and presses E on the right one (it holds E as long as the prompt asks). Clicking still works for anything that's a button. Teach it again to switch the vote to E.
 - If the map screen never goes away (screens left standing in the world), Wspr stops looking after 90 seconds, so auto-play isn't held up.
+- **CHANGE MAPS and [VIP] OVERRIDE MAP by name:** the teaching steps name them, and Wspr finds them by their words even when the counter changes (CHANGE MAPS [0/1], [1/4]) or the screen was rebuilt. CHANGE MAPS works even if you skipped it while teaching. OVERRIDE MAP is only used if you taught it (so Wspr never presses it without VIP).
+- **New maps in a party:** after Wspr votes for new maps, if the counter shows the others haven't voted (like [1/4]), it stops there instead of pressing again (that would take its vote back) and says so on the bar.
 
 ### 1.16.0
 Map vote: auto join, the map and auto-play now work as one farm.
