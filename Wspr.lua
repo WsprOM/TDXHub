@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.17"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.18"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -2824,10 +2824,19 @@ function SR.TakeStart(R)
 	end
 	return have
 end
+-- the loadout you're playing with (kept with a strategy, so equipping can put all of it back)
+function SR.LoadoutNow()
+	local out = {}
+	if AR.LoadoutFrom == "not found yet" or AR.LoadoutFrom == "not scanned yet" then return out end
+	local extra = {}
+	for _, n in ipairs(Cfg.LoadoutExtra or {}) do extra[AR.Key(n)] = true end
+	for _, n in ipairs(AR.Loadout) do if type(n) == "string" and not extra[AR.Key(n)] and #out < 10 then table.insert(out, n) end end
+	return out
+end
 function SR.Start()
 	if SR.Recording then return end
 	pcall(Reg.Rebuild)
-	local rec = { Version = 1, Map = SR.MapName(), Place = game.PlaceId, Started = os.clock(), Created = os.date("%Y-%m-%d %H:%M"), Steps = {} }
+	local rec = { Version = 1, Map = SR.MapName(), Place = game.PlaceId, Started = os.clock(), Created = os.date("%Y-%m-%d %H:%M"), Steps = {}, Loadout = SR.LoadoutNow() }
 	SR.M = SR.NewRecorder(rec)
 	SR.Rec, SR.Pending = rec, SR.M.Pending
 	SR.Recording = true
@@ -2842,6 +2851,7 @@ function SR.Stop(name)
 	SR.Rec, SR.M, SR.Pending = nil, nil, {}
 	if not rec or #rec.Steps == 0 then return nil end
 	rec.Started = nil
+	if type(rec.Loadout) ~= "table" or #rec.Loadout == 0 then rec.Loadout = SR.LoadoutNow() end
 	rec.Mode = rec.Mode or BL.ModeNow()
 	rec.Join = rec.Join or BL.JoinNow()
 	local waves = 0
@@ -3822,7 +3832,7 @@ function SR.Export(rec)
 			table.insert(steps, { "a", s.Ref, s.Remote, s.Method, tonumber(s.N) or 0, args, tonumber(s.Idx) or 1, w, s.Model and 1 or 0, s.Label or "" })
 		end
 	end
-	local data = { v = 1, n = rec.Name, m = rec.Map, o = rec.Mode, j = rec.Join, w = rec.Waves or 0, c = rec.Created or "", s = steps }
+	local data = { v = 1, n = rec.Name, m = rec.Map, o = rec.Mode, j = rec.Join, l = type(rec.Loadout) == "table" and rec.Loadout or nil, w = rec.Waves or 0, c = rec.Created or "", s = steps }
 	return SR.CODE_PREFIX .. SR.B64(S.HttpService:JSONEncode(data))
 end
 -- a code -> a strategy ready to save, or nil + why
@@ -3850,6 +3860,13 @@ function SR.Decode(code)
 	rec.Created = text(data.c, 20) or ""
 	rec.Mode = text(data.o, 60)
 	rec.Join = text(data.j, 60)
+	if type(data.l) == "table" then
+		rec.Loadout = {}
+		for _, x in ipairs(data.l) do
+			local t = text(x, 40)
+			if t and t ~= "" and #rec.Loadout < 10 then table.insert(rec.Loadout, t) end
+		end
+	end
 	for i, a in ipairs(data.s) do
 		if type(a) ~= "table" then return nil, "step " .. i .. " is damaged" end
 		local k = a[1]
@@ -4216,7 +4233,8 @@ function BL.ToStrategy(b)
 	if #steps == 0 then return nil, "nothing was placed, upgraded or sold in this battle" end
 	local waves = 0
 	for _, st in ipairs(steps) do if type(st.Wave) == "number" and st.Wave > waves then waves = st.Wave end end
-	local rec = { Version = 1, Map = b.Map, Mode = b.Mode, Join = b.Join, Place = b.Place, Created = b.Created, Steps = steps, Waves = waves, FromBattle = true }
+	local rec = { Version = 1, Map = b.Map, Mode = b.Mode, Join = b.Join, Place = b.Place, Created = b.Created, Steps = steps, Waves = waves, FromBattle = true,
+		Loadout = type(b.Loadout) == "table" and table.clone(b.Loadout) or nil }
 	rec.Name = SR.FreeName(BL.Title(b) .. "  ·  " .. tostring(b.Created or ""))
 	table.insert(SR.Saved, 1, rec)
 	SR.Write()
@@ -7708,17 +7726,24 @@ do
 	end
 	-- equipping ---------------------------------------------------------------
 	-- the towers these strategies place (the first strategy's first)
+	-- best first: every tower the strategies place (must: the replay needs them), then the rest of the loadout the
+	-- first one was played with (the whole loadout back, as far as the slots go)
 	function EQ.Needed(recs)
-		local out, seen = {}, {}
+		local out, seen, must = {}, {}, {}
+		local function add(n, m)
+			if type(n) ~= "string" or n == "" or seen[AR.Key(n)] then return end
+			seen[AR.Key(n)] = true
+			table.insert(out, n)
+			if m then must[AR.Key(n)] = true end
+		end
 		for _, r in ipairs(recs) do
 			for _, st in ipairs(type(r.Steps) == "table" and r.Steps or {}) do
-				if st.K == "place" and type(st.Tower) == "string" and not seen[AR.Key(st.Tower)] then
-					seen[AR.Key(st.Tower)] = true
-					table.insert(out, st.Tower)
-				end
+				if st.K == "place" then add(st.Tower, true) end
 			end
 		end
-		return out
+		local first = recs[1]
+		for _, n in ipairs(first and type(first.Loadout) == "table" and first.Loadout or {}) do add(n, false) end
+		return out, must
 	end
 	function EQ.AutoRecs()
 		local out = {}
@@ -7776,9 +7801,11 @@ do
 	end
 	function EQ.FixRun(recs)
 		AR.ScanLoadout()
-		local need = EQ.Needed(recs)
+		local need, must = EQ.Needed(recs)
 		local needKey = {}
 		for _, n in ipairs(need) do needKey[AR.Key(n)] = true end
+		-- what may not be taken out to make room for a tower: the placed towers, and the loadout towers before it
+		local prot = table.clone(must)
 		-- your loadout readable here: only what's missing. Not (the lobby keeps it in the inventory): every tower,
 		-- and each card's Equip / Unequip says whether it's in
 		local readable = EQ.Readable()
@@ -7797,16 +7824,20 @@ do
 			end
 			for _, name in ipairs(missing) do
 				EQ.Why = "equipping " .. name
-				local okP, okG, why, spare, wasIn = pcall(EQ.GuiOne, root, name, needKey)
+				prot[AR.Key(name)] = true
+				local okP, okG, why, spare, wasIn = pcall(EQ.GuiOne, root, name, prot)
 				if not okP then okG, why = false, "error: " .. tostring(okG) end
 				if okG and wasIn then
 					had += 1
 				elseif okG then
 					table.insert(done, name)
 					Con.Log("INFO", "equip: " .. name .. (spare and (" in place of " .. spare) or "") .. " (inventory)")
-				else
+				elseif must[AR.Key(name)] then
 					table.insert(failed, name .. " (" .. tostring(why) .. ")")
 					Con.Log("WARN", "equip: " .. name .. ": " .. tostring(why))
+				else
+					-- only the rest of the loadout: the replay doesn't need it
+					Con.Log("INFO", "equip: " .. name .. " (from the strategy's loadout, not placed): " .. tostring(why))
 				end
 			end
 			EQ.Close(root, opened)

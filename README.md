@@ -45,6 +45,15 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.18
+Equipping puts the strategy's whole loadout back.
+
+**Added**
+- **Strategies keep the loadout they were played with** (up to 10 towers): new recordings, battles saved as strategies, and share codes carry it.
+- **Equipping puts all of it back**, best first: every tower the strategy places (the replay needs those), then the rest of its loadout. Making room never takes out a tower that comes earlier in that order. If a loadout tower that the strategy never places can't go in (no room, not owned), the console notes it, but the message only warns about placed towers. With several Auto strategies, all their placed towers come first, then the first strategy's loadout.
+
+Strategies saved before this version only know the towers they place: record them again, or save the battle as a strategy again, to keep the whole loadout.
+
 ### 1.16.17
 Equipping finds the Equip under each card.
 
