@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -3543,6 +3543,15 @@ end
 function SR.PlayStep()
 	local P = SR.Play
 	if not P or P.State ~= "running" then return 0.5 end
+	-- started on the map screen: wait for the map (looked at until it's gone once, then never again)
+	if not P.MapReady then
+		local okU, up = pcall(App.MV.ScreenUp)
+		if okU and up then
+			P.Why = "waiting for the map - the map screen is up"
+			return 1
+		end
+		P.MapReady = true
+	end
 	pcall(SR.RunLater, P)
 	local rec = P.Rec
 	local s = rec.Steps[P.I]
@@ -3614,7 +3623,7 @@ function SR.AutoPlayLoop()
 	while Live.Alive and os.clock() - t0 < 60 do
 		task.wait(2)
 		if not Cfg.AutoPlay or SR.Playing() or SR.Recording then return end
-		if App.MV.Pending() then t0 = os.clock() continue end   -- the map screen is up: wait for the map
+		if App.MV.Pending() or App.MV.ScreenUp() then t0 = os.clock() continue end   -- the map screen is up: wait for the map
 		SR.Load()
 		local rec
 		for _, r in ipairs(SR.Saved) do if r.Name == Cfg.AutoPlay then rec = r break end end
@@ -6541,6 +6550,17 @@ function MV.Run(map, taught)
 	MV.Voted = true   -- nothing else to try: leave the vote to the players (auto-play won't start on another map)
 	MV.Why = map .. " isn't on the cards" .. (MV.Rerolls > 0 and (" after " .. U.Plural(MV.Rerolls, "new set")) or "") .. " - not voting"
 	Con.Event("warn", "Map vote: " .. MV.Why)
+end
+-- the map screen is up: nothing in the match has started yet, so a replay must not place anything. Known from the
+-- taught buttons, or (even untaught) from the game's CHANGE MAPS / OVERRIDE MAP buttons. Looked up once a second
+function MV.ScreenUp()
+	if Live.Lobby then return false end
+	if MV.Up and not MV.Done then return true end
+	local now = os.clock()
+	if MV.UpAt and now - MV.UpAt < 1 then return MV.UpWas end
+	MV.UpAt = now
+	MV.UpWas = (MV.ByWords("changemaps") or MV.ByWords("overridemap")) ~= nil
+	return MV.UpWas
 end
 -- the map screen is up and Wspr is (or will be) voting on it: auto-play waits for the map
 function MV.Pending()

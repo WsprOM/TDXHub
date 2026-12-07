@@ -45,6 +45,10 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.2
+**Fixed**
+- **A replay started on the map screen placed towers straight away.** Now a replay (Play, or Auto-play) waits while the map screen is up ("waiting for the map - the map screen is up") and starts once the map has loaded. Wspr knows the map screen from the buttons you taught, or from the game's CHANGE MAPS / OVERRIDE MAP buttons even if you haven't taught it.
+
 ### 1.16.1
 **Fixed**
 - **The bar cut off the step to do** while teaching the map screen (and long auto join steps). The bar now grows to fit its text (at least 620px, never wider than the screen, in 40px steps so the countdown doesn't make it twitch), and anything still too long ends in "...". The map screen steps are shorter too ("step 1/6: press the vote-for-new-maps button (Skip if none)").
