@@ -45,6 +45,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.22
+The XWM shows its picture.
+
+**Fixed**
+- **XWM showed only its name.** The game calls it "XWM Turret", and Wspr didn't know to drop "Turret" from a name to find its picture. Now it does.
+- **A saved picture that won't load is downloaded again** (once), instead of leaving the name in its place.
+- **Towers with no picture are named in the report** ("tower picture: no picture for …"), once each, so a missing one is easy to spot.
+
 ### 1.16.21
 The Players page shows its players again.
 

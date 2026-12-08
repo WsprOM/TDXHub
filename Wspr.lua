@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.21"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.22"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -9294,14 +9294,19 @@ xwm,zed
 	if k ~= "" then App.IMG_KEYS[k] = true end
 end
 App.Img = { Cache = {}, Wait = {}, Pending = {}, Busy = 0, Got = 0, Failed = 0 }
--- "Cryo Blaster" -> "cryoblaster"; "Slammer" -> "slammerbase", "Shield Tower" -> "shieldtower"
+-- "Cryo Blaster" -> "cryoblaster"; "Slammer" -> "slammerbase", "Shield Tower" -> "shieldtower", "XWM Turret" -> "xwm"
+App.Img.Missed = {}
 function App.ImgKey(name)
 	local k = string.gsub(string.lower(tostring(name or "")), "[^%w]", "")
 	if k == "" then return nil end
 	if App.IMG_KEYS[k] then return k end
-	for _, suf in ipairs({ "tower", "base", "factory" }) do
+	for _, suf in ipairs({ "tower", "base", "factory", "turret" }) do
 		if App.IMG_KEYS[k .. suf] then return k .. suf end
 		if #k > #suf and string.sub(k, -#suf) == suf and App.IMG_KEYS[string.sub(k, 1, -#suf - 1)] then return string.sub(k, 1, -#suf - 1) end
+	end
+	if not App.Img.Missed[k] then   -- say once which names have no picture, so a missing one is easy to spot in the report
+		App.Img.Missed[k] = true
+		Con.Log("INFO", "tower picture: no picture for \"" .. tostring(name) .. "\"")
 	end
 	return nil
 end
@@ -9346,7 +9351,16 @@ function App.ImgFetch(key)
 			if type(data) ~= "string" or #data < 64 or string.sub(data, 2, 4) ~= "PNG" then error("the download wasn't a picture") end
 			writefile(path, data)
 		end
-		return App.AssetFn()(path)
+		local okA, got = pcall(App.AssetFn(), path)
+		if not okA or type(got) ~= "string" or got == "" then
+			-- a saved file that won't load (half-written, or from an old upload): fetch it once more
+			if typeof(delfile) == "function" then pcall(delfile, path) end
+			local data = game:HttpGet(App.IMG_BASE .. key .. ".png")
+			if type(data) ~= "string" or #data < 64 or string.sub(data, 2, 4) ~= "PNG" then error("the download wasn't a picture") end
+			writefile(path, data)
+			got = App.AssetFn()(path)
+		end
+		return got
 	end)
 	App.Img.Busy -= 1
 	App.Img.Pending[key] = nil
