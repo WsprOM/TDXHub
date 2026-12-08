@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.19"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.20"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -8177,9 +8177,10 @@ function AR.LoadoutFromSlots(plr)
 	for _, x in ipairs(slots) do table.insert(names, x.Name) end
 	return names
 end
-function AR.LoadoutFromPlayer(known)
-	for _, o in ipairs(LP:GetDescendants()) do
-		if not o:IsDescendantOf(LP:FindFirstChildOfClass("PlayerGui") or o) and AR.LOADOUT_KEYS[string.lower(o.Name)] then
+function AR.LoadoutFromPlayer(known, plr)
+	plr = plr or LP
+	for _, o in ipairs(plr:GetDescendants()) do
+		if not o:IsDescendantOf(plr:FindFirstChildOfClass("PlayerGui") or o) and AR.LOADOUT_KEYS[string.lower(o.Name)] then
 			if o:IsA("StringValue") and o.Value ~= "" then
 				local okj, arr = pcall(function() return S.HttpService:JSONDecode(o.Value) end)
 				local names = okj and type(arr) == "table" and AR.ReadSlots(arr, known, false)
@@ -8194,7 +8195,7 @@ function AR.LoadoutFromPlayer(known)
 			end
 		end
 	end
-	for k, v in pairs(LP:GetAttributes()) do
+	for k, v in pairs(plr:GetAttributes()) do
 		if AR.LOADOUT_KEYS[string.lower(k)] and type(v) == "string" then
 			local okj, arr = pcall(function() return S.HttpService:JSONDecode(v) end)
 			local names = okj and type(arr) == "table" and AR.ReadSlots(arr, known, false)
@@ -8231,6 +8232,132 @@ function AR.LoadoutFromScreen(known)
 	local names = {}
 	for _, x in ipairs(found) do table.insert(names, x.Name) end
 	return names
+end
+-- ANY PLAYER'S LOADOUT (the Players page): yours as Wspr reads it; someone else's from what the game shares
+-- about them: their LoadoutSlot1..n, other attributes that look like a loadout (Slot1, EquippedTower2, a list),
+-- loadout folders on them, or a folder in ReplicatedStorage named after them. Only names the game knows as
+-- towers count, when it says which those are. A few seconds' answer is reused
+AR.WORDS = { "loadout", "equip", "slot", "deck", "hotbar", "tower" }
+function AR.LoadoutFromAttrs(plr, known)
+	local slots, list = {}, nil
+	for k, v in pairs(plr:GetAttributes()) do
+		local lk = string.lower(k)
+		local fits = false
+		for _, w in ipairs(AR.WORDS) do if string.find(lk, w, 1, true) then fits = true break end end
+		if fits and type(v) == "string" and v ~= "" and #v < 400 then
+			local i = tonumber(string.match(k, "(%d+)$"))
+			if i and #v < 40 then
+				slots[#slots + 1] = { I = i, Name = v }
+			elseif not list then
+				local okj, arr = pcall(function() return S.HttpService:JSONDecode(v) end)
+				list = okj and type(arr) == "table" and AR.ReadSlots(arr, known, next(known) ~= nil) or nil
+			end
+		end
+	end
+	if #slots > 0 then
+		table.sort(slots, function(a, b) return a.I < b.I end)
+		local names, hits = {}, 0
+		for _, x in ipairs(slots) do
+			table.insert(names, x.Name)
+			if known[AR.Key(x.Name)] then hits += 1 end
+		end
+		if next(known) == nil or hits >= math.max(1, math.ceil(#names / 2)) then return names end
+	end
+	return list
+end
+function AR.LoadoutFromStorage(plr, known)
+	AR.Homes = AR.Homes or setmetatable({}, { __mode = "k" })
+	local home = AR.Homes[plr]
+	if home == nil or (home and not home.Parent) then
+		home = false
+		local want = { [plr.Name] = true, [tostring(plr.UserId)] = true }
+		local level, n = { S.ReplicatedStorage }, 0
+		for _ = 1, 4 do
+			local nxt = {}
+			for _, inst in ipairs(level) do
+				for _, o in ipairs(inst:GetChildren()) do
+					n += 1
+					if want[o.Name] and (o:IsA("Folder") or o:IsA("Configuration")) then home = o break end
+					if o:IsA("Folder") or o:IsA("Configuration") then table.insert(nxt, o) end
+				end
+				if home or n > 20000 then break end
+			end
+			if home or n > 20000 then break end
+			level = nxt
+		end
+		AR.Homes[plr] = home
+	end
+	if not home then return nil end
+	for _, o in ipairs(home:GetDescendants()) do
+		if AR.LOADOUT_KEYS[string.lower(o.Name)] then
+			if o:IsA("StringValue") and o.Value ~= "" then
+				local okj, arr = pcall(function() return S.HttpService:JSONDecode(o.Value) end)
+				local names = okj and type(arr) == "table" and AR.ReadSlots(arr, known, next(known) ~= nil)
+				if names then return names end
+			elseif #o:GetChildren() > 0 then
+				local names = {}
+				for _, c in ipairs(o:GetChildren()) do table.insert(names, (c:IsA("StringValue") and c.Value ~= "" and c.Value) or c.Name) end
+				if #names <= 10 then return names end
+			end
+		end
+	end
+	return nil
+end
+-- the answer for the Players page: read in the background (it can take a moment), reused for 5 seconds.
+-- The names, where they came from, and true while the first look is still going
+function AR.LoadoutOf(plr)
+	AR.OfCache = AR.OfCache or setmetatable({}, { __mode = "k" })
+	local c = AR.OfCache[plr]
+	if not c then
+		c = { At = 0 }
+		AR.OfCache[plr] = c
+	end
+	if not c.Busy and os.clock() - c.At > 5 then
+		c.Busy = true
+		task.spawn(function()
+			local ok, names, from = pcall(AR.LoadoutRead, plr)
+			c.Busy, c.At = false, os.clock()
+			if ok then c.Names, c.From = names, from else Con.Log("WARN", "players: " .. tostring(names)) end
+		end)
+	end
+	return c.Names, c.From, c.At == 0
+end
+function AR.LoadoutRead(plr)
+	local names, from
+	if plr == LP and #AR.Loadout > 0 and AR.LoadoutFrom ~= "not found yet" and AR.LoadoutFrom ~= "not scanned yet" then
+		names, from = AR.Loadout, AR.LoadoutFrom
+	end
+	if not names then
+		local ok, r = pcall(AR.LoadoutFromSlots, plr)
+		if ok and r then names, from = r, "their loadout slots" end
+	end
+	local known = (not names) and AR.KnownNames() or {}
+	if not names then
+		local ok, r = pcall(AR.LoadoutFromAttrs, plr, known)
+		if ok and r then names, from = r, "what the game shares about them" end
+	end
+	if not names then
+		local ok, r = pcall(AR.LoadoutFromPlayer, known, plr)
+		if ok and r then names, from = r, "their player data" end
+	end
+	if not names then
+		local ok, r = pcall(AR.LoadoutFromStorage, plr, known)
+		if ok and r then names, from = r, "their data in the game" end
+	end
+	if not names then
+		-- once a player: what the game does show about them, to find where their loadout lives
+		AR.OfTold = AR.OfTold or setmetatable({}, { __mode = "k" })
+		if not AR.OfTold[plr] then
+			AR.OfTold[plr] = true
+			local keys = {}
+			for k, v in pairs(plr:GetAttributes()) do if #keys < 25 then table.insert(keys, k .. "=" .. string.sub(tostring(v), 1, 30)) end end
+			local kids = {}
+			for _, ch in ipairs(plr:GetChildren()) do if #kids < 15 then table.insert(kids, ch.Name .. "(" .. ch.ClassName .. ")") end end
+			Con.Log("INFO", "players: no loadout for " .. plr.Name .. ". Attributes: " .. (#keys > 0 and table.concat(keys, ", ") or "none")
+				.. ". On them: " .. (#kids > 0 and table.concat(kids, ", ") or "nothing"))
+		end
+	end
+	return names, from
 end
 function AR.ScanLoadout()
 	if AR.LoadoutBusy then return end
@@ -12918,7 +13045,7 @@ function App.RenderPlayers(list)
 	for i, x in ipairs(list) do
 		local p = x.P
 		local card = U.Panel(App.PP.Scroll, i, 10, 14)
-		local head = U.Frame({ Parent = card, Size = UDim2.new(1, 0, 0, 40), LayoutOrder = 1 })
+		local head = U.Frame({ Parent = card, Size = UDim2.new(1, 0, 0, 52), LayoutOrder = 1 })
 		local av = U.New("ImageLabel", {
 			Parent = head, BackgroundColor3 = T.Raised, BackgroundTransparency = 0, BorderSizePixel = 0, Size = UDim2.fromOffset(40, 40),
 			Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(p.UserId) .. "&w=150&h=150",
@@ -12930,13 +13057,15 @@ function App.RenderPlayers(list)
 		local pl = x.Placed
 		local sub
 		if x.Loadout then
-			sub = pl.N > 0 and (U.Plural(pl.N, "tower") .. " on the map") or "No towers on the map"
+			sub = (pl.N > 0 and (U.Plural(pl.N, "tower") .. " on the map") or "No towers on the map") .. "  ·  loadout from " .. tostring(x.From)
+		elseif x.Checking then
+			sub = "Looking for their loadout..."
 		elseif pl.N > 0 then
-			sub = "Loadout hidden - showing the towers they've placed"
+			sub = "The game doesn't share their loadout - showing the towers they've placed"
 		else
-			sub = "Loadout not visible yet"
+			sub = "The game doesn't share their loadout - their towers show here once they place them"
 		end
-		U.Text({ Parent = head, Text = sub, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(52, 21), Size = UDim2.new(1, -150, 0, 16) })
+		U.Text({ Parent = head, Text = sub, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, Position = UDim2.fromOffset(52, 21), Size = UDim2.new(1, -150, 0, 30) })
 		if p == LP then
 			local you = U.Pill(head, "You", T.Accent)
 			you.AnchorPoint = Vector2.new(1, 0.5)
@@ -12964,7 +13093,8 @@ App.PageUpdate.Players = function()
 	local placed = App.PlacedBy()
 	local list = {}
 	for _, p in ipairs(S.Players:GetPlayers()) do
-		table.insert(list, { P = p, Loadout = AR.LoadoutFromSlots(p), Placed = placed[p] or { N = 0, ByKey = {}, Names = {} } })
+		local lo, from, first = AR.LoadoutOf(p)
+		table.insert(list, { P = p, Loadout = lo, From = from, Checking = first, Placed = placed[p] or { N = 0, ByKey = {}, Names = {} } })
 	end
 	table.sort(list, function(a, b)
 		if (a.P == LP) ~= (b.P == LP) then return a.P == LP end
@@ -12972,7 +13102,7 @@ App.PageUpdate.Players = function()
 	end)
 	local parts = {}
 	for _, x in ipairs(list) do
-		table.insert(parts, x.P.UserId .. ":" .. x.P.DisplayName .. ":" .. table.concat(x.Loadout or {}, ","))
+		table.insert(parts, x.P.UserId .. ":" .. x.P.DisplayName .. ":" .. table.concat(x.Loadout or {}, ",") .. ":" .. tostring(x.From) .. ":" .. tostring(x.Checking))
 		for _, name in ipairs(x.Placed.Names) do table.insert(parts, name .. "=" .. x.Placed.ByKey[AR.Key(name)]) end
 	end
 	local sig = table.concat(parts, "|")

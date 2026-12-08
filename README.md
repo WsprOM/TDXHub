@@ -45,6 +45,13 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.20
+The Players page looks harder for loadouts.
+
+**Fixed**
+- **Players' loadouts weren't shown.** The Players page only read a player's LoadoutSlot1..n. Now it also reads: your own loadout the way the rest of Wspr does, other attributes on a player that look like a loadout (Slot1, EquippedTower2, a list), loadout folders on them, and a folder in ReplicatedStorage named after them. Only names the game knows as towers count. It reads in the background and says where each loadout came from ("loadout from their loadout slots").
+- When the game doesn't share someone's loadout, the card says so plainly and shows the towers they've placed instead, and the console lists what the game does show about them (once per player), so the right place can be added.
+
 ### 1.16.19
 Wspr knows TDX's maps by name.
 
