@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.20"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.16.21"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -12977,7 +12977,7 @@ end
 --// ==========================================================
 --// PAGE: PLAYERS
 --// ==========================================================
-App.PP = App.ScrollPage("Players", "Players", "Everyone in this server and the towers they brought.")
+App.PPlayers = App.ScrollPage("Players", "Players", "Everyone in this server and the towers they brought.")
 App.PlayerRows, App.PlayersSig = {}, nil
 -- towers each player has on the map right now, by type, from the tower list
 function App.PlacedBy()
@@ -13044,7 +13044,7 @@ function App.RenderPlayers(list)
 	App.PlayerRows = {}
 	for i, x in ipairs(list) do
 		local p = x.P
-		local card = U.Panel(App.PP.Scroll, i, 10, 14)
+		local card = U.Panel(App.PPlayers.Scroll, i, 10, 14)   -- (App.PP is the Profiles page)
 		local head = U.Frame({ Parent = card, Size = UDim2.new(1, 0, 0, 52), LayoutOrder = 1 })
 		local av = U.New("ImageLabel", {
 			Parent = head, BackgroundColor3 = T.Raised, BackgroundTransparency = 0, BorderSizePixel = 0, Size = UDim2.fromOffset(40, 40),
@@ -14638,6 +14638,12 @@ function App.Report()
 		for _, r in ipairs(rem:GetChildren()) do if Hash.Watched(r) then table.insert(names, r.Name) end end
 		table.insert(out, "")
 		table.insert(out, "REMOTES: " .. table.concat(names, ", "))
+	end
+	table.insert(out, "")
+	table.insert(out, "PLAYERS")
+	for _, p in ipairs(S.Players:GetPlayers()) do
+		local names, from, first = AR.LoadoutOf(p)
+		table.insert(out, "  " .. p.Name .. ": " .. (names and (table.concat(names, ", ") .. "  (" .. tostring(from) .. ")") or (first and "looking..." or "not shared")))
 	end
 	table.insert(out, "")
 	table.insert(out, "LOADOUT (" .. tostring(AR.LoadoutFrom) .. ")")

@@ -45,6 +45,13 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.16.21
+The Players page shows its players again.
+
+**Fixed**
+- **The Players page was empty.** Since 1.13.0 the Profiles page and the Players page shared one name inside Wspr, so the players' cards were drawn onto the Profiles page (under your profiles) instead of their own page. They're back on the Players page.
+- The report has a PLAYERS section: each player's loadout and where it was read from.
+
 ### 1.16.20
 The Players page looks harder for loadouts.
 
