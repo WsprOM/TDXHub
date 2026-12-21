@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.20.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.20.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -8052,6 +8052,9 @@ xwm,zed
 	k = string.gsub(k, "%s", "")
 	if k ~= "" then App.IMG_KEYS[k] = true end
 end
+-- the ones that also come in more detail (towers/hd), for where they're shown big
+App.IMG_HD = {}
+for k in string.gmatch([[armoredfactory,artillery,behemothfactory,bubbleblower,combatdrone,combatmedic,commander,commando,farm,flametrooper,ghost,goldenjuggernaut,goldenminelayer,goldenranger,googunner,hangar,hotdogstand,icebreaker,jettrooper,machinegunner,medic,mlrs,operator,phaser,railgunner,refractor,scout,shieldtower,shotgunner,slammerbase,sniper,stinger,warmachinefactory,zed]], "%w+") do App.IMG_HD[k] = true end
 App.Img = { Cache = {}, Wait = {}, Pending = {}, FailAt = {}, Busy = 0, Got = 0, Failed = 0 }
 -- other names for the same tower
 App.IMG_ALIAS = { antiair = "aaturret", antiairturret = "aaturret", antiairtower = "aaturret", aa = "aaturret", encomiumdj = "edj" }
@@ -8082,9 +8085,13 @@ function App.ImgCan()
 	return App.AssetFn() ~= nil and typeof(writefile) == "function" and typeof(isfile) == "function"
 end
 -- a tower's picture (a content id), or nil for now: cb(id) runs once it's been downloaded
-function App.TowerImage(name, cb)
+function App.TowerImage(name, cb, big)
 	local key = App.ImgKey(name)
 	if not key or not App.ImgCan() then return nil end
+	if big then
+		if not App.IMG_HD[key] then return nil end
+		key = "hd/" .. key
+	end
 	local c = App.Img.Cache[key]
 	if c then return c end
 	-- a download that failed is tried again after a minute, not given up on for the whole session
@@ -8115,7 +8122,7 @@ function App.ImgFetch(key, try)
 	try = try or 1
 	while App.Img.Busy >= 4 do task.wait(0.1) end   -- a few at a time
 	App.Img.Busy += 1
-	local path = App.IMG_DIR .. "/" .. key .. ".png"
+	local path = App.IMG_DIR .. "/" .. string.gsub(key, "/", "-") .. ".png"
 	local ok, id = pcall(function()
 		if not isfile(path) then
 			if typeof(makefolder) == "function" then
@@ -8203,8 +8210,14 @@ function App.TowerIcon(parent, name, size, props, dim)
 		img.Image = id
 		letters.Visible = false
 	end
-	local id = App.TowerImage(name, show)
+	local sharp
+	local id = App.TowerImage(name, function(v) if not sharp then show(v) end end)
 	if id then show(id) end
+	if size >= 60 then   -- big enough to see the difference
+		local function best(v) sharp = true show(v) end
+		local hd = App.TowerImage(name, best, true)
+		if hd then best(hd) end
+	end
 	return f, img
 end
 
@@ -10646,6 +10659,7 @@ function PL.CleanSpot(d)
 	if num(d.O, 1, 4) then it.O = int(d.O) end
 	local l = plain(d.L, 60)
 	if l and string.find(l, "%S") then it.L = l end
+	if (d.K == "tower" or d.K == "text") and num(d.Z, 40, 400) and int(d.Z) ~= 100 then it.Z = int(d.Z) end   -- its size, in percent
 	if d.K == "circle" then
 		if not num(d.R, 0.1, 1000) then return nil end
 		it.R = math.clamp(math.floor(d.R * 10 + 0.5) / 10, 0.5, 500)
@@ -10864,7 +10878,7 @@ for k, p in pairs(PL.PACK) do PL.UNPACK[p[1]] = k end
 function PL.PackWorld(list, key)
 	if not list or #list == 0 then return nil end
 	local out = {}
-	for i, it in ipairs(list) do out[i] = { it.K, it.C, it[key] or 0, it.L or "", it.P, it.R or it.N or 0 } end
+	for i, it in ipairs(list) do out[i] = { it.K, it.C, it[key] or 0, it.L or "", it.P, it.R or it.N or 0, it.Z } end
 	return out
 end
 -- nil and which one when one is damaged
@@ -10872,7 +10886,7 @@ function PL.UnpackWorld(d, key)
 	local out = {}
 	for i, a in ipairs(d) do
 		if type(a) ~= "table" then return nil, i end
-		out[i] = { K = a[1], C = a[2], [key] = a[3], L = a[4], P = a[5], R = a[6], N = a[6] }
+		out[i] = { K = a[1], C = a[2], [key] = a[3], L = a[4], P = a[5], R = a[6], N = a[6], Z = a[7] }
 	end
 	return out
 end
@@ -10949,13 +10963,20 @@ end
 -- ---------- map pictures (downloaded once, when a map is first looked at) ----------
 PL.MAP_BASE = "https://raw.githubusercontent.com/" .. REPO .. "/main/maps/"
 PL.MAP_DIR = "Wspr/maps1"   -- bump the number when pictures change, so everyone downloads them again
+-- the maps that also come in more detail: maps/hd/<name>-1.jpg and on, in rows ("3x2": 3 across, 2 down). In parts,
+-- because Roblox shrinks a picture that's more than 1024 pixels wide or high
+PL.HD = {}
+for k, c, r in string.gmatch([[anchor=2x1,assemblyline=2x1,asteroid=2x1,baseplate=2x1,bladeworks=2x1,bloxout=2x1,borderlands=2x1,calamity=2x1,carrier=3x2,cartrideintoazombie=2x2,castellanreach=3x2,castlevalley=3x2,cathedral=3x2,chalet=2x1,coastaldefense=3x2,dangerbeach=2x1,deadendvalley=2x1,evilobby=2x2,factorium=1x3,finality=3x2,fortresssnowlyn=3x2,fortsummit=2x1,gasstation=2x1,gdiportcity=2x1,grasslands=2x1,gunfacility=2x2,hakureishrine=2x1,headquarters=2x1,highrise=2x1,junction=2x1,limbo=2x1,militarybase=2x1,misleadingpond=2x1,moonoutpost=2x1,northforge=3x2,obscureisland=2x1,oilfield=2x1,oilrig=2x1,outpostforge=2x1,pacificaruins=3x2,pond=2x1,purgatory=2x1,ragnarok=2x2,rd=2x2,researchbase=2x1,retroroad=2x2,robotcontingency=3x2,route=2x1,santasstronghold=2x1,scorchedpassage=2x1,secretforest=2x1,sfoth=2x1,shatteredmoon=3x2,simulation=2x1,singularity=2x1,slimecity=3x2,sorrowsharbor=2x1,supersecretforest=2x2,supremacyprime=2x2,survival202=2x1,treasurecove=2x1,unforgivingwinter=2x1,vaporcity=2x1,vinland=2x1,volcanicmishap=2x1,western=2x1,winterfort=2x1]], "(%w+)=(%d+)x(%d+)") do PL.HD[k] = { tonumber(c), tonumber(r) } end
 PL.Pic = { Cache = {}, Wait = {}, FailAt = {}, Busy = 0, Got = 0, Failed = 0 }
 function PL.HasPic(map) return PL.ASPECT[App.Maps.Norm(map)] ~= nil end
 -- the picture's content id, or nil for now: cb(id) once it's there, cb(nil) when it can't be loaded
-function PL.MapImage(map, cb)
+-- part: one of the pieces of the detailed picture
+function PL.MapImage(map, cb, part)
 	local key, P = App.Maps.Norm(map), PL.Pic
+	local known = PL.ASPECT[key]
+	if part then key = "hd/" .. key .. "-" .. part end
 	if P.Cache[key] then return P.Cache[key] end
-	local can = PL.ASPECT[key] and App.AssetFn() and typeof(writefile) == "function" and typeof(isfile) == "function"
+	local can = known and App.AssetFn() and typeof(writefile) == "function" and typeof(isfile) == "function"
 	if not can or (P.FailAt[key] and os.clock() - P.FailAt[key] < 60) then
 		if cb then task.defer(cb, nil) end
 		return nil
@@ -10965,7 +10986,7 @@ function PL.MapImage(map, cb)
 	task.spawn(function()
 		while P.Busy >= 3 do task.wait(0.1) end
 		P.Busy += 1
-		local path, id, err = PL.MAP_DIR .. "/" .. key .. ".jpg", nil, nil
+		local path, id, err = PL.MAP_DIR .. "/" .. string.gsub(key, "/", "-") .. ".jpg", nil, nil
 		for try = 1, 3 do
 			local ok, got = pcall(function()
 				if try > 1 or not isfile(path) then
@@ -11131,6 +11152,16 @@ function PL.MakeBoard(parent, plan, k, props)
 		grid.Visible = false
 	end
 	show(PL.MapImage(plan.Map, show))
+	-- the detailed one goes over it, piece by piece as they arrive
+	local hd = PL.HD[App.Maps.Norm(plan.Map)]
+	if hd then
+		for i = 1, hd[1] * hd[2] do
+			local t = U.New("ImageLabel", { Parent = b, Name = "Part" .. i, BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromScale(((i - 1) % hd[1]) / hd[1], ((i - 1) // hd[1]) / hd[2]),
+				Size = UDim2.fromScale(1 / hd[1], 1 / hd[2]), Image = "", ScaleType = Enum.ScaleType.Stretch, ZIndex = 2 })
+			local function put(id) if id and t.Parent then t.Image = id end end
+			put(PL.MapImage(plan.Map, put, i))
+		end
+	end
 	return b, U.Frame({ Parent = b, Size = UDim2.fromScale(1, 1), ZIndex = 3 })
 end
 -- only: a player's number to draw just their part (and what's for everyone)
@@ -11171,17 +11202,17 @@ end
 -- ---------- the editor (full screen, its own window above Wspr's) ----------
 PL.TOOLS = {
 	{ "select", "Select", "Click something to select it, then drag it or pull its white dots. Drag an empty spot to move the map; the wheel zooms." },
-	{ "tower", "Tower", "Pick a tower on the right, then click the map for each one you want. Right-click when you're done." },
+	{ "tower", "Tower", "Pick a tower on the right, then click the map. Then drag it, or pull a white dot to resize it. Hold Shift while you click to place more of them." },
 	{ "box", "Box", "Drag on the map to draw a box." },
 	{ "points", "Points", "Click as many spots as you like, in any order: the area stretches around all of them. Click a spot again to take it away, Enter to finish." },
 	{ "circle", "Circle", "Press in the middle and drag outwards to draw a circle." },
 	{ "shape", "Shape", "Click each corner of the shape. Click the first corner again (or press Enter) to finish; right-click takes the last corner back." },
 	{ "arrow", "Arrow", "Drag from where the arrow starts to what it points at." },
 	{ "text", "Text", "Click where the text goes, then type it on the right." },
-	{ "icon", "Icon", "Pick an icon on the right, then click the map for each one. Right-click when you're done." },
+	{ "icon", "Icon", "Pick an icon on the right, then click the map. Then drag it, or pull a white dot to resize it. Hold Shift while you click to place more of them." },
 }
 PL.RAIL, PL.PANEL, PL.TOP = 78, 276, 52
-PL.Style = { C = 1, F = 2, S = table.clone(PL.SIZE), Tower = nil, Icon = "$", Owner = 0 }
+PL.Style = { C = 1, F = 2, S = table.clone(PL.SIZE), Tower = nil, Icon = nil, Owner = 0 }
 function PL.Up() return PL.Gui ~= nil and PL.Gui.Enabled end
 function PL.Snap()
 	local p = PL.Plan
@@ -11340,10 +11371,38 @@ function PL.Handles(it)
 	elseif it.K == "arrow" then
 		return { { it.X, it.Y, function(x, y) it.X, it.Y = x, y end }, { it.X2, it.Y2, function(x, y) it.X2, it.Y2 = x, y end } }
 	end
-	return { { it.X + it.S / 2, it.Y + it.S / 2, function(x, y)
-		it.S = math.clamp(int(2 * math.max(math.abs(x - it.X), math.abs(y - it.Y))), PL.SIZE_MIN[it.K], PL.SIZE_MAX[it.K])
-		PL.Style.S[it.K] = it.S
-	end } }
+	-- towers, icons and text: a dot on every corner
+	local wide, out = PL.Wide(it), {}
+	for i = 1, 4 do
+		local sx, sy = i % 2 == 0 and 1 or -1, i > 2 and 1 or -1
+		out[i] = { it.X + sx * it.S / 2 * wide, it.Y + sy * it.S / 2, function(x, y)
+			it.S = math.clamp(int(2 * math.max(math.abs(x - it.X) / wide, math.abs(y - it.Y))), PL.SIZE_MIN[it.K], PL.SIZE_MAX[it.K])
+			PL.Style.S[it.K] = it.S
+			PL.ShowSize()
+		end }
+	end
+	return out
+end
+-- how much wider than high something is (only text is)
+function PL.Wide(it) return it.K == "text" and math.max(1, U.TextWidth(it.L, 50, T.Black) / 50) or 1 end
+-- how close to a white dot counts as on it: on a small tower the middle is still for moving it
+function PL.DotReach(it) return (it.S and it.K ~= "arrow") and math.clamp(it.S * PL.K() * 0.25, 5, 14) or 12 end
+-- make what's selected bigger or smaller, or what you're about to place
+function PL.Resize(kind, to)
+	PL.EndEdit()
+	local it = PL.Sel
+	local s = math.clamp(int(to), PL.SIZE_MIN[kind], PL.SIZE_MAX[kind])
+	PL.Style.S[kind] = s
+	if it and it.S ~= s then it.S = s PL.One = true PL.Commit() end
+	PL.Marks = true
+	PL.ShowSize()
+end
+function PL.ShowSize()
+	local it = PL.Sel
+	local kind = it and it.S and it.K or PL.Tool
+	if not PL.SIZE[kind] then return end
+	local text = int((it and it.S or PL.Style.S[kind]) / PL.SIZE[kind] * 100) .. "%"
+	for _, l in ipairs({ PL.SizeL or false, PL.QuickL or false }) do if l and l.Parent then l.Text = text end end
 end
 -- move a thing by a distance from where it was (from: a copy of it before the move), as a whole and inside the map
 function PL.MoveTo(it, from, dx, dy)
@@ -11381,6 +11440,7 @@ end
 function PL.SetTool(name)
 	PL.EndEdit()
 	PL.Tool, PL.Points, PL.Drag = name, nil, nil
+	PL.Style.Tower, PL.Style.Icon = nil, nil   -- nothing stays on the mouse from last time
 	if name ~= "select" then PL.Sel = nil end
 	for n, b in pairs(PL.ToolB) do b.Paint(n == name) end
 	for _, t in ipairs(PL.TOOLS) do if t[1] == name then PL.Hint.Text = t[3] end end
@@ -11451,7 +11511,7 @@ function PL.Down(input)
 	if PL.Tool == "select" then
 		if PL.Sel then
 			for _, h in ipairs(PL.Handles(PL.Sel)) do
-				if (h[1] - x) ^ 2 + (h[2] - y) ^ 2 <= (11 / PL.K()) ^ 2 then PL.Drag = { Kind = "handle", Set = h[3], OX = h[1] - x, OY = h[2] - y } return end
+				if (h[1] - x) ^ 2 + (h[2] - y) ^ 2 <= (PL.DotReach(PL.Sel) / PL.K()) ^ 2 then PL.Drag = { Kind = "handle", Set = h[3], OX = h[1] - x, OY = h[2] - y } return end
 			end
 		end
 		local it = PL.At(x, y)
@@ -11463,11 +11523,22 @@ function PL.Down(input)
 	if x < -20 or y < -20 or x > w + 20 or y > h + 20 then return end
 	x, y = PL.Clamp(x, y)
 	local st = PL.Style
-	if PL.Tool == "tower" then
-		if not st.Tower then App.Flash("Pick a tower on the right first", T.Warn) return end
-		PL.Add({ K = "tower", X = x, Y = y, S = st.S.tower, N = st.Tower })
-	elseif PL.Tool == "icon" then
-		PL.Add({ K = "icon", X = x, Y = y, S = st.S.icon, N = st.Icon })
+	if PL.Tool == "tower" or PL.Tool == "icon" then
+		local kind = PL.Tool
+		local name = kind == "tower" and st.Tower or kind == "icon" and st.Icon or nil
+		local more = S.UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or S.UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+		-- on something that's there already: you want that one, not another on top of it
+		local it = PL.At(x, y)
+		if it and (more or name and it.F) then it = nil end
+		if not it then
+			if not name then App.Flash(kind == "tower" and "Pick a tower on the right first" or "Pick an icon on the right first", T.Warn) return end
+			it = PL.Add({ K = kind, X = x, Y = y, S = st.S[kind], N = name })
+			if not it or more then return end
+		end
+		-- selected, and already in your hand: keep the button down to drag it
+		PL.SetTool("select")
+		PL.Select(it)
+		PL.Drag = { Kind = "move", It = it, From = PL.Copy(it), X = x, Y = y }
 	elseif PL.Tool == "text" then
 		local it = PL.Add({ K = "text", X = x, Y = y, S = st.S.text, L = "Text" })
 		PL.SetTool("select")
@@ -11538,6 +11609,7 @@ end
 function PL.Release()
 	local d = PL.Drag
 	PL.Drag = nil
+	PL.Marks = true
 	if not d or d.Kind == "pan" then return end
 	if d.Kind == "draw" then
 		local it = d.It
@@ -11601,12 +11673,13 @@ function PL.Render()
 		end
 	end
 	if PL.Moved then
-		PL.Moved = false
+		PL.Moved, PL.Marks = false, true
 		PL.BoardF.Position = UDim2.fromOffset(PL.Corner())
 	end
 	if PL.Marks then
 		PL.Marks = false
 		PL.DrawMarks(k)
+		PL.PlaceQuick(k)
 	end
 	-- the tower or icon you're placing follows the mouse
 	local g = PL.Ghost
@@ -11618,6 +11691,60 @@ function PL.Render()
 			g.Position = UDim2.fromOffset(PL.PX - cx, PL.PY - cy)
 		end
 	end
+end
+-- the little bar by what's selected: smaller, bigger. (No Delete here: it could be under a click meant for a neighbour)
+function PL.MakeQuick(parent)
+	local q = U.Frame({ Parent = parent, Name = "Quick", BackgroundColor3 = T.Card, BackgroundTransparency = 0.04, Size = UDim2.fromOffset(126, 38), Visible = false, Active = true, ZIndex = 12 })   -- over the board that takes the clicks
+	U.Corner(10).Parent = q
+	U.Stroke(0.85).Parent = q
+	U.Pad(4, 4, 4, 4).Parent = q
+	U.List(Enum.FillDirection.Horizontal, 4, nil, Enum.VerticalAlignment.Center).Parent = q
+	local function by(f) return function() local it = PL.Sel if it and it.S then PL.Resize(it.K, it.S * f) end end end
+	U.Button(q, "–", nil, by(1 / 1.15), 32, 1)
+	U.Button(q, "+", nil, by(1.15), 32, 3)
+	PL.QuickL = U.Text({ Parent = q, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(46, 30), LayoutOrder = 2 })
+	PL.Quick = q
+end
+-- where it goes: over the thing, or under it when there's no room, and always whole on the screen
+function PL.PlaceQuick(k)
+	local q, it, d = PL.Quick, PL.Sel, PL.Drag
+	if not q then return end
+	if not it or not it.S or it.K == "arrow" or PL.Tool ~= "select" or (d and d.Go) then q.Visible = false return end
+	local x1, y1, x2, y2 = PL.Bounds(it)
+	local w, s = 126, PL.Stage.AbsoluteSize
+	local cx, cy = PL.Corner()
+	local x, top, low = cx + (x1 + x2) / 2 * k - w / 2, cy + y1 * k - 14 - 38, cy + y2 * k + 14 + (it.L and it.K == "tower" and int(math.clamp(30 * k, 9, 40)) + 8 or 0)
+	x = math.clamp(x, 6, math.max(6, s.X - w - 6))
+	-- how many other towers, icons and texts it would cover there
+	local function over(y)
+		if y < 6 or y > s.Y - 44 then return 1000 end
+		local n = 0
+		for _, o in ipairs(PL.Plan.Items) do
+			if o ~= it and o.S and o.K ~= "arrow" then
+				local a1, b1, a2, b2 = PL.Bounds(o)
+				if cx + a2 * k > x and cx + a1 * k < x + w and cy + b2 * k > y and cy + b1 * k < y + 38 then n += 1 end
+			end
+		end
+		return n
+	end
+	local a, b = over(top), over(low)
+	local y = b < a and low or a < 1000 and top or 6
+	q.Position = UDim2.fromOffset(int(x), int(y))
+	q.Visible = true
+	PL.ShowSize()
+end
+-- the corners of the box around something, in units
+function PL.Bounds(it)
+	if it.K == "box" then return it.X, it.Y, it.X + it.W, it.Y + it.H end
+	if it.K == "circle" then return it.X - it.R, it.Y - it.R, it.X + it.R, it.Y + it.R end
+	if it.K == "arrow" then return math.min(it.X, it.X2), math.min(it.Y, it.Y2), math.max(it.X, it.X2), math.max(it.Y, it.Y2) end
+	if it.K == "shape" then
+		local x1, y1, x2, y2 = math.huge, math.huge, -math.huge, -math.huge
+		for i = 1, #it.P, 2 do x1, x2, y1, y2 = math.min(x1, it.P[i]), math.max(x2, it.P[i]), math.min(y1, it.P[i + 1]), math.max(y2, it.P[i + 1]) end
+		return x1, y1, x2, y2
+	end
+	local hw = it.S / 2 * PL.Wide(it)
+	return it.X - hw, it.Y - it.S / 2, it.X + hw, it.Y + it.S / 2
 end
 -- the selection's outline and dots, the shape or area being drawn, and the tower following the mouse
 function PL.DrawMarks(k)
@@ -11632,12 +11759,7 @@ function PL.DrawMarks(k)
 	local it = PL.Sel
 	if it then
 		local x1, y1, x2, y2
-		if it.K == "box" then x1, y1, x2, y2 = it.X, it.Y, it.X + it.W, it.Y + it.H
-		elseif it.K == "circle" then x1, y1, x2, y2 = it.X - it.R, it.Y - it.R, it.X + it.R, it.Y + it.R
-		elseif it.S and it.K ~= "arrow" then
-			local hw = it.K == "text" and math.max(it.S / 2, U.TextWidth(it.L, 50, T.Black) / 50 * it.S / 2) or it.S / 2
-			x1, y1, x2, y2 = it.X - hw, it.Y - it.S / 2, it.X + hw, it.Y + it.S / 2
-		end
+		if it.K ~= "arrow" and it.K ~= "shape" then x1, y1, x2, y2 = PL.Bounds(it) end
 		if x1 then
 			local f = U.Frame({ Parent = o, Position = UDim2.fromOffset(int(x1 * k) - 5, int(y1 * k) - 5), Size = UDim2.fromOffset(int((x2 - x1) * k) + 10, int((y2 - y1) * k) + 10) })
 			U.Corner(4).Parent = f
@@ -11667,7 +11789,7 @@ function PL.DrawMarks(k)
 		for i = 1, #p, 2 do dot(p[i], p[i + 1], i == 1 and 14 or 9, i == 1 and T.AccentHi or T.White) end
 	end
 	local st = PL.Style
-	if PL.Tool == "tower" and st.Tower or PL.Tool == "icon" then
+	if PL.Tool == "tower" and st.Tower or PL.Tool == "icon" and st.Icon then
 		PL.Ghost = U.Frame({ Parent = o, Size = UDim2.fromOffset(0, 0), Visible = false })
 		local tower = PL.Tool == "tower"
 		PL.DrawItem(PL.Ghost, PL.Plan, { K = PL.Tool, X = 0, Y = 0, S = st.S[PL.Tool], N = tower and st.Tower or st.Icon, C = st.C, O = st.Owner > 0 and st.Owner or nil }, k, 1)
@@ -11710,7 +11832,7 @@ end
 -- ---------- the panel on the right: for the tool, the selected thing, or the plan ----------
 function PL.Side()
 	PL.EndEdit()
-	PL.LabelBox = nil
+	PL.LabelBox, PL.SizeL = nil, nil
 	local sc = PL.SideS
 	for _, c in ipairs(sc:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
 	Theme.Prune()
@@ -11786,22 +11908,15 @@ function PL.Side()
 	end
 	local function size(kind)
 		head(kind == "arrow" and "Thickness" or "Size")
+		local now = function() return it and it.S or st.S[kind] end
 		local row = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = nxt() })
 		U.List(Enum.FillDirection.Horizontal, 8, nil, Enum.VerticalAlignment.Center).Parent = row
-		local l
-		local function show() l.Text = int((it and it.S or st.S[kind]) / PL.SIZE[kind] * 100) .. "%" end
-		local function by(f)
-			PL.EndEdit()
-			local s = math.clamp(int((it and it.S or st.S[kind]) * f), PL.SIZE_MIN[kind], PL.SIZE_MAX[kind])
-			st.S[kind] = s
-			if it then it.S = s PL.One = true PL.Commit() end
-			PL.Marks = true
-			show()
-		end
-		U.Button(row, "–", nil, function() by(1 / 1.15) end, 36, 1)
-		l = U.Text({ Parent = row, Text = "", Font = T.Mono, TextSize = 13, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(60, 30), LayoutOrder = 2 })
-		U.Button(row, "+", nil, function() by(1.15) end, 36, 3)
-		show()
+		U.Button(row, "–", nil, function() PL.Resize(kind, now() / 1.15) end, 36, 1)
+		PL.SizeL = U.Text({ Parent = row, Text = "", Font = T.Mono, TextSize = 13, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(60, 30), LayoutOrder = 2 })
+		U.Button(row, "+", nil, function() PL.Resize(kind, now() * 1.15) end, 36, 3)
+		local g = grid((W - 24) / 4, 28, 8)
+		for i, o in ipairs({ { "Small", 0.6 }, { "Normal", 1 }, { "Big", 1.6 }, { "Huge", 2.5 } }) do pick(g, o[1], false, i, function() PL.Resize(kind, PL.SIZE[kind] * o[2]) end) end
+		PL.ShowSize()
 	end
 	-- a box you type in: every letter shows on the map, and it counts as one change when you leave it
 	local function field(value, hint, max, set, order)
@@ -11825,9 +11940,9 @@ function PL.Side()
 
 	if tool == "tower" then
 		head("Placing")
-		note(st.Tower and (st.Tower .. ". Click the map to place it.") or "Pick a tower below, then click the map.")
-		colour()
+		note(st.Tower and (st.Tower .. ". Click the map to place it. Hold Shift to place more than one.") or "Pick a tower below, then click the map.")
 		size("tower")
+		colour()
 		head("Towers")
 		local find = U.Field(sc, "Search towers", W, nxt())
 		local g = grid((W - 16) / 3, 78, 8)
@@ -11844,13 +11959,13 @@ function PL.Side()
 		end)
 	elseif tool == "icon" then
 		head("Icon")
-		note("$ for money towers, ⚡ for boosts, numbers for the order. Pick one, then click the map.")
+		note("$ for money towers, ⚡ for boosts, numbers for the order. Pick one, then click the map. Hold Shift to place more than one.")
 		local g = grid((W - 32) / 5, 36, 8)
 		for i, name in ipairs(PL.ICONS) do
 			pick(g, name, st.Icon == name, i, function() st.Icon = name PL.Marks = true PL.Side() end).TextSize = 17
 		end
-		colour()
 		size("icon")
+		colour()
 	elseif tool ~= "select" then
 		colour()
 		if tool == "arrow" or tool == "text" then size(tool) else fill() end
@@ -11861,8 +11976,9 @@ function PL.Side()
 		else
 			PL.LabelBox = field(it.L, it.K == "tower" and "Label, like 2-5 or wave 10" or "Label (optional)", 60, function(v) it.L = v ~= "" and v or nil PL.One = true end)
 		end
+		if it.S then size(it.K) end
 		colour()
-		if it.F then fill() else size(it.K) end
+		if it.F then fill() end
 		head("Arrange")
 		local g = grid((W - 8) / 2, 30, 8)
 		U.Button(g, "Duplicate", nil, PL.Duplicate, nil, 1)
@@ -11934,7 +12050,7 @@ function PL.Side()
 			App.Flash("Cleared. Undo brings it back.", T.Sub)
 		end, nil, 2)
 		head("Keys")
-		note("1 to 8   tools\nCtrl Z / Ctrl Y   undo / redo\nCtrl D   duplicate\nDelete   delete\nArrows   nudge (Shift: further)\nWheel   zoom\nSpace + drag   move the map")
+		note("1 to 9   tools\nShift + click   place more than one\nCtrl Z / Ctrl Y   undo / redo\nCtrl D   duplicate\nDelete   delete\nArrows   nudge (Shift: further)\nWheel   zoom\nSpace + drag   move the map")
 	end
 end
 
@@ -12130,6 +12246,7 @@ function PL.Open(plan)
 	PL.Hint = U.Text({ Parent = PL.HintF, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -32, 1, 0) })
 	gui.Parent = App.Host
 
+	PL.MakeQuick(PL.Stage)
 	catch.InputBegan:Connect(function(input)
 		local ty = input.UserInputType
 		if ty == Enum.UserInputType.MouseButton1 or ty == Enum.UserInputType.Touch or ty == Enum.UserInputType.MouseButton2 or ty == Enum.UserInputType.MouseButton3 then
@@ -12401,8 +12518,8 @@ function PL.OpenWrite()
 end
 
 -- ---------- drawing on the real map, in a match. Only you see it: friends get it with the plan's code ----------
--- Spots are places in the game world. The drawings are adornments (Roblox's own way to draw on top of a place), so
--- nothing is added that towers, enemies or the game's clicks could run into
+-- Spots are places in the game world. What's drawn there is worked out from the camera every frame and put on the
+-- screen, like the guide's ring (Roblox's own 3D drawings didn't show in the game). Nothing is added to the world
 PL.W = { Plan = nil, Edit = false, Tool = "area", Undo = {}, MAX = 150, Reach = 2000, S = { C = 1, O = 0 } }
 local W = PL.W
 W.TOOLS = {
@@ -12413,7 +12530,7 @@ W.TOOLS = {
 	{ "shape", "Shape", "Click each corner on the ground. Click the first corner again, or press Enter, to finish. Backspace takes the last corner back." },
 	{ "arrow", "Arrow", "Click where the arrow starts, then what it points at." },
 	{ "text", "Text", "Click where the text goes, then type it in the box above." },
-	{ "tower", "Tower", "Pick a tower, then click where it goes. This only marks the spot: nothing is placed." },
+	{ "tower", "Tower", "Pick a tower, then click where it goes. Hold Shift while you click to mark more of them. This only marks the spot: nothing is placed." },
 }
 local function v3(p, i) return Vector3.new(p[i], p[i + 1], p[i + 2]) end
 local function put(p, v) for _, n in ipairs({ v.X, v.Y, v.Z }) do table.insert(p, math.floor(n * 10 + 0.5) / 10) end return p end
@@ -12422,58 +12539,174 @@ function W.Up() return W.Gui ~= nil end
 function W.Shown(it) if W.Plan.Guide then return W.Plan.Shows(it) end return PL.Shown(W.Plan, it, W.Only()) end
 function W.Only() return W.Plan and PL.Team(W.Plan) and W.Who or nil end
 
--- what's drawn. All of it lies just above the ground and shows through things, so it's never hidden
-function W.Adorn(parent, class, props)
-	props.Parent, props.Adornee, props.AlwaysOnTop = parent, workspace.Terrain, true
-	return U.New(class, props)
+-- what's drawn: every piece is a place in the world (P, or A to B), and W.Project puts its frame where the camera
+-- sees that. All of it shows through things, so it's never hidden
+W.Prims = {}
+function W.Layer()
+	if W.Screen and W.Screen.Parent then return W.Root end
+	W.Screen = U.New("ScreenGui", { Name = "WsprDraw", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 56 })
+	W.Root = U.Frame({ Parent = W.Screen, Size = UDim2.fromScale(1, 1) })
+	table.insert(App.Guis, W.Screen)
+	W.Screen.Parent = App.Host
+	W.Drawn = W.Drawn or On(S.RunService.RenderStepped, function()
+		local ok, err = pcall(W.Project)
+		if not ok and W.Broke ~= tostring(err) then W.Broke = tostring(err) Con.Log("WARN", "map drawing: " .. tostring(err)) end
+	end)
+	return W.Root
+end
+function W.Group(name, parent, z) return U.Frame({ Name = name, Parent = parent or W.Layer(), Size = UDim2.fromScale(1, 1), ZIndex = z or 1 }) end
+local function prim(t)
+	table.insert(W.Prims, t)
+	W.Stale = true
+	return t
 end
 function W.Line(parent, a, b, th, col, tr, z)
-	local d = (b - a).Magnitude
-	if d < 0.05 then return end
-	W.Adorn(parent, "BoxHandleAdornment", { Size = Vector3.new(th, 0.1, d), CFrame = CFrame.lookAt((a + b) / 2, b), Color3 = col, Transparency = tr, ZIndex = z or 2 })
+	if (b - a).Magnitude < 0.05 then return end
+	prim({ K = "line", A = a, B = b, T = th, F = U.Frame({ Parent = parent, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = col, BackgroundTransparency = tr, Visible = false, ZIndex = z or 2 }) })
 end
+-- a flat circle on the ground. A small one is a dot (a ring when it has an inside), a big one follows the ground's angle
 function W.Disc(parent, p, r, inner, col, tr, z)
-	W.Adorn(parent, "CylinderHandleAdornment", { Radius = r, InnerRadius = inner, Height = 0.1, CFrame = CFrame.new(p) * CFrame.Angles(math.pi / 2, 0, 0), Color3 = col, Transparency = tr, ZIndex = z or 1 })
+	if r <= 2 then
+		local f = U.Frame({ Parent = parent, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = col, BackgroundTransparency = inner > 0 and 1 or tr, Visible = false, ZIndex = z or 1 })
+		U.Corner(UDim.new(1, 0)).Parent = f
+		if inner > 0 then U.New("UIStroke", { Parent = f, Color = col, Transparency = tr, Thickness = 2.5 }) end
+		prim({ K = "dot", P = p, R = r, F = f })
+		return
+	end
+	local ring, n = {}, inner > 0 and 40 or 48
+	for i = 1, n do
+		local a = i / n * math.pi * 2
+		ring[i] = p + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+	end
+	if inner > 0 then for i = 1, n do W.Line(parent, ring[i], ring[i % n + 1], r - inner, col, tr, z) end
+	else prim({ K = "fill", P = ring, C = col, Tr = tr, Rows = {}, F = U.Frame({ Parent = parent, Size = UDim2.fromScale(1, 1), ZIndex = 0 }) }) end
 end
--- a shape's inside: strips from edge to edge, each as high as the edges are there
+-- a shape's inside
 function W.Fill(parent, p, col, tr)
-	local lo, hi = math.huge, -math.huge
-	for i = 3, #p, 3 do lo, hi = math.min(lo, p[i]), math.max(hi, p[i]) end
-	if hi - lo < 0.2 then return end
-	local step, strips = math.max(0.5, (hi - lo) / 48), {}
-	for n = 0, math.ceil((hi - lo) / step - 0.001) - 1 do
-		local z0 = lo + n * step
-		local z1 = math.min(hi, z0 + step)
-		local mid, xs = (z0 + z1) / 2, {}
-		for i = 1, #p, 3 do
-			local a, b = v3(p, i), v3(p, i + 3 > #p and 1 or i + 3)
-			if (a.Z <= mid) ~= (b.Z <= mid) then
-				local t = (mid - a.Z) / (b.Z - a.Z)
-				table.insert(xs, { a.X + t * (b.X - a.X), a.Y + t * (b.Y - a.Y) })
+	local pts = {}
+	for i = 1, #p, 3 do table.insert(pts, v3(p, i) + Vector3.new(0, 0.15, 0)) end
+	prim({ K = "fill", P = pts, C = col, Tr = tr, Rows = {}, F = U.Frame({ Parent = parent, Size = UDim2.fromScale(1, 1), ZIndex = 0 }) })
+end
+-- something flat on the screen (a label, a tower's picture) at a place in the world: its frame, and its piece
+function W.Board(parent, p, w, h, up)
+	local f = U.Frame({ Parent = parent, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(w, h), Visible = false, ZIndex = 5 })
+	return f, prim({ K = "board", P = p, Up = up or 0, F = f })
+end
+-- cut a flat list of points { { x, y, z }, ... } where f says how far inside each is (below 0: outside)
+local function cut(pts, f)
+	local out = {}
+	for i, a in ipairs(pts) do
+		local b = pts[i % #pts + 1]
+		local da, db = f(a), f(b)
+		if da >= 0 then table.insert(out, a) end
+		if (da >= 0) ~= (db >= 0) then
+			local t = da / (da - db)
+			table.insert(out, { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t })
+		end
+	end
+	return out
+end
+W.NEAR = 0.5
+function W.Project()
+	local cam = workspace.CurrentCamera
+	if not cam or #W.Prims == 0 then return end
+	local cf, vp = cam.CFrame, cam.ViewportSize
+	local o, look, right, upv = cf.Position, cf.LookVector, cf.RightVector, cf.UpVector
+	-- how strong the zoom is: from Roblox's own answer for one spot, so any camera setting is right
+	local mid = cam:WorldToViewportPoint(o + look * 10)
+	local one = cam:WorldToViewportPoint(o + look * 10 + upv)
+	local f = math.abs(mid.Y - one.Y) * 10
+	if f < 1 then return end
+	if not W.Stale and W.LastCF == cf and W.LastF == f and W.LastVP == vp then return end
+	W.Stale, W.LastCF, W.LastF, W.LastVP = false, cf, f, vp
+	local mx, my, W1, H1 = mid.X, mid.Y, vp.X + 60, vp.Y + 60
+	-- a place as the camera has it: right, up, away
+	local function see(p)
+		local d = p - o
+		return { d:Dot(right), d:Dot(upv), d:Dot(look) }
+	end
+	local function flat(c) return mx + c[1] / c[3] * f, my - c[2] / c[3] * f end
+	local kept = {}
+	for _, t in ipairs(W.Prims) do
+		if t.F.Parent then
+			table.insert(kept, t)
+			if t.K == "line" then
+				local a, b = see(t.A), see(t.B)
+				local show = a[3] > W.NEAR or b[3] > W.NEAR
+				if show then
+					-- the part behind you is left out
+					for _, e in ipairs({ { a, b }, { b, a } }) do
+						local p, q = e[1], e[2]
+						if p[3] < W.NEAR then local k = (W.NEAR - p[3]) / (q[3] - p[3]) for i = 1, 3 do p[i] += (q[i] - p[i]) * k end end
+					end
+					local x1, y1 = flat(a)
+					local x2, y2 = flat(b)
+					local dx, dy, t0, t1 = x2 - x1, y2 - y1, 0, 1
+					for _, e in ipairs({ { -dx, x1 + 60 }, { dx, W1 - x1 }, { -dy, y1 + 60 }, { dy, H1 - y1 } }) do
+						if e[1] == 0 then if e[2] < 0 then t0, t1 = 1, 0 end
+						elseif e[1] < 0 then t0 = math.max(t0, e[2] / e[1]) else t1 = math.min(t1, e[2] / e[1]) end
+					end
+					show = t0 < t1
+					if show then
+						local th = math.clamp(t.T * f / ((a[3] + b[3]) / 2), 2, 9)
+						x1, y1, x2, y2 = x1 + dx * t0, y1 + dy * t0, x1 + dx * t1, y1 + dy * t1
+						t.F.Position = UDim2.fromOffset((x1 + x2) / 2, (y1 + y2) / 2)
+						t.F.Size = UDim2.fromOffset(math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) + th * 0.6, th)
+						t.F.Rotation = math.deg(math.atan2(y2 - y1, x2 - x1))
+					end
+				end
+				t.F.Visible = show
+			elseif t.K == "fill" then
+				local pts = {}
+				for i, p in ipairs(t.P) do pts[i] = see(p) end
+				pts = cut(pts, function(c) return c[3] - W.NEAR end)
+				for i, c in ipairs(pts) do local x, y = flat(c) pts[i] = { x, y, 0 } end
+				for _, e in ipairs({ function(c) return c[1] + 4 end, function(c) return vp.X + 4 - c[1] end, function(c) return c[2] + 4 end, function(c) return vp.Y + 4 - c[2] end }) do pts = cut(pts, e) end
+				local n = 0
+				if #pts >= 3 then
+					local lo, hi = math.huge, -math.huge
+					for _, c in ipairs(pts) do lo, hi = math.min(lo, c[2]), math.max(hi, c[2]) end
+					lo, hi = math.floor(lo), math.ceil(hi)
+					local step = math.max(3, math.ceil((hi - lo) / 100))
+					for y = lo, hi - 1, step do
+						local h, xs = math.min(step, hi - y), {}
+						local m = y + h / 2
+						for i, a in ipairs(pts) do
+							local b = pts[i % #pts + 1]
+							if (a[2] <= m) ~= (b[2] <= m) then table.insert(xs, a[1] + (m - a[2]) / (b[2] - a[2]) * (b[1] - a[1])) end
+						end
+						table.sort(xs)
+						for i = 1, #xs - 1, 2 do
+							local x, w = int(xs[i]), int(xs[i + 1]) - int(xs[i])
+							if w > 0 then
+								n += 1
+								local r = t.Rows[n]
+								if not r then r = U.Frame({ Parent = t.F, BackgroundColor3 = t.C, BackgroundTransparency = t.Tr }) t.Rows[n] = r end
+								r.Position, r.Size, r.Visible = UDim2.fromOffset(x, y), UDim2.fromOffset(w, h), true
+							end
+						end
+					end
+				end
+				for i = n + 1, t.Shown or 0 do t.Rows[i].Visible = false end
+				t.Shown = n
+			else
+				local c = see(t.K == "board" and t.P + Vector3.new(0, t.Up, 0) or t.P)
+				t.F.Visible = c[3] > W.NEAR
+				if c[3] > W.NEAR then
+					local x, y = flat(c)
+					t.F.Position = UDim2.fromOffset(int(x), int(y))
+					if t.K == "dot" then
+						local r = math.clamp(t.R * f / c[3], 4, 60)
+						t.F.Size = UDim2.fromOffset(r * 2, r * 2 * math.clamp(math.abs(look.Y), 0.35, 1))
+					end
+				end
 			end
 		end
-		table.sort(xs, function(a, b) return a[1] < b[1] end)
-		for i = 1, #xs - 1, 2 do
-			local a, b = xs[i], xs[i + 1]
-			local up = strips[#strips]
-			-- straight sides on level ground: one big strip instead of many
-			if up and #xs == 2 and math.abs(up[1][1] - a[1]) + math.abs(up[2][1] - b[1]) + math.abs(up[1][2] - a[2]) + math.abs(up[2][2] - b[2]) < 0.05 then up[4] = z1
-			else table.insert(strips, { a, b, z0, z1 }) end
-		end
 	end
-	for _, s in ipairs(strips) do
-		local z = (s[3] + s[4]) / 2
-		W.Line(parent, Vector3.new(s[1][1], s[1][2] + 0.15, z), Vector3.new(s[2][1], s[2][2] + 0.15, z), s[4] - s[3], col, tr, 0)
-	end
-end
--- something flat on the screen (a label, a tower's picture) at a place in the world
-function W.Board(parent, p, w, h, up)
-	local at = U.New("Attachment", { Name = "WsprSpot", Parent = workspace.Terrain, WorldPosition = p })
-	table.insert(W.To or W.Spots, at)
-	return U.New("BillboardGui", { Parent = parent, Adornee = at, AlwaysOnTop = true, Size = UDim2.fromOffset(w, h), StudsOffsetWorldSpace = Vector3.new(0, up or 0, 0), LightInfluence = 0, ResetOnSpawn = false })
+	W.Prims = kept
 end
 -- an area's label goes round it with the camera: on the nearest edge you can see, so neither the towers inside nor
--- the guide's marker in the middle cover it. list: { A = attachment, P = the middles of its edges } or { A, M, R } (a circle)
+-- the guide's marker in the middle cover it. list: { A = its label, P = the middles of its edges } or { A, M, R } (a circle)
 function W.Face(list)
 	local cam = workspace.CurrentCamera
 	if not cam then return end
@@ -12490,16 +12723,16 @@ function W.Face(list)
 				if not bd or d < bd then best, bd = p, d end
 			end
 		end
-		if best ~= t.At then t.At = best t.A.WorldPosition = best end
+		if best ~= t.At then t.At = best t.A.P = best W.Stale = true end
 	end
 end
 function W.Label(parent, text, p, col, size)
 	size = size or 14
-	local g = W.Board(parent, p, U.TextWidth(text, size, T.Bold) + 24, size + 14, 1.5)
+	local g, piece = W.Board(parent, p, U.TextWidth(text, size, T.Bold) + 24, size + 14, 1.5)
 	local l = PL.Tag(g, text, 0, 0, size)
 	l.Position = UDim2.fromScale(0.5, 0.5)
 	if col then l.TextColor3 = col end
-	return g.Adornee
+	return piece
 end
 function W.Middle(it)
 	local x, y, z, n = 0, 0, 0, #it.P / 3
@@ -12507,7 +12740,7 @@ function W.Middle(it)
 	return Vector3.new(x / n, y / n, z / n)
 end
 function W.Draw(parent, plan, it, picked)
-	local f = U.New("Folder", { Name = it.K, Parent = parent })
+	local f = W.Group(it.K, parent, (it.K == "tower" or it.K == "text") and 3 or (it.K == "arrow" and 2 or 1))   -- areas under what stands on them
 	local col, up = PL.ColorOf(plan, it), Vector3.new(0, 0.25, 0)
 	local edge, a = picked and T.White or col, v3(it.P, 1) + up
 	if it.K == "shape" then
@@ -12531,23 +12764,22 @@ function W.Draw(parent, plan, it, picked)
 		for _, t in ipairs({ 2.55, -2.55 }) do W.Line(f, b, b + Vector3.new(math.cos(ang + t) * len, 0, math.sin(ang + t) * len), 0.5, edge, 0.1) end
 		if it.L then W.Label(f, it.L, a) end
 	elseif it.K == "text" then
-		W.Label(f, it.L, a, picked and T.White or col, 18)
+		W.Label(f, it.L, a, picked and T.White or col, int(math.clamp(18 * (it.Z or 100) / 100, 8, 72)))
 	else
 		W.Disc(f, a, 1.2, 0.9, edge, 0.1)
-		local lw = it.L and U.TextWidth(it.L, 12, T.Bold) + 24 or 0
-		local g = W.Board(f, a, math.max(56, lw), it.L and 96 or 56, 3)
-		local ic = App.TowerIcon(g, it.N, 46, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 5) })
+		local lw, px = it.L and U.TextWidth(it.L, 12, T.Bold) + 24 or 0, int(46 * (it.Z or 100) / 100)
+		local g = W.Board(f, a, math.max(px + 10, lw), px + (it.L and 50 or 10), 3)
+		local ic = App.TowerIcon(g, it.N, px, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 5) })
 		ic.BackgroundColor3, ic.BackgroundTransparency = PL.DARK, 0.3
 		local st = ic:FindFirstChildOfClass("UIStroke")
 		st.Color, st.Transparency, st.Thickness = edge, 0, 2.5
-		if it.L then PL.Tag(g, it.L, 0, 0, 12, Vector2.new(0.5, 0)).Position = UDim2.new(0.5, 0, 0, 58) end
+		if it.L then PL.Tag(g, it.L, 0, 0, 12, Vector2.new(0.5, 0)).Position = UDim2.new(0.5, 0, 0, px + 12) end
 	end
 	return f
 end
 function W.Repaint()
 	if not W.Folder then return end
-	for _, a in ipairs(W.Spots or {}) do a:Destroy() end
-	W.Spots, W.Faces = {}, {}
+	W.Faces = {}
 	W.Folder:ClearAllChildren()
 	W.Ghost = nil
 	for _, it in ipairs(W.Plan.World or {}) do if W.Shown(it) then W.Draw(W.Folder, W.Plan, it, it == W.Sel) end end
@@ -12559,7 +12791,7 @@ function W.Preview(p)
 	if W.Ghost then W.Ghost:Destroy() W.Ghost = nil end
 	if not W.Edit or W.Tool == "select" and not W.Moving then return end
 	local pts = W.Pts
-	local g = U.New("Folder", { Name = "Next", Parent = W.Folder })
+	local g = W.Group("Next", W.Folder, 6)
 	W.Ghost = g
 	local col, up = PL.ColorOf(W.Plan, W.Look({})), Vector3.new(0, 0.25, 0)
 	if p then W.Disc(g, p + up, 0.55, 0, col, 0.2, 3) end
@@ -12586,10 +12818,12 @@ function W.Preview(p)
 end
 
 -- ---------- where the mouse is on the ground ----------
+W.Dbg = { Direct = 0, Backup = 0, None = 0 }   -- for the report
 -- the first thing under a ray that's part of the map: not a player, an enemy, a tower or something you can't see
 function W.Cast(from, dir)
 	local cam = workspace.CurrentCamera
 	local skip, unseen = { cam }, nil
+	W.Dbg.On = nil
 	for _, p in ipairs(S.Players:GetPlayers()) do if p.Character then table.insert(skip, p.Character) end end
 	for _, e in ipairs(Reg.List) do if e.M then table.insert(skip, e.M) end end
 	for _ = 1, 25 do
@@ -12606,16 +12840,30 @@ function W.Cast(from, dir)
 			m = m.Parent
 		end
 		if alive then table.insert(skip, alive)
-		elseif i.Transparency > 0.9 then unseen = unseen or r.Position table.insert(skip, i)
-		else return r.Position end
+		elseif i.Transparency > 0.9 then
+			-- something you can't see: the last resort, and a floor before a wall
+			local floor = r.Normal.Y > 0.7
+			if not unseen or floor and not unseen[2] then unseen = { r.Position, floor } end
+			table.insert(skip, i)
+		else W.Dbg.On = i:GetFullName() return r.Position end
 	end
-	return unseen
+	if unseen then W.Dbg.On = "something invisible" end
+	return unseen and unseen[1]
 end
 function W.Spot(x, y)
 	local cam = workspace.CurrentCamera
 	if not cam then return nil end
 	local ray = cam:ViewportPointToRay(x, y)
-	return W.Cast(ray.Origin, ray.Direction * W.Reach)
+	local p = W.Cast(ray.Origin, ray.Direction * W.Reach)
+	if p then W.LastY = p.Y return p end
+	-- a map the game doesn't let us feel for: as high as the last spot, or as your feet
+	local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	local y0 = W.LastY or root and root.Position.Y - 3
+	if y0 and ray.Direction.Y < -0.02 then
+		local t = (y0 - ray.Origin.Y) / ray.Direction.Y
+		if t > 0 and t < W.Reach then W.Dbg.On = "a guess" return ray.Origin + ray.Direction * t end
+	end
+	return nil
 end
 -- an area's four corners from two opposite ones; the other two are put on the ground where they are
 function W.Corners(a, b, ground)
@@ -12642,7 +12890,7 @@ function W.At(x, y)
 			if a and b then
 				local d = b - a
 				local t = math.clamp(((m.X - a.X) * d.X + (m.Y - a.Y) * d.Y) / math.max(1, d.X ^ 2 + d.Y ^ 2), 0, 1)
-				if (m - (a + d * t)).Magnitude < (it.K == "arrow" and 12 or 32) then return it end
+				if (m - (a + d * t)).Magnitude < (it.K == "arrow" and 12 or 32 * math.max(1, (it.Z or 100) / 100)) then return it end
 			end
 		end
 	end
@@ -12692,12 +12940,13 @@ function W.Add(it)
 end
 function W.Select(it)
 	W.EndLabel()
-	W.Sel, W.Moving = it, false
+	W.Sel, W.Moving, W.Grab = it, false, nil
 	W.Repaint()
 	W.Bar()
 end
 function W.SetTool(name)
 	W.EndLabel()
+	W.S.Tower, W.Picking = W.Plan.Tower and W.Plan.Tower() or nil, false   -- nothing kept from last time; a guide starts with its step's tower
 	W.Tool, W.Pts, W.Sel, W.Moving = name, nil, nil, false
 	W.Repaint()
 	W.Bar()
@@ -12756,22 +13005,31 @@ function W.Click(x, y)
 	if tool == "select" and not W.Moving then
 		local it = W.At(x, y)
 		if it or W.Sel then W.Select(it) end
+		if it then W.Held = { X = x, Y = y, P = W.Spot(x, y) } end   -- keep the button down to drag it
 		return it ~= nil
+	end
+	local more = S.UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or S.UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+	if tool == "tower" and not more then
+		local it = W.At(x, y)
+		if it and it.K == "tower" then W.Made(it) return true end   -- that one, not another on top of it
 	end
 	if tool == "tower" and not W.S.Tower then W.Say("Pick a tower first.") return true end
 	local p = W.Spot(x, y)
-	if not p then W.Say("There's no ground there. Click on the map itself.") return true end
+	if not p then W.Dbg.None += 1 W.Say("There's no ground there. Click on the map itself.") return true end
+	W.Dbg.Last = string.format("%d, %d, %d on %s", p.X, p.Y, p.Z, tostring(W.Dbg.On))
 	if W.Moving then
-		local it, m = W.Sel, W.Middle(W.Sel)
+		local it, m = W.Sel, W.Grab or W.Middle(W.Sel)
 		W.Keep()
 		for i = 1, #it.P, 3 do
 			local q = put({}, v3(it.P, i) + p - m)
 			it.P[i], it.P[i + 1], it.P[i + 2] = q[1], q[2], q[3]
 		end
-		W.Moving = false
+		W.Moving, W.Grab = false, nil
 		W.Changed()
 		W.Bar()
-	elseif tool == "tower" then W.Add({ K = "tower", P = put({}, p), N = W.S.Tower })
+	elseif tool == "tower" then
+		local it = W.Add({ K = "tower", P = put({}, p), N = W.S.Tower, Z = W.S.Z })
+		if not more then W.Made(it) end
 	elseif tool == "text" then
 		W.Made(W.Add({ K = "text", P = put({}, p), L = "Text" }))
 		if W.Sel then task.defer(function() if W.LabelBox and W.LabelBox.Parent then W.LabelBox:CaptureFocus() end end) end
@@ -12816,6 +13074,46 @@ function W.Click(x, y)
 		else W.Made(W.Add({ K = "arrow", P = put(put({}, a), p) })) end
 	end
 	return true
+end
+
+-- the mouse button on the map, down or up. true: it was for the plan
+function W.Press(begin, how)
+	-- (the same press heard twice counts once)
+	if W.PressAt and os.clock() - W.PressAt < 0.05 and W.PressDown == begin and W.PressHow ~= how then return W.Took end
+	W.PressAt, W.PressDown, W.PressHow = os.clock(), begin, how
+	local m = S.UserInputService:GetMouseLocation()
+	if begin then
+		W.Dbg[how] += 1
+		W.Held = nil
+		local ok, r = pcall(W.Click, m.X, m.Y)
+		if not ok then Con.Log("WARN", "plan drawing: " .. tostring(r)) end
+		W.Took = not ok or r
+	elseif W.Held then
+		local h = W.Held
+		W.Held = nil
+		if h.Go then U.Safe("plan drawing", W.Click, m.X, m.Y) end
+	end
+	return W.Took
+end
+-- is there a window or a button (Wspr's or the game's) under the mouse
+function W.OverGui(x, y)
+	local iy = S.GuiService:GetGuiInset().Y   -- absolute places are counted from under the top bar
+	for _, g in ipairs(App.Guis) do
+		if g ~= W.Screen and g.Enabled then
+			for _, o in ipairs(g:GetDescendants()) do
+				if o:IsA("GuiObject") and (o.Active or o:IsA("GuiButton")) then
+					local p, z = o.AbsolutePosition, o.AbsoluteSize
+					if x >= p.X and x <= p.X + z.X and y - iy >= p.Y and y - iy <= p.Y + z.Y and AB.Shown(o) then return true end
+				end
+			end
+		end
+	end
+	local over = false
+	pcall(function()
+		local pg = LP:FindFirstChildOfClass("PlayerGui")
+		for _, o in ipairs(pg:GetGuiObjectsAtPosition(x, y - iy)) do if o:IsA("GuiButton") and AB.Shown(o) then over = true end end
+	end)
+	return over
 end
 
 -- ---------- the toolbar ----------
@@ -12935,6 +13233,17 @@ function W.Bar()
 				b.MouseButton1Click:Connect(function() st.C = i set(function(x) x.C = i end) W.Moved = true end)
 			end
 		end
+		local kind = it and it.K or W.Tool
+		if kind == "tower" or kind == "text" and it then
+			local function by(f)
+				local z = math.clamp(int((it and it.Z or not it and st.Z or 100) * f), 40, 400)
+				if kind == "tower" then st.Z = z end
+				if it then set(function(x) x.Z = z end) else W.Bar() end
+			end
+			U.Button(r, "–", nil, function() by(1 / 1.2) end, 28, 11)
+			U.Text({ Parent = r, Text = ((it and it.Z or not it and st.Z) or 100) .. "%", Font = T.Mono, TextSize = 12, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(44, 28), LayoutOrder = 12 })
+			U.Button(r, "+", nil, function() by(1.2) end, 28, 13)
+		end
 		if (W.Tool == "shape" or W.Tool == "points") and W.Pts then U.Button(r, W.Tool == "shape" and "Finish the shape" or "Finish the area", #W.Pts >= 9 and "primary" or nil, W.Finish, 130, 20) end
 		if W.Tool == "tower" then
 			U.Button(r, st.Tower and ("Tower: " .. st.Tower) or "Pick a tower", st.Tower and nil or "primary", function() W.Picking = not W.Picking W.Bar() end, nil, 20)
@@ -12962,7 +13271,7 @@ function W.Bar()
 	W.Hint = U.Text({ Parent = f, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(16, y + 1), Size = UDim2.new(1, -32, 0, 16) })
 	local say
 	for _, t in ipairs(W.TOOLS) do if t[1] == W.Tool then say = t[3] end end
-	if W.Moving then say = "Click where it should go." elseif it then say = "Change it here, or click another drawing. Your clicks elsewhere go to the game." end
+	if W.Moving then say = "Click where it should go." elseif it then say = "Drag it to move it, or change it here. Your clicks elsewhere go to the game." end
 	W.HintNow = say
 	W.SetHint(say)
 end
@@ -13052,11 +13361,12 @@ function W.Open(plan, edit)
 	if not plan.Guide and now and App.Maps.Norm(now) ~= App.Maps.Norm(plan.Map) then App.Flash("This plan is for " .. plan.Map .. ", and you're on " .. now .. ". Its drawings would be in the wrong places.", T.Warn) return end
 	if PL.Gui then PL.Close(true) end
 	if W.Up() then W.Close(true) end
-	W.Plan, W.Undo, W.Spots, W.Faces, W.Who, W.Small, W.Wave = plan, {}, {}, {}, nil, false, tonumber((App.Data or {}).Wave)
+	W.Held, W.Grab = nil, nil
+	W.Plan, W.Undo, W.Faces, W.Who, W.Small, W.Wave = plan, {}, {}, nil, false, tonumber((App.Data or {}).Wave)
 	if not PL.Team(plan) or W.S.O > #plan.Players then W.S.O = 0 end
 	W.Gui = U.New("ScreenGui", { Name = "WsprPlanMap", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = plan.Guide and 62 or 57 })   -- drawing on a guide: over its markers
 	table.insert(App.Guis, W.Gui)
-	W.Folder = U.New("Folder", { Name = "Plan", Parent = App.World })
+	W.Folder = W.Group("Plan")
 	local function box(key, x, y)
 		local f = U.Frame({ Parent = W.Gui, BackgroundColor3 = T.Card, BackgroundTransparency = 0.06, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(100, 60), Active = true })
 		U.Corner(12).Parent = f
@@ -13101,19 +13411,26 @@ function W.Open(plan, edit)
 			if W.Edit and not gui then U.Safe("plan drawing", W.Click, p.X, p.Y + S.GuiService:GetGuiInset().Y) end
 		end))
 	end)
+	-- when the game keeps a click for itself, that binding never hears of it: then this does
+	for _, begin in ipairs({ true, false }) do
+		table.insert(W.Conns, On(begin and uis.InputBegan or uis.InputEnded, function(input)
+			if not W.Edit or input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+			local at = os.clock()
+			task.defer(function()
+				if not W.Up() or not W.Edit or W.PressHow == "Direct" and at - W.PressAt < 0.05 then return end
+				local m = uis:GetMouseLocation()
+				if begin and W.OverGui(m.X, m.Y) then return end
+				W.Press(begin, "Backup")
+			end)
+		end))
+	end
 	-- clicks on the map go to the plan first, and only on to the game when the plan has no use for them
 	pcall(function()
 		S.ContextActionService:BindActionAtPriority("WsprPlanDraw", function(_, state, input)
 			if not W.Edit or uis:GetFocusedTextBox() and input.UserInputType == Enum.UserInputType.Keyboard then return Enum.ContextActionResult.Pass end
 			local begin, used = state == Enum.UserInputState.Begin, false
 			if input.UserInputType == Enum.UserInputType.MouseButton1 then
-				if begin then
-					local m = uis:GetMouseLocation()
-					local ok, r = pcall(W.Click, m.X, m.Y)
-					if not ok then Con.Log("WARN", "plan drawing: " .. tostring(r)) end
-					W.Took = not ok or r
-				end
-				used = W.Took
+				used = W.Press(begin, "Direct")
 			elseif input.KeyCode == Enum.KeyCode.Return then used = W.Pts ~= nil if begin then U.Safe("plan drawing", W.Finish) end
 			elseif input.KeyCode == Enum.KeyCode.Backspace then used = W.Pts ~= nil if begin and W.Pts then U.Safe("plan drawing", W.Back) end
 			elseif input.KeyCode == Enum.KeyCode.Delete then used = W.Sel ~= nil if begin then U.Safe("plan drawing", W.Remove) end end
@@ -13132,6 +13449,10 @@ function W.Step()
 	if wave and wave ~= W.Wave then W.Wave = wave W.Card() end
 	if not W.Edit then return end
 	local m, cam = S.UserInputService:GetMouseLocation(), workspace.CurrentCamera
+	local h = W.Held
+	if h and not h.Go and W.Sel and W.Tool == "select" and math.abs(m.X - h.X) + math.abs(m.Y - h.Y) > 8 then
+		h.Go, W.Moving, W.Grab, W.Moved = true, true, h.P, true
+	end
 	local c = cam and cam.CFrame.Position
 	if not c or os.clock() - (W.PrevAt or 0) < 0.03 then return end
 	if W.Moved or m.X ~= W.MX or m.Y ~= W.MY or not W.CP or (c - W.CP).Magnitude > 0.05 then
@@ -13145,12 +13466,11 @@ function W.Close(again)
 	local guide = W.Plan.Guide
 	for _, c in ipairs(W.Conns or {}) do Live.Drop(c) end
 	pcall(function() S.ContextActionService:UnbindAction("WsprPlanDraw") end)
-	for _, a in ipairs(W.Spots or {}) do a:Destroy() end
 	W.Folder:Destroy()
 	local i = table.find(App.Guis, W.Gui)
 	if i then table.remove(App.Guis, i) end
 	W.Gui:Destroy()
-	W.Gui, W.Folder, W.Ghost, W.BarF, W.CardF, W.Hint, W.Conns, W.Drag, W.Spots, W.Edit = nil, nil, nil, nil, nil, nil, nil, nil, nil, false
+	W.Gui, W.Folder, W.Ghost, W.BarF, W.CardF, W.Hint, W.Conns, W.Drag, W.Edit = nil, nil, nil, nil, nil, nil, nil, nil, false
 	Theme.Prune()
 	PL.Flush()
 	if not again then PL.Sig = nil end
@@ -15851,6 +16171,8 @@ function App.Report()
 	local blr = BL.R and BL.R.Rec
 	table.insert(out, string.format("BATTLE LOG  on=%s  saved=%d  keep=%s%s", tostring(Cfg.BattleLog), #BL.List, tostring(Cfg.BattleKeep),
 		blr and string.format("  now: %s, mode %s, wave %s, %d steps, %d speed changes", tostring(blr.Map), tostring(blr.Mode), tostring(blr.Waves), #blr.Steps, #blr.SpeedLog) or ""))
+	local MW = App.Planner.W
+	table.insert(out, string.format("MAP DRAWING  clicks: %d direct, %d backup, %d without ground  last=%s  pieces=%d  problem=%s", MW.Dbg.Direct, MW.Dbg.Backup, MW.Dbg.None, tostring(MW.Dbg.Last), #MW.Prims, tostring(MW.Broke or "none")))
 	table.insert(out, string.format("PLANNER  plans=%d  map pictures: %d loaded, %d failed  can-load=%s  on the map=%s", #App.Planner.Plans, App.Planner.Pic.Got, App.Planner.Pic.Failed, tostring(App.AssetFn() ~= nil), App.Planner.W.Up() and (#(App.Planner.W.Plan.World or {}) .. " drawings") or "off"))
 	local _, vsFrom = VS.Call()
 	table.insert(out, string.format("AUTO SKIP  on=%s  mode=%s  waves=%s  votes=%d  vote=%s  (%s)", tostring(Cfg.AutoSkip), tostring(Cfg.SkipMode), Cfg.SkipWaves ~= "" and Cfg.SkipWaves or "-", VS.Votes, vsFrom, tostring(VS.Why)))
@@ -17324,6 +17646,7 @@ function GD.SetEdit(on, closing)
 		GD.Edit, GD.WasPaused, GD.Paused, GD.Hold = true, GD.Paused, false, false
 		GD.Plan = { Guide = true, Name = GD.Title, Map = GD.Rec.Map, World = GD.CleanWorld(GD.Rec) }
 		local plan = GD.Plan
+		function plan.Tower() return (GD.Steps[GD.I] or {}).Tower end
 		function plan.Step() return (GD.Steps[GD.I] or GD.Steps[1]).From end
 		function plan.Shows(it) local st = GD.Steps[GD.I] return not it.S or st ~= nil and it.S >= st.From and it.S <= st.To end
 		function plan.Saved() GD.Rec.World = plan.World GD.Save() end
@@ -17368,8 +17691,7 @@ function GD.Turn(by)
 end
 function GD.ClearMarks()
 	if GD.MarkF then pcall(function() GD.MarkF:Destroy() end) end
-	for _, a in ipairs(GD.MarkA or {}) do pcall(function() a:Destroy() end) end
-	GD.MarkF, GD.MarkA, GD.MarkL, GD.MarkSig = nil, nil, nil, nil
+	GD.MarkF, GD.MarkL, GD.MarkSig = nil, nil, nil
 end
 -- the drawings of this step and of the whole guide, and the towers still to come as pictures on their spots (the
 -- next two, or all of them). While you're drawing, the toolbar shows the drawings itself
@@ -17382,9 +17704,9 @@ function GD.PaintMarks()
 	GD.MarkSig = sig
 	if not st then return end
 	local W = App.Planner.W
-	GD.MarkF, GD.MarkA = U.New("Folder", { Name = "Guide", Parent = App.World }), {}
+	GD.MarkF = W.Group("Guide")
 	GD.MarkL = {}
-	W.To, W.ToFaces = GD.MarkA, GD.MarkL
+	W.ToFaces = GD.MarkL
 	local ok, err = pcall(function()
 		if not GD.Edit then
 			for _, it in ipairs(GD.CleanWorld(GD.Rec) or {}) do
@@ -17400,7 +17722,7 @@ function GD.PaintMarks()
 			end
 		end
 	end)
-	W.To, W.ToFaces = nil, nil
+	W.ToFaces = nil
 	W.Face(GD.MarkL)
 	if not ok then Con.Log("WARN", "guide drawings: " .. tostring(err)) end
 end
@@ -18008,7 +18330,7 @@ G.Wspr = {
 		pcall(App.Planner.Flush)
 		pcall(Store.Flush)
 		for _, t in pairs(App.Tags) do pcall(function() t.Gui:Destroy() end) end
-		for _, g in ipairs({ App.Root, App.ToastGui, App.Hud, App.World, App.ABarGui }) do pcall(function() g:Destroy() end) end
+		for _, g in ipairs({ App.Root, App.ToastGui, App.Hud, App.World, App.ABarGui, App.Planner.W.Screen }) do pcall(function() g:Destroy() end) end
 		print("[Wspr] unloaded")
 	end,
 	Hash = Hash, Registry = Reg, Containers = D.Containers, Version = VERSION, AR = AR, AB = AB, App = App, Con = Con, Cfg = Cfg, Tele = Tele, D = D, UQ = UQ, SR = SR, VS = VS, AJ = AJ,

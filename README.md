@@ -47,6 +47,25 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.20.1
+Placing towers in the planner is easier, drawings show on the real map, and the pictures are sharper.
+
+**Fixed**
+- Drawings on the real map didn't show in the game. They're now put on the screen where the camera sees them, the same way as the guide's ring, for plans and for guides.
+- Clicks for a drawing also count when the game keeps the click for itself, or when Wspr can't find the ground under the mouse.
+- In the planner, a tower or icon no longer sticks to the mouse after you place it, or when you come back to the tool.
+
+**New**
+- **Sizes:** towers, icons and text have a white dot on every corner to pull. There's also a small – / + bar next to what you selected, and Small, Normal, Big and Huge on the right.
+- On the real map, towers and text have – / + for their size, and you can drag a drawing to move it.
+
+**Changed**
+- After you place a tower or icon it's selected, so you can drag or resize it straight away. Hold **Shift** while you click to place more than one.
+- Clicking a tower that's already there with the Tower tool selects it instead of putting another one on top.
+- Sharper pictures for 67 maps. The normal picture shows first, and the sharp one goes over it when it's loaded.
+- Sharper pictures for 34 towers, used when you make them big.
+- Copy Report has a MAP DRAWING line, in case drawing still doesn't work for you.
+
 ### 1.20.0
 Each guide can have its own notes, areas and spots on the map.
 
