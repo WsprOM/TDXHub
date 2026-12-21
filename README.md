@@ -47,6 +47,10 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.20.2
+**Fixed**
+- A test version now stays loaded when you teleport. Before, joining a match from the lobby loaded the normal version instead.
+
 ### 1.20.1
 Placing towers in the planner is easier, drawings show on the real map, and the pictures are sharper.
 

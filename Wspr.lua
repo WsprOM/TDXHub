@@ -20,17 +20,24 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.20.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.20.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
+-- G.WsprBranch: a test version, from that branch on GitHub (set by the line that loads it). It wins over the normal
+-- one: it lets a normal copy finish starting, and then takes its place
+if type(G.WsprBranch) ~= "string" or not string.find(G.WsprBranch, "^[%w%.%-_]+$") then G.WsprBranch = nil end
 do
 	local b = G.WsprBooting
+	if G.WsprBranch and type(b) == "table" and b.Job == game.JobId and b.Branch ~= G.WsprBranch then
+		while G.WsprBooting == b and os.clock() - b.T < 40 do task.wait(0.25) end
+		b = nil
+	end
 	if type(b) == "table" and b.Job == game.JobId and os.clock() - b.T < 40 then
 		print("[Wspr] " .. VERSION .. "  ·  already starting, so this copy stopped")
 		return
 	end
-	G.WsprBooting = { T = os.clock(), Job = game.JobId }
+	G.WsprBooting = { T = os.clock(), Job = game.JobId, Branch = G.WsprBranch }
 end
 if G.Wspr and G.Wspr.Unload then pcall(G.Wspr.Unload) end
 if G.Eleven and G.Eleven.Unload then pcall(G.Eleven.Unload) end  -- old name
@@ -632,10 +639,11 @@ local function Notice(title, msg)
 end
 -- many executors don't run auto-execute again after a teleport (lobby -> match -> lobby), so Wspr asks the
 -- executor to start it again in the next place. Once per server; the copy that starts there does the same
-App.SOURCE = "https://raw.githubusercontent.com/" .. REPO .. "/main/Wspr.lua"
+App.SOURCE = "https://raw.githubusercontent.com/" .. REPO .. "/" .. (G.WsprBranch or "main") .. "/Wspr.lua"
 function App.QueueTeleport()
 	if not Cfg.LoadAfterTeleport then return false end
-	if G.WsprQueued ~= nil and G.WsprQueued == game.JobId then return true end
+	local this = game.JobId .. (G.WsprBranch or "")   -- (a test version queues itself even when the normal one already has)
+	if G.WsprQueued ~= nil and G.WsprQueued == this then return true end
 	local q
 	for _, f in ipairs({
 		function() return queue_on_teleport end,
@@ -647,8 +655,8 @@ function App.QueueTeleport()
 		if ok and typeof(fn) == "function" then q = fn break end
 	end
 	if not q then return false end
-	local ok, err = pcall(q, 'loadstring(game:HttpGet("' .. App.SOURCE .. '"))()')
-	if ok then G.WsprQueued = game.JobId else print("[Wspr] couldn't queue for the next teleport: " .. tostring(err)) end
+	local ok, err = pcall(q, (G.WsprBranch and 'getgenv().WsprBranch = "' .. G.WsprBranch .. '" ' or "") .. 'loadstring(game:HttpGet("' .. App.SOURCE .. '"))()')
+	if ok then G.WsprQueued = this else print("[Wspr] couldn't queue for the next teleport: " .. tostring(err)) end
 	return ok
 end
 if not (game.GameId == PLACE.Universe or game.PlaceId == PLACE.Lobby or game.PlaceId == PLACE.Match) then
