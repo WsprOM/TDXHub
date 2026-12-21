@@ -2,7 +2,7 @@
 
 # Wspr
 
-A HUD for Tower Defense X: your towers with live stats, auto-replace for towers that die, automatic abilities, auto skip, an upgrade queue, a strategy recorder that plays your matches back, notifications, and a small status card while the window is hidden.
+A HUD for Tower Defense X: your towers with live stats, auto-replace for towers that die, automatic abilities, auto skip, an upgrade queue, a strategy recorder with a step-by-step guide, notifications, and a small status card while the window is hidden.
 
 ## Load it
 
@@ -21,8 +21,9 @@ Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any
 - **Loadout**: your loadout towers, which ones auto-replace may place, and the least money to have before it replaces each type.
 - **Auto-replace** and **Abilities**: the switches, this session's numbers and what's waiting and why.
 - **Upgrades**: the upgrade queue. Line up towers and the levels you want, and Wspr buys them as soon as you can afford them. **Upgrade by tower type** sets levels for a whole type (say every Refractor to 2 · 5, all of them to 2 · 4 first), towers you place later included.
-- **Strategy** (beta): record a match (every place, upgrade, sell, skip vote and game speed change, with its wave and cash), play a saved strategy back in another match, and share strategies with friends as a code. **Replay settings** decide how a strategy plays, and **Auto** plays one by itself at the start of every match.
-- **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to play it again.
+- **Strategy** (beta): record a match (every place, upgrade, sell, skip vote and game speed change, with its wave and cash), follow a saved strategy step by step with **Guide**, add your own notes and map drawings to its steps, and share strategies with friends as a code. Wspr never plays a strategy by itself: every move is yours.
+- **Planner** (beta): plan a strategy on a picture of the map from above, alone or for a team of 2 to 4. Draw areas, place tower pictures, add arrows, text and icons, write the strategy as text wave by wave, and share the plan as a code or a screenshot. In a match you can also draw on the real map. It only draws: nothing is sent to the game.
+- **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to follow it again with Guide.
 - **Match** and **Players**: the match right now, auto skip, your cash goals, and everyone in your server with their loadout as tower pictures.
 - **Theme**: 8 colour themes (Midnight, Graphite, OLED, Abyss, Forest, Nebula, Ember, Mocha), 8 gradient themes (Aurora, Sunset, Ocean, Synthwave, Emerald, Inferno, Twilight, Glacier) and 8 accent colours. They change straight away.
 - **Settings**: **Back to the lobby**, interface size, tower pictures, tags, glow, status card, notifications, keys, troubleshooting and reset.
@@ -31,7 +32,8 @@ Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any
 In the lobby the window only has the pages that make sense there:
 
 - **Auto join** (beta): pick Matchmaking, Party or Solo and a mode, and Wspr joins for you after a short countdown. Teach it once, step by step, or use a join someone shared as a code.
-- **Strategy** (beta): look at, share and import strategies. Recording and playing need a match.
+- **Strategy** (beta): look at, share and import strategies, and **Equip** a strategy's towers. Recording and the guide need a match.
+- **Planner** (beta): the same as in a match, except drawing on the real map.
 - **Battle log**: your last matches, to look through or save as strategies.
 - **Theme**, **Settings** and **About**.
 
@@ -44,6 +46,113 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.20.0
+Each guide can have its own notes, areas and spots on the map.
+
+**New**
+- **Notes & drawings** on the guide's card. The guide waits while you add things: **Back** and **Next** pick the step, and **Done** takes you back to where you are in the match.
+  - **Note:** type anything for that step. It shows on the card when the guide gets there.
+  - **Drawings:** the same toolbar as the planner's, on the real map: areas, circles, shapes, arrows, text, and towers with their picture. Give an area a label to say what it's for.
+  - **On this step** or **All through the guide:** choose when each drawing shows.
+  - Everything is kept in that strategy, so two starts on the same map each have their own. Share copies it with the strategy's code. A battle from the battle log is saved as a strategy when you add something to it.
+- **Tower pictures on the coming spots.** The guide shows the next two towers as pictures where they go, with their wave. **Show all spots** shows every tower still to come.
+- **Points**, a new way to draw an area, next to Area: click as many spots as you like, in any order, and the area stretches around all of them. Click a spot again to take it away, and press Enter to finish. It's in the planner's editor too.
+- **Notes** on a saved strategy (Strategy page): write its steps' notes without being in a match, in the lobby too.
+
+**Changed**
+- The label of an area on the real map stays on the side nearest to you, so towers and the guide's marker don't cover it.
+- In the planner's editor, Points is key 4, so Circle, Shape, Arrow, Text and Icon are now keys 5 to 9.
+
+### 1.19.0
+Write a plan as text, and draw on the real map in a match.
+
+**New**
+- **Write** (in the Planner's editor): type the whole strategy, one step per line.
+  - Start a line with "Wave 5" or "Wave 5-8", and what follows belongs to that wave.
+  - Towers you name get their picture ("3 Snipers and a Golden Ranger").
+  - In a team, start a step with a player's name ("Sam: farm in the back") to give it to them.
+  - Picture view shows the text beside the map, or as its own picture when it's long.
+- **Start drawing** (Planner page, in a match): a toolbar opens over the game.
+  - **Area:** click two opposite corners. **Shape:** click every corner, then the first one again or Enter. **Circle**, **Arrow**, **Text** and **Tower** are there too.
+  - Click a drawing to name it, recolour it, move it or delete it. Undo works for all of it.
+  - While you draw, your clicks don't reach the game. With **Select**, only clicks on your drawings are taken.
+  - Press **Done** and the drawings stay on the map while you play. A small card beside them shows the plan's written steps and follows the wave you're on. Drag the toolbar and the card wherever you like.
+  - Only you see the drawings. A friend gets them, and the text, with the plan's code.
+- **In match** on a saved plan shows its drawings and its steps, when you're on its map.
+
+**Good to know**
+- Drawings on the real map and drawings on the map's picture are kept in the same plan, but one doesn't show up in the other.
+- Tower marks only mark a spot. Wspr doesn't place anything.
+
+### 1.18.0
+A new page to plan strategies on the map.
+
+**New**
+- **Planner** (beta, in the lobby and in matches): pick a map and who plays (solo, or a team of 2, 3 or 4), and draw on the map's picture in a full-screen editor.
+  - **Tools:** Select, Tower, Box, Circle, Shape (click its corners), Arrow, Text and Icon, on keys 1 to 8. Towers are the same pictures as everywhere in Wspr, yours first, with a search.
+  - **Change anything later:** move it, resize it, recolour it, give it a label ("2-5", "wave 10"), duplicate it, bring it to the front or delete it. Undo and redo, zoom with the mouse wheel, and drag to move the map.
+  - **Teams:** every player has a name and a colour. What you draw for a player gets their colour, and you can show one player's part alone.
+  - **Share code** copies the plan as a code. A friend pastes it on their Planner page and gets their own copy to change. You don't see each other's changes: send a new code for that.
+  - **Picture view** shows just the finished plan with its map, name and players, ready for a screenshot (Win + Shift + S). Saving it as a PNG file by itself isn't in yet.
+  - Plans save by themselves in `Wspr_plans.json`, up to 100 of them.
+  - 76 maps have a picture. Crossroads, Lava World, Toilet City and The Really Long Map don't have one yet: you plan those on a grid.
+- **Crossroads** is in Wspr's map list.
+
+**Changed**
+- The sidebar's rows sit a little closer together in a match, to fit the new page.
+
+### 1.17.0
+Wspr no longer plays strategies by itself. Recording, the guide, the battle log and sharing stay.
+
+**Removed**
+- **Replay:** the Play button, Pause / Stop replay and the replay settings.
+- **Auto and the farm:** a strategy starting by itself at the start of every match, joining for it, and the farm's stop rules.
+- **The map vote.** It only voted for the maps of Auto strategies.
+- "Follow the Auto-play strategy" on the Auto join page.
+
+**Changed**
+- **Equip** on a saved strategy (Strategy page, in the lobby) puts its towers in your loadout. It used to happen only as part of Play and Auto.
+- **Back to lobby after the match** is in Settings, under This match.
+- If a farm was running, auto join and back to lobby are switched off once, so Wspr doesn't keep joining matches nobody plays. Your saved strategies are kept.
+
+### 1.16.26
+Pictures for the new towers.
+
+**New**
+- **Hangar, Hotdog Stand and Ghost have pictures.** All 68 towers on the wiki have one now.
+- **The report lists every tower the game knows that has no picture**, so a new tower or one spelled another way is easy to spot.
+
+**Fixed**
+- **A picture that didn't download is tried again** (three times, then once a minute) instead of showing only letters for the rest of the session.
+- "Anti Air" finds the AA Turret's picture.
+
+### 1.16.25
+Auto-replace gives a tower its targeting back.
+
+**New**
+- **Replaced towers keep their targeting.** A tower that died and was put back started on the game's default targeting. Now it's set back to what the old one was on, half a second after it's placed, whether you or a replay had set it. If you pick another choice first, yours stays. It isn't saved in recordings, like the rest of auto-replace.
+
+### 1.16.24
+Targeting changes are recorded, replayed and guided.
+
+**Fixed**
+- **Targeting changes weren't always recorded.** With auto ability on, anything you did to a tower within 1.5 seconds of it using an ability was left out, targeting too. A tower with a low number could also be missed.
+- **They have a name now.** A step says "Targeting: Last" instead of the game's own call and a number (when the game's list of names can be read, "option 2" when it can't).
+- **Clicking through the choices is one step.** Going First, Last, Strongest to get to Strongest saves only Strongest.
+- **The guide knows targeting.** It has its own TARGETING tag, and the step is done when you've set that tower to that choice, early or not. Using an ability or picking another choice doesn't tick it off.
+- The report has a TARGETING section: the last targeting changes Wspr saw and whether each was recorded.
+
+### 1.16.23
+The guide keeps up when you play faster than it.
+
+**Fixed**
+- **Steps you do early count right away.** The guide only looked at the step on its card, so towers you placed before "Skip wave 5" weren't counted until that vote was over. Now it checks every step left, four times a second: place, upgrade and sell in any order, and the card says "+2 ahead!".
+- **A vote or speed change for a later wave doesn't hold you up.** Until its wave comes, the card shows the next tower to place or upgrade, and the vote stays under Up next.
+- **Towers placed out of order go to the right step.** With several of the same kind, each tower belongs to the spot it's on, so upgrade steps point at the right one.
+- **Steps no longer vanish.** A tower that's missing from the game's list for a moment (an upgrade swaps its model) doesn't get its steps skipped, and an ability you used early in the match doesn't tick off the same ability many waves later.
+- It keeps counting while it's paused or while you look back at a step, and a placement you skipped still counts if you do it after all.
+- **Recordings keep fast moves.** Upgrading or selling a tower right after placing it could be missing from a recording. Placements the game refused aren't guide steps any more.
 
 ### 1.16.22
 The XWM shows its picture.

@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.16.22"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.20.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -90,17 +90,16 @@ local Cfg = {
 	ToggleKey = "RightShift", UnloadKey = "End", TowerPics = true, Tags = true, Glow = true, SpyLog = false, AutoReplace = false, ReUpgrade = true, ReplaceSold = false,
 	WaveSource = false, PlaceFormat = false, SellFormat = false, AutoAbility = false, AbilityOff = {}, StatusHud = true, HudPos = false, MiniHudPos = false,
 	ARSkip = {}, ARMinCash = {}, UQGroups = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
-	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, BigMinimize = false, DevMode = false, UpgradeQueue = true, ChainAbilities = true, ReplayWaves = true, LoadAfterTeleport = true,
+	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, BigMinimize = false, DevMode = false, UpgradeQueue = true, ChainAbilities = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
-	ReplaySkips = true, ReplaySkipTiming = true, ReplaySpeed = true, ReplayActs = true, ReplaySkipMissing = true, ReplayCatchUp = true, ReplayGiveUp = 30, ReplayGap = 0, AutoPlay = false, AutoPlayMap = true,
-	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideKey = "RightBracket",
+	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, PlanPos = false, GuideKey = "RightBracket",
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
-	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, JoinFollowAuto = false, MapVote = false, MapScreen = false, MapVip = false, AutoLobby = false, FarmOn = false, PlayOnce = false, AutoAlso = {}, FarmRun = false, FarmMaxMatches = 0, FarmMaxHours = 0, FarmMaxLosses = 0, FarmWrongMap = "Stay", AutoEquip = true, EquipCall = false, UnequipCall = false, EquipOK = false, InvOpen = false,
+	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, AutoLobby = false, EquipCall = false, UnequipCall = false, InvOpen = false,
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
-local FLEX = { MapScreen = "table", PlayOnce = "table", FarmRun = "table", EquipCall = "table", UnequipCall = "table", EquipOK = "table", InvOpen = "table", AbilityBarPos = "table", GuidePos = "table", AutoPlay = "string", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
+local FLEX = { EquipCall = "table", UnequipCall = "table", InvOpen = "table", AbilityBarPos = "table", GuidePos = "table", PlanPos = "table", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
 local LISTS = { AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
@@ -190,6 +189,12 @@ function Store.Load()
 			if type(data) ~= "table" then error("not a settings table") end
 			for k, v in pairs(data) do
 				if Store.Accept(k, v) then Cfg[k] = v else Store.Skipped = (Store.Skipped or 0) + 1 end
+			end
+			-- before 1.17 a farm switched these on to play strategies by itself. Nothing plays by itself any more, so
+			-- they go off with it: else Wspr would keep joining matches nobody plays
+			if data.FarmOn == true or (data.JoinFollowAuto == true and type(data.AutoPlay) == "string") then
+				Cfg.AutoJoin, Cfg.AutoLobby = false, false
+				Store.WasFarming = true
 			end
 		end
 	end)
@@ -1729,6 +1734,7 @@ AR.Queue = {}                                    -- towers waiting to be re-plac
 AR.Sold = {}                                     -- [tostring(hash)] = time of a sell call
 AR.LastSell = -math.huge
 AR.Tpl = nil                                     -- learned placement call
+AR.Aims = {}                                     -- [tostring(hash)] = the call that last set its targeting (yours)
 AR.UpJobs = {}                                   -- re-upgrades in progress (shown on the Auto-replace page)
 AR.Stats = { Replaced = 0, Died = 0, Sold = 0, Upgrades = 0 }
 AR.Hist = {}                                     -- [tostring(hash)] = { path, path, ... } from your upgrade clicks
@@ -1975,7 +1981,7 @@ function AR.Reupgrade(q, e)
 					end
 					if not path then break end
 				elseif hist and hist[idx] then
-					path = hist[idx]            -- level unreadable: replay your old clicks in order
+					path = hist[idx]            -- level unreadable: go through your old clicks in order
 				else
 					break
 				end
@@ -2357,7 +2363,6 @@ function UQ.Step()
 		return 0.2
 	end
 	if AR.PlacingFirst() or AR.UpBusy() then q.Why = "waiting - auto-replace goes first" return 1 end
-	if SR.WantsCash() then q.Why = "waiting - the replay needs the cash first" return 1 end
 	local lv = AR.ParseLevel(cur.Level)
 	if not lv then q.Why = "can't read its level" return 2 end
 	local path
@@ -2458,6 +2463,8 @@ App.Maps = {
 		"Western", "Borderlands", "Military Base", "Pond", "Grasslands", "Calamity", "Factorium", "Hellspire", "Ragnarok",
 		"Arctic Research Base", "Fortress Snowlyn", "Retro Road", "Cart Ride Into A Zombie", "Evil Obby", "Slime City",
 		"Shattered Moon", "Robot Contingency", "Northforge",
+		-- new (not on the wiki's list yet)
+		"Crossroads",
 		-- removed
 		"Carrier",
 	},
@@ -2623,24 +2630,27 @@ function SR.OnPlace(name, raw, rot)
 		table.insert(R.Pending, { Step = step.I, Name = name, Pos = pos, T = os.clock() })
 	end
 end
--- a tower Wspr placed itself (a replay): it's known already, so it's tied to its step straight away
-function SR.OnPlaced(e, name, raw, rot)
-	if not (e and e.Hash ~= nil) then return end
-	for _, R in ipairs(SR.Recorders()) do
-		local step = SR.Add(R, { K = "place", Tower = name, Pos = AR.Enc(raw), Rot = rot })
-		R.ByHash[tostring(e.Hash)] = step.I
+-- which recorded placement a tower is. You can upgrade or sell one before the next look at the towers has matched
+-- it to its placement: look right away then, or that move would be missing from the recording
+function SR.RefOf(R, h)
+	local ref = R.ByHash[tostring(h)]
+	if not ref and #R.Pending > 0 and not R.Before[tostring(h)] then
+		pcall(Reg.Rebuild)
+		pcall(SR.Track)
+		ref = R.ByHash[tostring(h)]
 	end
+	return ref
 end
 function SR.OnUpgrade(h, path, levels)
 	for _, R in ipairs(SR.Recorders()) do
-		-- a tower that isn't part of this recording (a teammate's, or not matched yet) is left out
-		local ref = R.ByHash[tostring(h)]
+		-- a tower that isn't part of this recording (a teammate's) is left out
+		local ref = SR.RefOf(R, h)
 		if ref then for _ = 1, levels or 1 do SR.Add(R, { K = "upgrade", Ref = ref, Path = path }) end end
 	end
 end
 function SR.OnSell(h)
 	for _, R in ipairs(SR.Recorders()) do
-		local ref = R.ByHash[tostring(h)]
+		local ref = SR.RefOf(R, h)
 		if ref then
 			SR.Add(R, { K = "sell", Ref = ref })
 			R.ByHash[tostring(h)] = nil
@@ -2658,7 +2668,7 @@ function SR.OnSkip(w)
 		end
 	end
 end
--- game speed (1.5x...). A replay sends these calls again, so only calls that are clearly about the game speed are
+-- game speed (1.5x...). The guide asks you to do them again, so only calls that are clearly about the game speed are
 -- kept, and never one whose remote sounds like buying, trading or anything to do with towers
 SR.SPEED_WORDS = { "speed", "timescale", "fastforward" }
 SR.NEVER_WORDS = { "buy", "purchase", "trade", "gift", "robux", "shop", "product", "redeem", "code", "spin", "crate", "reward",
@@ -2745,10 +2755,6 @@ function SR.BuiltinSpeed(path, args)
 		return args[1] and 1.5 or 0.5
 	end
 	return nil
-end
--- alone in the match: the speed changes at once (no vote)
-function SR.IsSolo()
-	return #S.Players:GetPlayers() <= 1
 end
 -- the value a speed call sets: the speed picked (0.5 / 1.5), else its first number or true / false
 function SR.SpeedValue(args, path)
@@ -2888,7 +2894,6 @@ function SR.Remap(old, new)
 			R.ByHash[tostring(new)] = ref
 		end
 	end
-	if SR.OnRemap then SR.OnRemap(old, new) end
 	if GD.On then pcall(GD.OnRemap, old, new) end
 end
 -- tie each recorded placement to the tower that appeared for it (same type, same spot, just placed)
@@ -2899,23 +2904,27 @@ function SR.Track()
 			local p = R.Pending[i]
 			if now - p.T > 15 then
 				table.remove(R.Pending, i)
+				if R.Rec.Steps[p.Step] then R.Rec.Steps[p.Step].Failed = true end   -- the game refused it: the guide leaves it out
 				if R == SR.M then Con.Log("WARN", "strategy recorder: no tower appeared for step " .. p.Step .. " (" .. p.Name .. ")") end
 			else
+				-- the nearest one: with several placed quickly side by side, the first one found can be its neighbour
+				local best, bd = nil, 4
 				for _, e in ipairs(Reg.List) do
 					if e.Mine and e.Hash ~= nil and not R.ByHash[tostring(e.Hash)] and not R.Before[tostring(e.Hash)] then
 						local pos = D.Pivot(e.M)
-						if pos and AR.Flat(pos, p.Pos) < 4 and (AR.Key(e.Name) == AR.Key(p.Name) or AR.Flat(pos, p.Pos) < 1.5) then
-							R.ByHash[tostring(e.Hash)] = p.Step
-							table.remove(R.Pending, i)
-							break
-						end
+						local d = pos and AR.Flat(pos, p.Pos)
+						if d and d < bd and (AR.Key(e.Name) == AR.Key(p.Name) or d < 1.5) then best, bd = e, d end
 					end
+				end
+				if best then
+					R.ByHash[tostring(best.Hash)] = p.Step
+					table.remove(R.Pending, i)
 				end
 			end
 		end
 	end
 end
--- towers you already have become the first steps, so a recording started mid-match still replays whole
+-- towers you already have become the first steps, so a recording started mid-match is still whole
 function SR.TakeStart(R)
 	local have = 0
 	for _, e in ipairs(Reg.List) do
@@ -3028,8 +3037,8 @@ function SR.Delete(rec)
 	if i then table.remove(SR.Saved, i) SR.Write() end
 end
 -- TOWER ACTIONS: abilities and tower options you click (an Aviator's flight path, targeting, an ability) are
--- recorded as "act" steps: the call the game was sent, with the tower swapped for "this step's tower". A
--- replay sends the same call to the tower that step placed. Only calls that carry one of your towers count,
+-- recorded as "act" steps: the call the game was sent, with the tower swapped for "this step's tower", so the
+-- guide knows it when you do it again. Only calls that carry one of your towers count,
 -- never anything about buying, trading, chat or moderation, and never place / upgrade / sell (steps of their own)
 SR.ACT_NEVER = { "buy", "purchase", "trade", "gift", "robux", "shop", "product", "redeem", "code", "spin", "crate", "reward",
 	"chat", "report", "kick", "ban", "admin", "teleport", "place", "upgrade", "sell", "skip", "speed", "timescale", "vote" }
@@ -3039,20 +3048,99 @@ function SR.ActOk(name)
 	return true
 end
 -- the argument that is one of your towers: its index, the tower's hash, and whether it's the model itself.
--- A small whole number only counts as the first argument (it could be a choice like "2" otherwise)
-function SR.TowerArg(args)
+-- A small whole number only counts as the first argument (it could be a choice like "2" otherwise). any: take one
+-- anywhere, for a call that's certainly about a tower
+function SR.TowerArg(args, any)
 	for i = 1, math.min(args.n or #args, 8) do
 		local v = args[i]
 		if typeof(v) == "Instance" then
 			for _, e in ipairs(Reg.List) do
 				if e.Mine and e.Hash ~= nil and e.M and (e.M == v) then return i, tostring(e.Hash), true end
 			end
-		elseif (type(v) == "string" or type(v) == "number") and (type(v) == "string" or i == 1 or math.abs(v) >= 100) then
+		elseif (type(v) == "string" or type(v) == "number") and (type(v) == "string" or i == 1 or any or math.abs(v) >= 100) then
 			local e = AR.FindByHash(v)
 			if e and e.Mine then return i, tostring(e.Hash), false end
 		end
 	end
 	return nil
+end
+-- TARGETING (First, Last, Strongest...): a tower action too, but one that stays set. Its call is told by its name
+function SR.IsAim(name)
+	local l = string.lower(string.match(tostring(name or ""), "([^%.]+)$") or "")
+	if string.find(l, "ability", 1, true) or string.find(l, "aim", 1, true) then return false end
+	return string.find(l, "query", 1, true) ~= nil or string.find(l, "target", 1, true) ~= nil
+end
+-- the choice a targeting call sets: its one plain value besides the tower (nil: not a plain targeting choice).
+-- get(i): the call's value number i
+function SR.AimValue(name, n, idx, get)
+	if not SR.IsAim(name) then return nil end
+	local out
+	for i = 1, math.min(tonumber(n) or 0, 8) do
+		if i ~= idx then
+			local v = get(i)
+			local ok = (type(v) == "string" and v ~= "" and #v <= 30) or (type(v) == "number" and v % 1 == 0 and v >= 0 and v <= 20)
+			if ok and out == nil then out = v elseif v ~= nil then return nil end
+		end
+	end
+	return out
+end
+function SR.AimOfStep(s)
+	if type(s) ~= "table" or s.K ~= "act" then return nil end
+	return SR.AimValue(s.Remote, s.N, s.Idx, function(i)
+		local x = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)])
+		if type(x) ~= "table" or x.t == "nil" then return nil end
+		if x.t == "v" then return x.v end
+		return x
+	end)
+end
+-- the game's own names for its targeting choices, from its Enums: { [1] = "First", ... }
+function SR.AimNames()
+	if SR.AimList then return SR.AimList end
+	local g = AR.Game()
+	local enums = g and g.Enums
+	if type(enums) ~= "table" then return {} end
+	local best, score
+	pcall(function()
+		for key, t in pairs(enums) do
+			if type(key) == "string" and type(t) == "table" then
+				local names, hits = {}, 0
+				for k, v in pairs(t) do
+					local name, num
+					if type(k) == "string" and type(v) == "number" then name, num = k, v
+					elseif type(k) == "number" and type(v) == "string" then name, num = v, k end
+					if name then
+						names[num] = name
+						for _, w in ipairs({ "first", "last", "strong", "weak", "close", "far", "random" }) do
+							if string.find(string.lower(name), w, 1, true) then hits += 1 break end
+						end
+					end
+				end
+				-- told by what's in it (First, Last and one more at least), not by what the game calls the list
+				if hits >= 3 and hits > (score or 0) then best, score, SR.AimFrom = names, hits, key end
+			end
+		end
+	end)
+	SR.AimList = best
+	return best or {}
+end
+function SR.AimText(v)
+	if type(v) == "string" then return v end
+	local name = SR.AimNames()[v]
+	return name and tostring(name) or ("option " .. tostring(v))
+end
+-- what a tower action step does, in words
+function SR.ActText(s)
+	local aim = SR.AimOfStep(s)
+	if aim ~= nil then return "Targeting: " .. SR.AimText(aim) end
+	return tostring(s.Label or "tower action")
+end
+-- targeting calls seen lately and what became of them, for the report
+SR.AimLog = {}
+function SR.NoteAim(name, args, what)
+	local parts = {}
+	for i = 1, math.min(args.n or #args, 8) do parts[i] = U.Fmt(args[i]) end
+	table.insert(SR.AimLog, tostring(name) .. "(" .. table.concat(parts, ", ") .. "): " .. what)
+	if #SR.AimLog > 8 then table.remove(SR.AimLog, 1) end
 end
 -- "FlightPattern Figure8" from the call's plain values (the tower left out)
 function SR.ActLabel(name, args, idx)
@@ -3067,16 +3155,26 @@ function SR.ActLabel(name, args, idx)
 	end
 	return string.sub(tostring(name) .. (#parts > 0 and ("  " .. table.concat(parts, " ")) or ""), 1, 80)
 end
--- a call from the hook (or a replay): true when it was a tower action, so nothing else looks at it
-function SR.OnAct(remote, method, args, fromReplay)
+-- a call from the hook: true when it was a tower action, so nothing else looks at it
+function SR.OnAct(remote, method, args)
 	if not SR.ActOk(remote.Name) then return false end
 	local n = args.n or #args
 	if n == 0 or n > 8 then return false end
+	local isAim = SR.IsAim(remote.Name)
 	local idx, h, model = SR.TowerArg(args)
-	if not idx then return false end
-	if GD.On and not fromReplay then pcall(GD.OnAct, h, remote:GetFullName()) end
-	-- Wspr's own auto abilities aren't part of your plan (auto ability does them again on replay)
-	local at = not fromReplay and AB.AutoFired[h]
+	if not idx and isAim then idx, h, model = SR.TowerArg(args, true) end
+	if not idx then
+		if isAim then
+			SR.NoteAim(remote.Name, args, "none of your towers is in it")
+			Con.Log("WARN", "targeting not recorded: " .. remote.Name .. " (none of your towers is in the call)")
+		end
+		return false
+	end
+	local aim = SR.AimValue(remote.Name, n, idx, function(i) return args[i] end)
+	if GD.On then pcall(GD.OnAct, h, remote:GetFullName(), aim) end
+	-- Wspr's own auto abilities aren't part of your plan (auto ability does them again by itself)
+	-- (they never change a tower's targeting: that's always you, however close to one it is)
+	local at = not isAim and AB.AutoFired[h]
 	if at and os.clock() - at < 1.5 then return true end
 	local enc = {}
 	for i = 1, n do
@@ -3086,42 +3184,43 @@ function SR.OnAct(remote, method, args, fromReplay)
 			local x = AR.Enc(args[i])
 			if not x then
 				Con.Log("INFO", "not recorded: " .. remote.Name .. " (argument " .. i .. " can't be saved)")
+				if isAim then SR.NoteAim(remote.Name, args, "value " .. i .. " can't be saved") end
 				return true
 			end
 			enc[i] = x
 		end
 	end
 	local label = SR.ActLabel(remote.Name, args, idx)
+	-- auto-replace gives a tower that died its targeting back
+	if aim ~= nil then AR.Aims[tostring(h)] = { K = "act", Remote = remote:GetFullName(), N = n, Args = enc, Idx = idx, Model = model or nil, Label = label } end
 	local any = false
 	for _, R in ipairs(SR.Recorders()) do
-		local ref = R.ByHash[h]
+		local ref = SR.RefOf(R, h)
 		if ref then
-			SR.Add(R, { K = "act", Ref = ref, Remote = remote:GetFullName(), Method = method, N = n, Args = enc, Idx = idx, Model = model or nil, Label = label })
+			local path = remote:GetFullName()
+			-- clicking through First, Last, Strongest... to the one you want: only where you end up is a step
+			local last = R.Rec.Steps[#R.Rec.Steps]
+			local now = os.clock() - (R.Rec.Started or os.clock())
+			if aim ~= nil and last and last.K == "act" and last.Ref == ref and last.Remote == path and SR.AimOfStep(last) ~= nil
+				and now - (last.T or 0) < 4 then
+				last.Method, last.N, last.Args, last.Idx, last.Label = method, n, enc, idx, label
+				last.T = math.floor(now * 10 + 0.5) / 10
+				R.Rev += 1
+				SR.Rev = (SR.Rev or 0) + 1
+			else
+				SR.Add(R, { K = "act", Ref = ref, Remote = path, Method = method, N = n, Args = enc, Idx = idx, Model = model or nil, Label = label })
+			end
 			any = true
 		end
 	end
-	if any and not fromReplay then Con.Log("INFO", "recorded tower action: " .. label) end
+	if isAim then
+		SR.NoteAim(remote.Name, args, any and "recorded" or (#SR.Recorders() == 0 and "nothing was recording" or "that tower isn't in the recording"))
+	end
+	if any then Con.Log("INFO", "recorded tower action: " .. (aim ~= nil and ("targeting " .. SR.AimText(aim) .. "  ·  ") or "") .. label) end
 	return true
 end
--- the ability of a step's tower that the call names (by one of its text values), so a replay can wait for it
-function SR.ActAbility(e, s)
-	local hnd = type(e.Obj) == "table" and rawget(e.Obj, "AbilityHandler")
-	local abs = type(hnd) == "table" and rawget(hnd, "Abilities")
-	if type(abs) ~= "table" then return nil end
-	local want = {}
-	for i = 1, math.min(tonumber(s.N) or 0, 8) do
-		local x = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)])
-		if type(x) == "table" and x.t == "v" and type(x.v) == "string" then want[AR.Key(x.v)] = true end
-	end
-	for key, ab in pairs(abs) do
-		if type(ab) == "table" then
-			for _, nm in ipairs({ key, rawget(ab, "Name"), rawget(ab, "DisplayName") }) do
-				if type(nm) == "string" and want[AR.Key(nm)] then return ab, tostring(rawget(ab, "DisplayName") or nm) end
-			end
-		end
-	end
-	return nil
-end
+-- send a tower action again, to this tower (auto-replace giving a tower its targeting back). It isn't part of your
+-- plan, so no recording keeps it
 function SR.SendAct(s, e, h)
 	local inst = game
 	for part in string.gmatch(tostring(s.Remote or ""), "[^%.]+") do inst = inst and inst:FindFirstChild(part) end
@@ -3139,34 +3238,14 @@ function SR.SendAct(s, e, h)
 	end
 	if not idx or args[idx] == nil then return false, "its tower can't be found" end
 	local method = inst:IsA("RemoteFunction") and "InvokeServer" or "FireServer"
-	pcall(SR.OnAct, inst, method, args, true)   -- the battle log keeps it (Wspr's own calls skip the hook)
 	task.spawn(function()
 		Perf.Sent()
-		AR.MarkOwn(inst, args, "replay")
+		AR.MarkOwn(inst, args, "auto-replace")
 		local ok, err = pcall(inst[method], inst, table.unpack(args, 1, n))
 		AR.Own = nil
-		if not ok then Con.Log("WARN", "replay: " .. tostring(s.Label or inst.Name) .. ": " .. tostring(err)) end
+		if not ok then Con.Log("WARN", "auto-replace: " .. tostring(s.Label or inst.Name) .. ": " .. tostring(err)) end
 	end)
 	return true
-end
-function SR.DoAct(P, s, cur)
-	if not Cfg.ReplayActs then return SR.SkipStep(P, "repeating abilities and tower options is off", true) end
-	local e, h = SR.StepTower(P, s, cur)
-	if not e then
-		if h == "wait" then P.Why = "waiting for its tower to be put back" return 1 end
-		P.Gone[s.Ref] = true
-		return SR.SkipStep(P, "its tower (step " .. s.Ref .. ") is gone")
-	end
-	-- an ability on cooldown: wait for it (up to 20 seconds, then send it anyway)
-	local ab, abName = SR.ActAbility(e, s)
-	if ab and not AB.Ready(ab) and os.clock() - cur.Since < 20 then
-		P.Why = "waiting for " .. tostring(abName) .. " to be ready"
-		return 0.5
-	end
-	local ok, why = SR.SendAct(s, e, h)
-	if not ok then return SR.SkipStep(P, why, true) end
-	P.Why = tostring(e.Name) .. ": " .. tostring(s.Label or "tower action")
-	return SR.NextStep(P)
 end
 -- "Place Farm", "Upgrade Farm (step 3) path 1", "Sell Farm (step 3)", "Vote to skip the wave", "Game speed: 1.5x"
 function SR.Describe(rec, s)
@@ -3175,7 +3254,7 @@ function SR.Describe(rec, s)
 	if s.K == "upgrade" then return "Upgrade " .. towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. ")  path " .. tostring(s.Path) end
 	if s.K == "sell" then return "Sell " .. towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. ")" end
 	if s.K == "skip" then return "Vote to skip the wave" end
-	if s.K == "act" then return towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. "): " .. tostring(s.Label or "tower action") end
+	if s.K == "act" then return towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. "): " .. SR.ActText(s) end
 	if s.K == "speed" then
 		local args = { n = tonumber(s.N) or 0 }
 		for i = 1, args.n do local e = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)]) if type(e) == "table" then args[i] = AR.Dec(e) end end
@@ -3184,692 +3263,11 @@ function SR.Describe(rec, s)
 	return tostring(s.K)
 end
 
---// ----------------------------------------------------------
---// STRATEGY REPLAY
---// ----------------------------------------------------------
--- Plays a saved strategy back in the order it was recorded, one step at a time. A step waits for its wave (when
--- following the waves) and for the game's own checks (cash, tower limits, the spot), then is sent once and
--- checked: a placement counts once its tower shows up, an upgrade once the level changes, a sell once the tower
--- is gone. Each tower placed is tied to the step that placed it, so later steps find it by step, never by hash.
--- A step that can't be done is skipped after a while, along with the later steps for the same tower.
-SR.Play = nil
-function SR.Playing()
-	local P = SR.Play
-	return P ~= nil and (P.State == "running" or P.State == "paused")
-end
--- the running replay's next place / upgrade is waiting for cash: the upgrade queue holds so it doesn't spend it
--- first (auto-replace still goes before both). Paused or stopped replays don't hold anything
-function SR.WantsCash()
-	local P = SR.Play
-	return P ~= nil and P.State == "running" and P.CashAt ~= nil
-end
-function SR.MapDiffers(rec)
-	local now = SR.MapName()
-	return rec.Map ~= nil and rec.Map ~= "unknown map" and now ~= "unknown map" and not App.Maps.Same(rec.Map, now), now
-end
-function SR.Begin(rec)
-	if SR.Playing() then return false, "a replay is already running" end
-	if GD.On then pcall(GD.Stop) end   -- the replay does the steps itself
-	if SR.Recording then return false, "stop recording first" end
-	if type(rec) ~= "table" or type(rec.Steps) ~= "table" or #rec.Steps == 0 then return false, "this strategy has no steps" end
-	if not (AR.Tpl or AR.DefaultTpl()) then return false, "Wspr doesn't know how to place towers here yet: place one tower by hand first" end
-	SR.Play = {
-		Rec = rec, I = 1, Map = {}, Bound = {}, Want = {}, Skipped = {}, Gone = {}, Later = {}, Done = 0, SkipCount = 0, Placed = 0,
-		State = "running", Started = os.clock(), Why = "starting", LimitHit = {}, Missing = {},
-	}
-	SR.PlayRev = (SR.PlayRev or 0) + 1
-	-- started partway (or after a restart): the towers you already have count as the first place steps of their kind
-	if Cfg.ReplayCatchUp then
-		local okC, n = pcall(SR.CatchUp, SR.Play)
-		if okC and n > 0 then
-			Con.Log("INFO", "replay: using " .. U.Plural(n, "tower") .. " you already have")
-			App.Flash("Replay: using " .. U.Plural(n, "tower") .. " you already have. Steps they've done are passed.", T.Good)
-		end
-	end
-	Con.Log("INFO", "replay: started " .. rec.Name .. " (" .. #rec.Steps .. " steps, " .. (Cfg.ReplayWaves and "following the waves" or "as fast as cash allows") .. ")")
-	Con.Event("info", "Replaying " .. rec.Name)
-	return true
-end
--- pair the towers you have now with the strategy's place steps of the same kind: the first steps of that kind,
--- each with your nearest tower of it (not only one on the exact spot). Their upgrades already bought pass at once
-function SR.CatchUp(P)
-	local byType, n = {}, 0
-	for _, e in ipairs(Reg.List) do
-		if e.Mine and e.Hash ~= nil and e.Name and e.M and not AR.Gone[e.M] and not AR.Limbo[e.M] and not P.Bound[tostring(e.Hash)] then
-			local k = AR.Key(e.Name)
-			byType[k] = byType[k] or {}
-			table.insert(byType[k], { E = e, P = D.Pivot(e.M) })
-		end
-	end
-	for k, free in pairs(byType) do
-		local open = {}
-		for i, st in ipairs(P.Rec.Steps) do
-			if #open >= #free then break end
-			if st.K == "place" and AR.Key(st.Tower) == k then
-				local raw = type(st.Pos) == "table" and AR.Dec(st.Pos)
-				local pos = typeof(raw) == "CFrame" and raw.Position or raw
-				if typeof(pos) == "Vector3" then table.insert(open, { I = i, S = st, Pos = pos, Raw = raw }) end
-			end
-		end
-		local left = {}
-		for i, x in ipairs(open) do left[i] = x end
-		for _ = 1, #open do
-			local bi, bj, bd = nil, nil, math.huge
-			for i, x in pairs(left) do
-				for j, f in pairs(free) do
-					local d = f.P and AR.Flat(f.P, x.Pos) or 1e6
-					if d < bd then bi, bj, bd = i, j, d end
-				end
-			end
-			if not bi then break end
-			local x, f = left[bi], free[bj]
-			SR.Bind(P, x.I, f.E, x.Raw, x.S, false)
-			left[bi], free[bj] = nil, nil
-			n += 1
-		end
-	end
-	return n
-end
-function SR.Pause()
-	local P = SR.Play
-	if P and P.State == "running" then P.State, P.Why = "paused", "paused" SR.PlayRev = (SR.PlayRev or 0) + 1 end
-end
-function SR.Resume()
-	local P = SR.Play
-	if P and P.State == "paused" then P.State, P.Why = "running", "resuming" SR.PlayRev = (SR.PlayRev or 0) + 1 end
-end
-function SR.Halt()
-	local P = SR.Play
-	if not SR.Playing() then return end
-	P.State, P.Why = "stopped", "stopped at step " .. P.I .. " of " .. #P.Rec.Steps
-	SR.PlayRev = (SR.PlayRev or 0) + 1
-	Con.Log("INFO", "replay: " .. P.Why)
-	Con.Event("info", "Stopped replaying " .. P.Rec.Name .. " at step " .. P.I .. " of " .. #P.Rec.Steps)
-end
-function SR.NextStep(P)
-	P.Done += 1
-	P.I += 1
-	P.Cur = nil
-	P.CashAt = nil
-	SR.PlayRev = (SR.PlayRev or 0) + 1
-	local gap = tonumber(Cfg.ReplayGap) or 0
-	return gap > 0 and gap or 0.05
-end
--- how long a step may keep failing before it's skipped (Replay settings; 0 = never)
-function SR.GiveUp()
-	local g = tonumber(Cfg.ReplayGiveUp) or 30
-	return g > 0 and g or math.huge
-end
-function SR.InLoadout(name)
-	if #AR.Loadout == 0 then return true end   -- not found yet: can't tell
-	for _, n in ipairs(AR.Loadout) do if AR.Key(n) == AR.Key(name) then return true end end
-	return false
-end
--- quiet: the later steps of a tower that was skipped or is gone (one notice for the tower is enough)
-function SR.SkipStep(P, why, quiet)
-	local s = P.Rec.Steps[P.I]
-	P.Skipped[P.I] = why
-	P.SkipCount += 1
-	local text = "skipped step " .. P.I .. " (" .. (s and SR.Describe(P.Rec, s) or "?") .. "): " .. why
-	Con.Log("INFO", "replay: " .. text)
-	if not quiet then
-		Con.Event("warn", "Replay " .. text)
-		App.Flash("Replay " .. text, T.Warn)
-	end
-	P.I += 1
-	P.Cur = nil
-	P.CashAt = nil
-	SR.PlayRev = (SR.PlayRev or 0) + 1
-	return 0.05
-end
--- a tower of yours of this type standing on the spot that no step has claimed yet
-function SR.FreeTowerAt(P, pos, name, radius)
-	local best, bd
-	for _, e in ipairs(Reg.List) do
-		if e.Mine and e.Hash ~= nil and not P.Bound[tostring(e.Hash)] and not AR.Gone[e.M] and not AR.Limbo[e.M] then
-			local p = D.Pivot(e.M)
-			local d = p and AR.Flat(p, pos)
-			if d and d < (radius or 1.5) and (AR.Key(e.Name) == AR.Key(name) or d < 1) and (not bd or d < bd) then best, bd = e, d end
-		end
-	end
-	return best
-end
--- tie a tower to the step that placed it. placed: Wspr placed it, so hand auto-replace the exact spot too
-function SR.Bind(P, i, e, raw, s, placed)
-	P.Map[i] = e.Hash
-	P.Bound[tostring(e.Hash)] = i
-	local lv = AR.ParseLevel(e.Level)
-	local want = {}
-	for p = 1, (lv and #lv or 2) do want[p] = 0 end
-	P.Want[i] = want
-	if placed then
-		local k = AR.Known[e.M]
-		if not k then
-			k = { M = e.M }
-			AR.Known[e.M] = k
-		end
-		k.PlaceName, k.Raw, k.PlacePos, k.Rot = s.Tower, raw, (typeof(raw) == "CFrame" and raw.Position or raw), s.Rot
-	end
-end
--- auto-replace put a tower back: it has a new hash but it's still the same step
-function SR.OnRemap(old, new)
-	local P = SR.Play
-	if not P then return end
-	local i = P.Bound[tostring(old)]
-	if i then
-		P.Bound[tostring(old)] = nil
-		P.Bound[tostring(new)] = i
-		P.Map[i] = new
-	end
-end
+-- auto-replace is putting this tower back right now
 function SR.BeingReplaced(h)
 	if AR.Placing and Hash.Same(AR.Placing.OldHash, h) then return true end
 	for _, q in ipairs(AR.Queue) do if Hash.Same(q.OldHash, h) then return true end end
 	return false
-end
--- the step's tower, or nil + what to do: "wait" (auto-replace is putting it back) or "gone"
-function SR.StepTower(P, s, cur)
-	local h = P.Map[s.Ref]
-	if h == nil then return nil, "gone" end
-	local e = AR.FindByHash(h)
-	if e then return e, h end
-	if SR.BeingReplaced(h) then cur.Since = os.clock() return nil, "wait" end
-	-- it may have just died: give auto-replace a moment to notice before writing it off
-	if Cfg.AutoReplace and os.clock() - cur.Since < 15 then return nil, "wait" end
-	return nil, "gone"
-end
-function SR.DoPlace(P, s, cur)
-	local raw = AR.Dec(s.Pos)
-	local pos = typeof(raw) == "CFrame" and raw.Position or raw
-	if typeof(pos) ~= "Vector3" then return SR.SkipStep(P, "no spot was saved for it") end
-	-- a tower you already had was given this step when the replay started: nothing to place
-	if P.Map[P.I] ~= nil then
-		if AR.FindByHash(P.Map[P.I]) or SR.BeingReplaced(P.Map[P.I]) then return SR.NextStep(P) end
-		P.Bound[tostring(P.Map[P.I])], P.Map[P.I] = nil, nil   -- it's gone since: place it as recorded
-	end
-	-- already standing there (you placed it, it showed up late, or you restarted the replay): use it
-	local have = SR.FreeTowerAt(P, pos, s.Tower)
-	if have then
-		SR.Bind(P, P.I, have, raw, s, cur.Sent)
-		if cur.Sent then
-			P.Placed += 1
-			pcall(SR.OnPlaced, have, s.Tower, raw, s.Rot)
-		end
-		return SR.NextStep(P)
-	end
-	if Cfg.ReplaySkipMissing and not cur.Sent and not SR.InLoadout(s.Tower) then
-		local k = AR.Key(s.Tower)
-		local quiet = P.Missing[k]   -- one notice per tower is enough
-		P.Missing[k] = true
-		return SR.SkipStep(P, s.Tower .. " isn't in your loadout", quiet)
-	end
-	if cur.Hold and os.clock() < cur.Hold then P.Why = "placed, waiting for it to show up" return 0.5 end
-	if cur.Sent and cur.Tries >= 3 then return SR.SkipStep(P, "the game took it but the tower never showed up") end
-	local ok, why = AR.CanPlace(s.Tower)
-	local lk = AR.Key(s.Tower)
-	if not ok and why and string.find(why, "limit", 1, true) then
-		-- the game's limit (your team already has the most of it, or the tower limit): skipped after a few
-		-- seconds, with its upgrades. More of that kind are skipped at once while the limit holds
-		cur.LimitAt = cur.LimitAt or os.clock()
-		if P.LimitHit[lk] or os.clock() - cur.LimitAt >= 4 then
-			local quiet = P.LimitHit[lk]
-			P.LimitHit[lk] = true
-			return SR.SkipStep(P, why, quiet)
-		end
-		P.Why = why .. " - skipping it in " .. math.ceil(4 - (os.clock() - cur.LimitAt)) .. "s"
-		return 0.5
-	end
-	if ok then P.LimitHit[lk] = nil end
-	if not ok then
-		if string.find(why, "cash", 1, true) then
-			cur.Since = os.clock()   -- waiting for cash never counts towards giving up
-			P.CashAt = os.clock()    -- and the upgrade queue holds until it's placed
-			P.Why = why
-			return 0.5
-		end
-		if os.clock() - cur.Since > SR.GiveUp() then return SR.SkipStep(P, why) end
-		P.Why = why
-		return 1
-	end
-	local q = { Name = s.Tower, PlaceName = s.Tower, Raw = raw, Pos = pos, Rot = s.Rot, For = "replay" }
-	if AR.SpotOk(q, AR.Spot(q)) == false then
-		if os.clock() - cur.Since > SR.GiveUp() then return SR.SkipStep(P, "its spot stayed blocked") end
-		P.Why = "spot taken - waiting for it to clear"
-		return 1
-	end
-	cur.Tries += 1
-	P.CashAt = nil
-	P.Why = "placing " .. s.Tower
-	local before = AR.Snapshot()
-	local tpl = AR.Tpl or AR.DefaultTpl()
-	local okP, res = AR.Place(q)
-	if okP and tpl and tpl.Method == "FireServer" then res = true end   -- a RemoteEvent never answers
-	local t0, placed = os.clock(), nil
-	repeat
-		task.wait(0.25)
-		pcall(Reg.Fresh)
-		placed = AR.NewNear(pos, before, 2.5, s.Tower) or SR.FreeTowerAt(P, pos, s.Tower, 1)
-	until placed or not Live.Alive or os.clock() - t0 > ((okP and res) and 6 or 1.5)
-	if placed then
-		SR.Bind(P, P.I, placed, raw, s, true)
-		P.Placed += 1
-		pcall(SR.OnPlaced, placed, s.Tower, raw, s.Rot)
-		return SR.NextStep(P)
-	end
-	if okP and res then
-		-- the game said yes: give the tower time to show up before ever placing again (no doubles)
-		cur.Sent, cur.Hold = true, os.clock() + 10
-		P.Why = "placed, waiting for it to show up"
-		return 0.5
-	end
-	cur.Refused += 1
-	if cur.Refused >= 3 then return SR.SkipStep(P, okP and "the game refused it 3 times" or ("error: " .. tostring(res))) end
-	P.Why = "the game refused it - trying again"
-	return 2
-end
-function SR.DoUpgrade(P, s, cur)
-	local e, h = SR.StepTower(P, s, cur)
-	if not e then
-		if h == "wait" then P.Why = "waiting for its tower to be put back" return 1 end
-		P.Gone[s.Ref] = true
-		return SR.SkipStep(P, "its tower (step " .. s.Ref .. ") is gone")
-	end
-	local lv = AR.ParseLevel(e.Level)
-	if not lv then
-		if os.clock() - cur.Since > 20 then return SR.SkipStep(P, "can't read its level") end
-		P.Why = "can't read its level"
-		return 1
-	end
-	local want = P.Want[s.Ref] or {}
-	P.Want[s.Ref] = want
-	local target = (want[s.Path] or 0) + 1
-	-- it already has this level (you bought it, the upgrade queue did, or auto-replace re-upgraded it): done
-	if (lv[s.Path] or 0) >= target then
-		want[s.Path] = target
-		return SR.NextStep(P)
-	end
-	local can, why = AR.UpCheck(e.Obj, e.Name, s.Path)
-	if can == false then
-		if string.find(string.lower(tostring(why)), "cash", 1, true) then P.CashAt = os.clock() end
-		P.Why = why
-		return 0.5
-	end
-	P.CashAt = nil
-	P.Why = "upgrading " .. e.Name .. " path " .. s.Path
-	local before = e.Level
-	AR.Upgrade(h, s.Path, "replay")
-	local t0 = os.clock()
-	repeat
-		task.wait(0.3)
-		local okL, l = pcall(Hash.ObjLevel, e.Obj)
-	until not Live.Alive or (okL and l ~= nil and l ~= before) or os.clock() - t0 > ((type(e.Obj) == "table" and okL) and 4 or 1.2)
-	pcall(Reg.Rebuild)
-	local after = AR.FindByHash(h)
-	if after and after.Level ~= nil and after.Level ~= before then
-		AR.NoteUpgrade(h, s.Path)
-		pcall(SR.OnUpgrade, h, s.Path, 1)
-		local lv2 = AR.ParseLevel(after.Level)
-		if lv2 and (lv2[s.Path] or 0) >= target then
-			want[s.Path] = target
-			return SR.NextStep(P)
-		end
-		return 0.1
-	end
-	if can == true then
-		cur.Refused += 1
-		if cur.Refused >= 4 then return SR.SkipStep(P, "the game didn't take path " .. s.Path .. " (it may be maxed)") end
-		P.Why = "the game didn't take it - trying again"
-		return 2
-	end
-	cur.Misses += 1
-	P.CashAt = os.clock()
-	P.Why = "waiting for cash"
-	return math.min(2 + cur.Misses, 8)
-end
-function SR.DoSell(P, s, cur)
-	local e, h = SR.StepTower(P, s, cur)
-	if not e then
-		if h == "wait" then P.Why = "waiting for its tower to be put back" return 1 end
-		return SR.NextStep(P)   -- already gone: nothing to sell
-	end
-	if cur.Tries >= 3 then return SR.SkipStep(P, "the game didn't sell it") end
-	cur.Tries += 1
-	P.Why = "selling " .. e.Name
-	local okS, err = AR.Sell(h, "replay")
-	if not okS then return SR.SkipStep(P, tostring(err)) end
-	local t0 = os.clock()
-	repeat
-		task.wait(0.25)
-		pcall(Reg.Fresh)
-	until not AR.FindByHash(h) or not Live.Alive or os.clock() - t0 > 4
-	if not AR.FindByHash(h) then
-		pcall(SR.OnSell, h)
-		P.Bound[tostring(h)] = nil
-		P.Map[s.Ref] = nil
-		return SR.NextStep(P)
-	end
-	P.Why = "the game didn't sell it yet - trying again"
-	return 2
-end
--- vote to skip this wave, unless auto skip does the voting or you / Wspr already voted
-function SR.SendSkip(w)
-	if not Cfg.ReplaySkips or Cfg.AutoSkip then return end
-	if w and (VS.Done[w] or VS.YouVoted[w]) then return end
-	VS.Send(w)
-	if w then VS.Done[w] = true end
-end
--- send a recorded game speed call again (only ever a game speed call, see SR.SpeedOk). true + the speed, or false + why
-function SR.SendSpeed(s)
-	if not Cfg.ReplaySpeed then return true, "off" end
-	local args = { n = math.clamp(tonumber(s.N) or 0, 0, 8) }
-	for i = 1, args.n do
-		local e = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)])
-		if type(e) == "table" then args[i] = AR.Dec(e) end
-	end
-	-- recorded in solo, played in a party (or the other way): use that mode's call for the same speed
-	local path, switched = tostring(s.Remote or ""), false
-	local speed = SR.BuiltinSpeed(path, args)
-	if type(speed) == "number" then
-		if SR.IsSolo() and path == SR.SPEED_PARTY then
-			path, args, switched = SR.SPEED_SOLO, { n = 2, true, speed > 1 }, true
-		elseif not SR.IsSolo() and path == SR.SPEED_SOLO then
-			path, args, switched = SR.SPEED_PARTY, { n = 1, speed > 1 }, true
-		end
-	end
-	local inst = game
-	for part in string.gmatch(path, "[^%.]+") do inst = inst and inst:FindFirstChild(part) end
-	if not (inst and inst ~= game and (inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction"))) then return false, "the game speed call isn't in this game" end
-	if not SR.SpeedOk(inst.Name, args, inst:GetFullName()) then return false, "that isn't a game speed call" end
-	local method = inst:IsA("RemoteFunction") and "InvokeServer" or "FireServer"
-	pcall(SR.OnRemoteCall, inst, method, args)   -- the battle log keeps it (Wspr's own calls skip the hook)
-	-- then vote for it: the vote saved with the step, else the one you taught Wspr for this call
-	local f = SR.SpeedFmt()
-	local vote = (not switched and type(s.Vote) == "table" and s.Vote) or (f and f.Vote and path == f.Choice.Remote and f.Vote)
-		or (path == SR.SPEED_PARTY and SR.SPEED_VOTE) or nil
-	if vote then task.delay(math.clamp(tonumber(vote.Gap) or 1.5, 0.5, 5), function() if Live.Alive then pcall(SR.SendVote, vote) end end) end
-	task.spawn(function()
-		Perf.Sent()
-		AR.MarkOwn(inst, args, "replay")
-		local ok, err = pcall(inst[method], inst, table.unpack(args, 1, args.n))
-		AR.Own = nil
-		if not ok then Con.Log("WARN", "replay: game speed: " .. tostring(err)) end
-	end)
-	return true, SR.SpeedText(SR.SpeedValue(args, path)) .. (switched and (SR.IsSolo() and " (solo)" or " (party vote)") or "")
-end
--- vote for a speed change (the call saved with it)
-function SR.SendVote(v)
-	local inst = game
-	for part in string.gmatch(tostring(v.Remote or ""), "[^%.]+") do inst = inst and inst:FindFirstChild(part) end
-	if not (inst and inst ~= game and (inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction"))) then return false end
-	local args = { n = math.clamp(tonumber(v.N) or 0, 0, 8) }
-	for i = 1, args.n do
-		local e = type(v.Args) == "table" and (v.Args[i] or v.Args[tostring(i)])
-		if type(e) == "table" then args[i] = AR.Dec(e) end
-	end
-	if not SR.VoteOk(inst:GetFullName(), inst.Name, args) then return false end
-	local method = inst:IsA("RemoteFunction") and "InvokeServer" or "FireServer"
-	Perf.Sent()
-	AR.MarkOwn(inst, args, "replay")
-	local ok, err = pcall(inst[method], inst, table.unpack(args, 1, args.n))
-	AR.Own = nil
-	if not ok then Con.Log("WARN", "replay: speed vote: " .. tostring(err)) end
-	return ok
-end
--- a recorded skip vote: once the game's skip vote is open (when it shows one)
--- the moment a skip vote was recorded at, in this match: when that many seconds of its wave have passed.
--- nil: go when the vote opens (no timing saved, or the wave's start wasn't seen)
-function SR.SkipDue(rec, s)
-	local wt = SR.StepWT(rec, s)
-	local w = tonumber((App.Data or {}).Wave)
-	if not (wt and wt > 0 and SR.WaveSure and SR.WaveAt and w and w == s.Wave and w == SR.WaveNow) then return nil end
-	return SR.WaveAt + wt
-end
-function SR.DoSkip(P, s, cur)
-	local due = Cfg.ReplaySkipTiming and SR.SkipDue(P.Rec, s)
-	if due and os.clock() < due then
-		cur.Since = os.clock()
-		P.Why = "skip vote in " .. math.ceil(due - os.clock()) .. "s (" .. SR.Clock(SR.StepWT(P.Rec, s)) .. " into the wave, like the recording)"
-		return 0.25
-	end
-	local w = tonumber((App.Data or {}).Wave)
-	if Cfg.ReplaySkips and not Cfg.AutoSkip and not (w and (VS.Done[w] or VS.YouVoted[w])) then
-		local okP, prompts = pcall(VS.Prompts)
-		if okP and #prompts > 0 and not VS.PromptUp(prompts) and os.clock() - cur.Since < 25 then
-			P.Why = "waiting for the skip vote"
-			return 0.5
-		end
-	end
-	SR.SendSkip(w)
-	return SR.NextStep(P)
-end
-function SR.DoSpeed(P, s)
-	local ok, res = SR.SendSpeed(s)
-	if not ok then return SR.SkipStep(P, res, true) end
-	P.Why = "game speed " .. res
-	return SR.NextStep(P)
-end
--- not following the waves: skip votes and speed changes that weren't due yet wait here, so the steps after them
--- carry on. Each one goes once its wave comes (a skip vote only on its own wave: a passed one is dropped)
-function SR.RunLater(P)
-	if not P.Later or #P.Later == 0 then return end
-	local w = tonumber((App.Data or {}).Wave)
-	if not w then return end
-	local keep = {}
-	for _, idx in ipairs(P.Later) do
-		local st = P.Rec.Steps[idx]
-		local due = st and st.K == "skip" and Cfg.ReplaySkipTiming and SR.SkipDue(P.Rec, st)
-		if due and os.clock() < due then
-			table.insert(keep, idx)   -- its moment in the wave hasn't come yet
-		elseif st and type(st.Wave) == "number" and w >= st.Wave then
-			if st.K == "speed" then pcall(SR.SendSpeed, st) elseif w == st.Wave then pcall(SR.SendSkip, w) end
-		elseif st then
-			table.insert(keep, idx)
-		end
-	end
-	P.Later = keep
-end
--- one step. Returns how long to wait before the next one
-function SR.PlayStep()
-	local P = SR.Play
-	if not P or P.State ~= "running" then return 0.5 end
-	-- started in the voting room: the steps wait for the map (looked at until it's ready once, then never again).
-	-- Ready: out of the room, and the map is known or a wave is counting. A map Wspr can't name doesn't hold it
-	-- forever: after 3 minutes out of the room it goes anyway
-	if not P.MapReady then
-		local okU, up = pcall(App.MV.ScreenUp)
-		if okU and up then
-			P.OutAt = nil
-			P.Why = "waiting for the map - still in the voting room"
-			return 1
-		end
-		P.OutAt = P.OutAt or os.clock()
-		local okM, mapName = pcall(SR.MapName)
-		local known = (okM and mapName ~= "unknown map") or tonumber((App.Data or {}).Wave) ~= nil
-		if not known and os.clock() - P.OutAt < 180 then
-			P.Why = "waiting for the map to load"
-			return 1
-		end
-		P.MapReady = true
-		if P.Cur then P.Cur.Since = os.clock() end
-	end
-	pcall(SR.RunLater, P)
-	local rec = P.Rec
-	local s = rec.Steps[P.I]
-	if not s and P.Later and #P.Later > 0 then
-		local nxt = rec.Steps[P.Later[1]]
-		P.Why = "every step done - a skip vote / speed change is waiting for wave " .. tostring(nxt and nxt.Wave or "?")
-		return 0.5
-	end
-	if not s then
-		P.State, P.Why = "done", "finished"
-		SR.PlayRev = (SR.PlayRev or 0) + 1
-		local text = "Finished replaying " .. rec.Name .. "  ·  " .. U.Plural(P.Done, "step") .. (P.SkipCount > 0 and (", " .. P.SkipCount .. " skipped") or "")
-		Con.Log("INFO", "replay: " .. text)
-		Con.Event("info", text)
-		App.Flash(text, T.Good)
-		return 0.5
-	end
-	local cur = P.Cur
-	if not cur or cur.I ~= P.I then
-		cur = { I = P.I, Since = os.clock(), Tries = 0, Refused = 0, Misses = 0 }
-		P.Cur = cur
-	end
-	if s.K == "upgrade" or s.K == "sell" or s.K == "act" then
-		if type(s.Ref) ~= "number" or P.Skipped[s.Ref] or P.Gone[s.Ref] then return SR.SkipStep(P, "its tower (step " .. tostring(s.Ref) .. ") isn't there", true) end
-	end
-	-- skip votes and game speed always wait for their own wave (even when not following the waves), and a skip
-	-- vote whose wave has passed is dropped: voting now would skip a different wave
-	if s.K == "skip" or s.K == "speed" then
-		local w = tonumber((App.Data or {}).Wave)
-		if type(s.Wave) == "number" and not s.Start and w then
-			if w < s.Wave then
-				if not Cfg.ReplayWaves then
-					table.insert(P.Later, P.I)   -- not following the waves: it waits on the side, the next steps go on
-					P.I += 1
-					P.Cur = nil
-					SR.PlayRev = (SR.PlayRev or 0) + 1
-					return 0.05
-				end
-				cur.Since = os.clock()
-				P.Why = "waiting for wave " .. s.Wave
-				return 0.5
-			end
-			if s.K == "skip" and w > s.Wave then return SR.SkipStep(P, "its wave has passed", true) end
-		end
-		if s.K == "skip" then return SR.DoSkip(P, s, cur) end
-		return SR.DoSpeed(P, s)
-	end
-	-- replacing dead towers comes first
-	if AR.PlacingFirst() or AR.UpBusy() then P.Why = "waiting - auto-replace goes first" return 1 end
-	-- following the waves: nothing before the wave it was done in. Towers you already had when the recording
-	-- started were placed before that wave, so they go as soon as you can afford them
-	if Cfg.ReplayWaves and not s.Start and type(s.Wave) == "number" then
-		local w = tonumber((App.Data or {}).Wave)
-		if w and w < s.Wave then
-			cur.Since = os.clock()
-			P.Why = "waiting for wave " .. s.Wave
-			return 0.5
-		end
-	end
-	if s.K == "place" then return SR.DoPlace(P, s, cur) end
-	if s.K == "upgrade" then return SR.DoUpgrade(P, s, cur) end
-	if s.K == "sell" then return SR.DoSell(P, s, cur) end
-	if s.K == "act" then return SR.DoAct(P, s, cur) end
-	return SR.SkipStep(P, "unknown step type " .. tostring(s.K), true)
-end
--- AUTO-PLAY: the strategy you marked Auto starts by itself when a match starts (only on its own map, if set)
--- Play pressed in the lobby: that strategy, for the next match only (its mode was joined, its map is voted for).
--- Stale after 15 minutes, so a join that never happened doesn't play it some later day
-function SR.OnceName()
-	local o = Cfg.PlayOnce
-	if type(o) ~= "table" or type(o.Name) ~= "string" then return nil end
-	if os.time() - (tonumber(o.At) or 0) > 900 then return nil end
-	return o.Name
-end
--- the strategy this match is for: Play from the lobby first, else the first Auto one
-function SR.FarmName()
-	return SR.OnceName() or (Cfg.AutoPlay or nil)
-end
--- THE FARM SET: Auto can be on several strategies, one per map. Cfg.AutoPlay is the first (its mode is the one
--- auto join joins), Cfg.AutoAlso the others. In the voting room Wspr votes for any of their maps on the boards
--- (fewer CHANGE MAPS), and the match plays the one for the map that loaded
-function SR.AutoNames()
-	local out = {}
-	if type(Cfg.AutoPlay) == "string" then table.insert(out, Cfg.AutoPlay) end
-	for _, n in ipairs(type(Cfg.AutoAlso) == "table" and Cfg.AutoAlso or {}) do
-		if type(n) == "string" and not table.find(out, n) then table.insert(out, n) end
-	end
-	return out
-end
-function SR.IsAuto(name) return table.find(SR.AutoNames(), name) ~= nil end
-function SR.ByName(name)
-	SR.Load()
-	for _, r in ipairs(SR.Saved) do if r.Name == name then return r end end
-	return nil
-end
--- Auto on / off for one strategy: on adds it at the end (the first stays first); off takes it out
-function SR.SetAuto(name, on)
-	local names = SR.AutoNames()
-	local i = table.find(names, name)
-	if on and not i then table.insert(names, name) elseif not on and i then table.remove(names, i) end
-	Cfg.AutoPlay = names[1] or false
-	Cfg.AutoAlso = { table.unpack(names, 2) }
-	Store.Save()
-end
--- the difficulty a strategy was played on ("Easy"), nil when it doesn't say
-function SR.ModeOfRec(r)
-	local m = (type(r.Join) == "string" and r.Join) or (type(r.Mode) == "string" and r.Mode ~= "" and r.Mode) or nil
-	return m and AJ.ModeOf(m) or nil
-end
-function SR.KnowsMap(r) return type(r.Map) == "string" and r.Map ~= "" and r.Map ~= "unknown map" end
--- the strategies that fit this match: Play from the lobby is the only one; else the Auto ones played on the
--- difficulty auto join joined (one that doesn't say fits any; none fitting: all of them)
-function SR.MatchRecs(once)
-	once = once or SR.OnceName()
-	local recs = {}
-	for _, n in ipairs(once and { once } or SR.AutoNames()) do
-		local r = SR.ByName(n)
-		if r then table.insert(recs, r) end
-	end
-	if once or #recs < 2 then return recs end
-	local joined = BL.JoinNow()
-	local want = joined and AJ.ModeOf(joined) or nil
-	if not want then return recs end
-	local out = {}
-	for _, r in ipairs(recs) do
-		local m = SR.ModeOfRec(r)
-		if not m or m == want then table.insert(out, r) end
-	end
-	return #out > 0 and out or recs
-end
-function SR.AutoPlayLoop()
-	local t0 = os.clock()
-	while Live.Alive and os.clock() - t0 < 60 do
-		task.wait(2)
-		if not SR.FarmName() or SR.Playing() or SR.Recording then return end
-		if App.MV.Pending() or App.MV.ScreenUp() then t0 = os.clock() continue end   -- still in the voting room: wait for the map
-		local now = SR.MapName()
-		-- wait for the map to be known (up to 20s) so the map check means something
-		if now ~= "unknown map" or os.clock() - t0 > 20 then
-			local onceName = SR.OnceName()
-			if onceName then Cfg.PlayOnce = false Store.Save() end   -- once: this match only
-			local once = onceName ~= nil
-			local recs = SR.MatchRecs(onceName)
-			if #recs == 0 then Con.Log("WARN", "auto-play: no saved strategy is called " .. tostring(onceName or Cfg.AutoPlay)) return end
-			-- the one for this map; on an unknown map the first; on another map none (unless the map check is off)
-			local rec
-			if now ~= "unknown map" then
-				for _, r in ipairs(recs) do if SR.KnowsMap(r) and App.Maps.Same(r.Map, now) then rec = r break end end
-				if not rec then for _, r in ipairs(recs) do if not SR.KnowsMap(r) then rec = r break end end end
-			end
-			if not rec and (now == "unknown map" or not Cfg.AutoPlayMap) then rec = recs[1] end
-			if not rec then
-				local maps = {}
-				for _, r in ipairs(recs) do table.insert(maps, tostring(r.Map)) end
-				Con.Event("info", (#recs == 1 and ("Auto-play: " .. recs[1].Name .. " is for " .. maps[1]) or ("Auto-play: no Auto strategy is for " .. now .. " (" .. table.concat(maps, ", ") .. ")"))
-					.. ", this is " .. now .. " - not playing")
-				if Cfg.FarmOn and not once then U.Safe("farm wrong map", App.FarmWrongMap, now) end
-				return
-			end
-			local ok, why = SR.Begin(rec)
-			if ok then
-				App.Flash((once and "Play: replaying " or "Auto-play: replaying ") .. rec.Name, T.Good)
-			else
-				Con.Log("WARN", "auto-play: " .. tostring(why))
-			end
-			return
-		end
-	end
-end
-function SR.PlayLoop()
-	while Live.Alive do
-		local ok, wait = pcall(SR.PlayStep)
-		if not ok then
-			Con.Log("WARN", "replay: " .. tostring(wait))
-			wait = 2
-		end
-		task.wait(type(wait) == "number" and wait or 0.5)
-	end
 end
 
 --// ----------------------------------------------------------
@@ -3943,7 +3341,11 @@ function SR.Export(rec)
 			table.insert(steps, { "a", s.Ref, s.Remote, s.Method, tonumber(s.N) or 0, args, tonumber(s.Idx) or 1, w, s.Model and 1 or 0, s.Label or "" })
 		end
 	end
-	local data = { v = 1, n = rec.Name, m = rec.Map, o = rec.Mode, j = rec.Join, l = type(rec.Loadout) == "table" and rec.Loadout or nil, w = rec.Waves or 0, c = rec.Created or "", s = steps }
+	local notes
+	for i, s in ipairs(rec.Steps) do
+		if type(s.Note) == "string" and s.Note ~= "" then notes = notes or {} table.insert(notes, { i, s.Note }) end
+	end
+	local data = { v = 1, q = notes, d = App.Planner.PackWorld(GD.CleanWorld(rec), "S"), n = rec.Name, m = rec.Map, o = rec.Mode, j = rec.Join, l = type(rec.Loadout) == "table" and rec.Loadout or nil, w = rec.Waves or 0, c = rec.Created or "", s = steps }
 	return SR.CODE_PREFIX .. SR.B64(S.HttpService:JSONEncode(data))
 end
 -- a code -> a strategy ready to save, or nil + why
@@ -4078,6 +3480,15 @@ function SR.Decode(code)
 	local waves = 0
 	for _, s in ipairs(rec.Steps) do if s.Wave and s.Wave > waves then waves = s.Wave end end
 	rec.Waves = waves
+	-- the notes on its steps, and what's drawn on the map for them
+	for _, q in ipairs(type(data.q) == "table" and data.q or {}) do
+		local s = type(q) == "table" and num(q[1]) and rec.Steps[q[1]]
+		if s then s.Note = GD.CleanNote(q[2]) end
+	end
+	if type(data.d) == "table" then
+		rec.World = App.Planner.UnpackWorld(data.d, "S")
+		rec.World = GD.CleanWorld(rec)
+	end
 	return rec
 end
 function SR.Import(code)
@@ -4101,8 +3512,8 @@ end
 --// BATTLE LOG  (every match, recorded by itself)
 --// ----------------------------------------------------------
 -- From the moment Wspr loads in a match: the map, the mode, the date, how long it ran, your loadout, the game
--- speed, every wave (with your cash and base health), every place / upgrade / sell (yours, the upgrade queue's and
--- a replay's), skip votes, and how it ended. The match being played is saved to Wspr_battle_now.json every few
+-- speed, every wave (with your cash and base health), every place / upgrade / sell (yours and the upgrade
+-- queue's), skip votes, and how it ended. The match being played is saved to Wspr_battle_now.json every few
 -- seconds (a match usually ends with a teleport, with no warning); the next time Wspr loads, it's filed with the
 -- others in Wspr_battles.json, which keeps the last few. Any battle can be saved as a strategy, then played back
 -- or shared as a code like any other.
@@ -5579,19 +4990,6 @@ function AJ.Join(label)
 	end)
 	return true
 end
--- what auto join joins: what you picked, or (Follow the Auto-play strategy) that strategy's mode, the way you picked
-function AJ.Target()
-	local name = SR.OnceName() or (Cfg.JoinFollowAuto and Cfg.AutoPlay)   -- Play from the lobby always follows its strategy
-	if not name then return Cfg.JoinPick end
-	SR.Load()
-	local mode, join
-	for _, r in ipairs(SR.Saved) do if r.Name == name then mode, join = r.Mode, r.Join end end
-	if type(join) == "string" and AJ.Get(join) then return join end   -- Matchmaking / Party / Solo as it was played
-	if type(mode) ~= "string" or mode == "" then return Cfg.JoinPick end
-	if AJ.Get(mode) and AJ.WayOf(mode) == AJ.WayOf(Cfg.JoinPick) then return mode end
-	local label = AJ.LabelFor(AJ.WayOf(Cfg.JoinPick), AJ.ModeOf(mode))
-	return AJ.Get(label) and label or Cfg.JoinPick
-end
 function AJ.Reset()
 	AJ.CountFrom, AJ.Sent, AJ.Tries, AJ.Cancelled, AJ.StopWhy = os.clock(), nil, 0, false, nil
 end
@@ -5667,7 +5065,7 @@ function AJ.Step()
 	end
 	if AJ.Teleporting then AJ.Why = "teleporting..." return end
 	if App.EQ and App.EQ.Busy then AJ.Why = "equipping the strategy's towers first" return end
-	local label = AJ.Target()
+	local label = Cfg.JoinPick
 	local way = AJ.WayOf(label)
 	local wait = AJ.WAIT[way] or 30
 	if AJ.Sent and not AJ.Cancelled then
@@ -6201,6 +5599,28 @@ end
 function AR.FindPlaced(q, before, radius)
 	return AR.NewNear(q.Pos, before, radius, q.Name) or (AR.Key(q.PlaceName) ~= AR.Key(q.Name) and AR.NewNear(q.Pos, before, radius, q.PlaceName)) or nil
 end
+-- a replacement starts on the game's default targeting: set what the old tower was on, a moment after it's placed.
+-- It's kept for the new tower straight away, so one that dies again first still passes it on
+function AR.RestoreAim(oldHash, e)
+	if oldHash == nil or e.Hash == nil then return end
+	local old, new = tostring(oldHash), tostring(e.Hash)
+	local aim = AR.Aims[old]
+	if not aim or old == new then return end
+	AR.Aims[old], AR.Aims[new] = nil, aim
+	task.delay(0.5, function()
+		if not Live.Alive or AR.Aims[new] ~= aim then return end   -- you've already set it yourself
+		local now = AR.FindByHash(new)
+		if not now then return end
+		local ok, why = SR.SendAct(aim, now, now.Hash)
+		local text = SR.AimText(SR.AimOfStep(aim))
+		if ok then
+			Con.Log("INFO", "auto-replace: " .. tostring(now.Name) .. " targeting set back to " .. text)
+			Con.Event("info", tostring(now.Name) .. " targeting set back to " .. text)
+		else
+			Con.Log("WARN", "auto-replace: couldn't set targeting back to " .. text .. " (" .. tostring(why) .. ")")
+		end
+	end)
+end
 -- a queue entry got its tower: claim it, hand it this spot's placement info and the old target, re-upgrade
 function AR.Adopt(q, e, how)
 	local idx = table.find(AR.Queue, q)
@@ -6215,6 +5635,7 @@ function AR.Adopt(q, e, how)
 	k.Target, k.THist = q.Levels, q.Hist
 	if e.Hash ~= nil then AR.Targets[tostring(e.Hash)] = { Target = q.Levels, THist = q.Hist } end
 	if q.OldHash ~= nil and e.Hash ~= nil then pcall(SR.Remap, q.OldHash, e.Hash) end
+	pcall(AR.RestoreAim, q.OldHash, e)
 	AR.Stats.Replaced += 1
 	Con.Log("HASH", "replaced " .. q.Name .. (how and (" (" .. how .. ")") or ""))
 	Con.Event("replaced", "Replaced " .. q.Name)
@@ -6267,14 +5688,6 @@ function AR.SpotOk(q, pos)
 	if ok then return res == true end
 	return nil
 end
--- TDX's own placement call, PlaceTower:InvokeServer(os.clock(), towerName, position, rotation). Only replay falls
--- back on it, when no placement has been seen yet (auto-replace waits to learn the real one from you)
-function AR.DefaultTpl()
-	local rem = S.ReplicatedStorage:FindFirstChild("Remotes")
-	local r = rem and rem:FindFirstChild("PlaceTower")
-	if not (r and (r:IsA("RemoteFunction") or r:IsA("RemoteEvent"))) then return nil end
-	return { Remote = r, Method = r:IsA("RemoteFunction") and "InvokeServer" or "FireServer", Args = { n = 4, 0, "", Vector3.zero, 0 }, Time = 1, Name = 2, Pos = 3, Rot = 4 }
-end
 -- the sell call: learned from your own sells (and kept in Wspr.json), else the game's remote with "sell" in its name
 function AR.SellCall()
 	local t = AR.SellTpl
@@ -6318,23 +5731,8 @@ function AR.LearnSell(remote, method, args)
 		Store.Save()
 	end
 end
--- sell one of your towers (auto-replace is told first, so it never puts a sold tower back)
-function AR.Sell(h, who)
-	local t = AR.SellCall()
-	if not t then return false, "sell remote not found" end
-	local args = table.clone(t.Args)
-	args[t.Hash] = h
-	if (args.n or 0) < t.Hash then args.n = t.Hash end
-	AR.Sold[tostring(h)] = os.clock()
-	local fn = t.Method == "InvokeServer" and t.Remote.InvokeServer or t.Remote.FireServer
-	Perf.Sent()
-	AR.MarkOwn(t.Remote, args, who)
-	local res = table.pack(pcall(fn, t.Remote, table.unpack(args, 1, args.n)))
-	AR.Own = nil
-	return table.unpack(res, 1, res.n)
-end
 function AR.Place(q)
-	local tpl = AR.Tpl or (q.For == "replay" and AR.DefaultTpl()) or nil
+	local tpl = AR.Tpl
 	local r = tpl and tpl.Remote
 	if not r or not r.Parent then return false, "placement remote missing" end
 	local args = table.clone(tpl.Args)
@@ -6349,7 +5747,7 @@ function AR.Place(q)
 	if tpl.Rot and q.Rot ~= nil then args[tpl.Rot] = q.Rot end
 	local fn = tpl.Method == "InvokeServer" and r.InvokeServer or r.FireServer
 	Perf.Sent()
-	AR.MarkOwn(r, args, q.For or "replace")
+	AR.MarkOwn(r, args, "replace")
 	local res = table.pack(pcall(fn, r, table.unpack(args, 1, args.n)))
 	AR.Own = nil
 	return table.unpack(res, 1, res.n)
@@ -6483,192 +5881,12 @@ function AR.PlaceOne(q)
 end
 
 --// ----------------------------------------------------------
---// MAP VOTE  (the voting room after joining a mode, same server as the map: 4 map cards with Vote, Ready, a vote for new maps, and for VIP a
---// button to choose any map with a search box). Taught once by pressing those buttons while Wspr watches. Then, with
---// a strategy set to Auto-play, Wspr votes for that strategy's map: on a card already -> vote + Ready; else VIP:
---// choose it, search it, pick it (it lands on the left card) -> vote + Ready; else vote for new maps and look again
+--// GAME SCREENS  (finding and pressing the game's own buttons; knowing the voting room when it's up)
 --// ----------------------------------------------------------
-App.MV = { Rerolls = 0, MAX_REROLL = 150, Why = nil }   -- CHANGE MAPS has no limit in the game: 150 is only a stop for a map name that never matches
+App.MV = {}
 do
 local MV = App.MV
-MV.STAGES = {
-	{ Key = "Change", Say = "press CHANGE MAPS (Skip if none)" },
-	{ Key = "Choose", Say = "press [VIP] OVERRIDE MAP (Skip if no VIP)" },
-	{ Key = "Search", Say = "click the map search box", Box = true },
-	{ Key = "Pick", Say = "click a map in the list" },
-	{ Key = "Vote", Say = "vote for a map: press E at its screen, or click Vote" },
-	{ Key = "Ready", Say = "Ready: click it or press E" },
-}
-function MV.Taught() return type(Cfg.MapScreen) == "table" and Cfg.MapScreen or nil end
--- "Crossroads", "Cross-roads " -> "crossroads"
 function MV.Norm(s) return (string.gsub(string.lower(tostring(s or "")), "[^%w]", "")) end
--- the maps Wspr votes for: the strategy Play was pressed on in the lobby, else the Auto ones (first one first)
-function MV.Targets()
-	local out, seen = {}, {}
-	for _, r in ipairs(SR.MatchRecs()) do
-		local shown = SR.KnowsMap(r) and App.Maps.Display(r.Map)
-		if shown and not seen[MV.Norm(shown)] then
-			seen[MV.Norm(shown)] = true
-			table.insert(out, shown)   -- the name the boards show (and VIP types)
-		end
-	end
-	return out
-end
--- the map VIP chooses, and the one named when there's only one: the first
-function MV.Target() return MV.Targets()[1] end
--- "Crossroads isn't" / "none of your 3 maps is" (... on the boards): for the bar and the console
-function MV.SayMaps(maps) return #maps == 1 and (tostring(maps[1]) .. " isn't") or ("none of your " .. #maps .. " maps is") end
--- every piece of text in a frame (its own name too), for finding the map's name on a card
-function MV.Texts(inst)
-	local out = { inst.Name }
-	if inst:IsA("TextLabel") or inst:IsA("TextButton") then table.insert(out, inst.Text) end
-	if inst:IsA("ProximityPrompt") then table.insert(out, inst.ObjectText) table.insert(out, inst.ActionText) end
-	for _, d in ipairs(inst:GetDescendants()) do
-		if #out >= 40 then break end
-		if d:IsA("TextLabel") or d:IsA("TextButton") then table.insert(out, d.Text)
-		elseif d:IsA("ProximityPrompt") then table.insert(out, d.ObjectText) end
-	end
-	return out
-end
-function MV.Has(inst, map)
-	local want = App.Maps.Keys(map)
-	if next(want) == nil then return false end
-	for _, t in ipairs(MV.Texts(inst)) do
-		local plain = string.gsub(tostring(t), "<[^>]+>", "")
-		if want[MV.Norm(plain)] then return true end
-	end
-	return false
-end
--- the game's things at a taught path (any class)
-function MV.Walk(id, depth)
-	local pg = LP:FindFirstChildOfClass("PlayerGui")
-	if not (pg and type(id) == "table" and type(id.Path) == "table" and #id.Path > 0) then return {} end
-	local level = { pg }
-	for i = 1, depth or #id.Path do
-		local nxt = {}
-		for _, inst in ipairs(level) do
-			for _, c in ipairs(inst:GetChildren()) do if c.Name == id.Path[i] then table.insert(nxt, c) end end
-		end
-		level = nxt
-		if #level == 0 then break end
-	end
-	return level
-end
--- the map screens in the world: an E press (a ProximityPrompt) is saved by its place under workspace and its words
-function MV.PromptId(p)
-	local names, cur = {}, p
-	while cur and cur ~= workspace and cur ~= game do
-		table.insert(names, 1, cur.Name)
-		cur = cur.Parent
-	end
-	if cur ~= workspace then return nil end
-	return { Prompt = true, Path = names, Name = p.Name, Action = p.ActionText, Text = "E: " .. tostring(p.ActionText) .. (p.ObjectText ~= "" and (" " .. p.ObjectText) or "") }
-end
--- the taught prompt and the ones like it (the other map screens). deep: search the whole world (slow: now and then)
-function MV.Prompts(id, deep)
-	local base
-	local level = { workspace }
-	for i = 1, #id.Path do
-		local nxt = {}
-		for _, inst in ipairs(level) do
-			for _, c in ipairs(inst:GetChildren()) do if c.Name == id.Path[i] then table.insert(nxt, c) end end
-		end
-		level = nxt
-		if #level == 0 then break end
-	end
-	for _, o in ipairs(level) do if o:IsA("ProximityPrompt") then base = o break end end
-	local all = {}
-	if base then
-		local root = base.Parent
-		for _ = 1, 6 do
-			if not root or root == game then break end
-			all = {}
-			for _, d in ipairs(root:GetDescendants()) do
-				if d:IsA("ProximityPrompt") and d.Name == base.Name and d.ActionText == base.ActionText then table.insert(all, d) end
-			end
-			if #all >= 2 or root == workspace then break end
-			root = root.Parent
-		end
-		if #all == 0 then all = { base } end
-	elseif deep then
-		for _, d in ipairs(workspace:GetDescendants()) do
-			if d:IsA("ProximityPrompt") and d.Name == id.Name and d.ActionText == id.Action then table.insert(all, d) end
-		end
-	end
-	local on = {}
-	for _, p in ipairs(all) do if p.Enabled and p:IsDescendantOf(workspace) and MV.Near(p) then table.insert(on, p) end end
-	return on
-end
--- your character is near this (the voting room and the map are in the same server: once you're moved onto the
--- map, the room's screens are far away). No character yet: counts as near
-function MV.Near(x, radius)
-	local char = LP.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not root then return true end
-	local at = x
-	if at and at:IsA("ProximityPrompt") then at = at.Parent end
-	local pos
-	if at and at:IsA("BasePart") then pos = at.Position
-	elseif at and at:IsA("Attachment") then pos = at.WorldPosition
-	elseif at and at:IsA("Model") then local okP, cf = pcall(function() return at:GetPivot() end) pos = okP and cf.Position or nil end
-	if not pos then return true end
-	return (pos - root.Position).Magnitude <= (radius or 250)
-end
--- a button on screen, or a prompt that can be used
-function MV.Live(x)
-	if not x then return false end
-	if x:IsA("ProximityPrompt") then return x.Enabled and x:IsDescendantOf(workspace) and MV.Near(x) end
-	return VS.Shown(x)
-end
--- press it: a button's click, or a prompt's E (held as long as it asks)
--- walk your character up to a prompt until it's in reach (the room's E only works up close). true once in reach
-function MV.WalkTo(p)
-	local char = LP.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	local at = p.Parent
-	local pos = at and ((at:IsA("BasePart") and at.Position) or (at:IsA("Attachment") and at.WorldPosition)) or nil
-	if not (hum and root and pos) then return true end
-	local reach = math.max(4, (tonumber(p.MaxActivationDistance) or 10) - 2)
-	local function dist() return (pos - root.Position).Magnitude end
-	if dist() <= reach then return true end
-	MV.Why = "walking to the board"
-	local t0 = os.clock()
-	while Live.Alive and dist() > reach and os.clock() - t0 < 10 do
-		-- the floor point in front of the board, on your side of it
-		local flat = Vector3.new(pos.X, root.Position.Y, pos.Z)
-		local dir = root.Position - flat
-		local stand = dir.Magnitude > 0.1 and (flat + dir.Unit * math.min(reach * 0.5, 4)) or flat
-		hum:MoveTo(stand)
-		task.wait(0.3)
-	end
-	return dist() <= reach
-end
-function MV.Act(x)
-	if x:IsA("ProximityPrompt") then
-		if not MV.WalkTo(x) then Con.Log("INFO", "map vote: couldn't get close enough to the board - pressing E anyway") end
-		if typeof(fireproximityprompt) == "function" and pcall(fireproximityprompt, x) then Perf.Sent() return true end
-		local ok = pcall(function()
-			x:InputHoldBegin()
-			task.wait((tonumber(x.HoldDuration) or 0) + 0.05)
-			x:InputHoldEnd()
-		end)
-		if ok then Perf.Sent() end
-		return ok
-	end
-	return MV.Click(x)
-end
--- one taught thing again: a button or a prompt
-function MV.FindOne(id, deep, words)
-	if type(id) == "table" then
-		if id.Prompt then return MV.Prompts(id, deep)[1] end
-		local b = AJ.FindButton(id)
-		if b then return b end
-	end
-	return words and MV.ByWords(words) or nil
-end
--- a button on screen by its words, whatever the counter or icon next to them: "changemaps" finds
--- "🔁 CHANGE MAPS [0/1]", "overridemap" finds "[VIP] OVERRIDE MAP"
 function MV.ByWords(words)
 	local pg = LP:FindFirstChildOfClass("PlayerGui")
 	if not pg then return nil end
@@ -6680,271 +5898,10 @@ function MV.ByWords(words)
 	end
 	return nil
 end
--- "[1/4]" on a button: votes so far, and how many players
-function MV.Count(b)
-	local have, need = string.match(AJ.TextOf(b), "(%d+)%s*/%s*(%d+)")
-	return tonumber(have), tonumber(need)
-end
--- what you vote with in the voting room: the cards' Vote buttons, or the map screens' prompts
-function MV.Voters(id, deep)
-	if type(id) == "table" and id.Prompt then return MV.Prompts(id, deep) end
-	return MV.Cards(id, deep)
-end
--- the Vote buttons of the map cards on screen (the taught one and the ones like it next to it)
--- the taught button by its path only (cheap enough to look twice a second)
-function MV.Quick(id)
-	local first
-	for _, o in ipairs(MV.Walk(id)) do
-		if o:IsA("GuiButton") then
-			if AJ.TextOf(o) == id.Text then return o end
-			first = first or o
-		end
-	end
-	return first
-end
--- deep: also search the whole screen by its text (slow: only now and then)
-function MV.Cards(id, deep)
-	local base = MV.Quick(id) or (deep and AJ.FindButton(id)) or nil
-	if not base then return {} end
-	local name, all = base.Name, {}
-	local root = base.Parent
-	for _ = 1, 5 do
-		if not root then break end
-		all = {}
-		for _, d in ipairs(root:GetDescendants()) do if d.Name == name and d:IsA("GuiButton") then table.insert(all, d) end end
-		if #all >= 2 then break end
-		root = root.Parent
-	end
-	if #all < 2 then all = { base } end
-	local shown = {}
-	for _, b in ipairs(all) do if VS.Shown(b) then table.insert(shown, b) end end
-	return shown
-end
--- the card a Vote button belongs to: the biggest frame around it that holds no other Vote button
-function MV.CardOf(b, all)
-	local card, cur = b, b.Parent
-	for _ = 1, (#all >= 2 and 5 or 2) do   -- one card only: don't climb into the frame that holds every map
-		if not cur or cur == workspace or cur:IsA("LayerCollector") then break end
-		for _, o in ipairs(all) do if o ~= b and o:IsDescendantOf(cur) then return card end end
-		card, cur = cur, cur.Parent
-	end
-	return card
-end
 function MV.Click(b)
 	if App.PressMark then pcall(App.PressMark, b) end
 	return AJ.Press(b)
 end
--- the map is on a card: vote for it, then Ready
--- the room's board showing this map (the 4 boards: a map picture, its NAME in big letters, the difficulty,
--- VOTES: n), and the E prompt that votes for it. The name is drawn by a SurfaceGui on the board (in the world, or
--- in your PlayerGui pointed at the board). Only boards near you count. The E is the one CLOSEST to the board
--- with the name: the first E under a shared folder can be the next board's
-function MV.PromptPos(p)
-	local at = p.Parent
-	if at and at:IsA("BasePart") then return at.Position end
-	if at and at:IsA("Attachment") then return at.WorldPosition end
-	if at and at:IsA("Model") then local ok, cf = pcall(function() return at:GetPivot() end) return ok and cf.Position or nil end
-	return nil
-end
-function MV.Board(map)
-	local want = App.Maps.Keys(map)
-	if next(want) == nil then return nil end
-	local boards, prompts = {}, {}
-	for _, root in ipairs({ LP:FindFirstChildOfClass("PlayerGui"), workspace }) do
-		if root then
-			local n = 0
-			for _, d in ipairs(root:GetDescendants()) do
-				n += 1
-				if n > 60000 then break end
-				if d:IsA("ProximityPrompt") then
-					if d.Enabled and root == workspace and MV.Near(d) then
-						local pos = MV.PromptPos(d)
-						if pos then table.insert(prompts, { P = d, Pos = pos }) end
-					end
-				elseif (d:IsA("TextLabel") or d:IsA("TextButton")) and want[MV.Norm((string.gsub(d.Text, "<[^>]+>", "")))] then
-					local sg = d:FindFirstAncestorOfClass("SurfaceGui") or d:FindFirstAncestorOfClass("BillboardGui")
-					local part = sg and (sg.Adornee or sg.Parent)
-					if part and part:IsA("BasePart") and MV.Near(part) and not table.find(boards, part) then table.insert(boards, part) end
-				end
-			end
-		end
-	end
-	if #boards == 0 then return nil end
-	-- the room's vote prompts say so ("Vote"): when some do, only those
-	local votes = {}
-	for _, q in ipairs(prompts) do
-		if string.find(MV.Norm(q.P.ActionText .. " " .. q.P.ObjectText), "vote", 1, true) then table.insert(votes, q) end
-	end
-	if #votes > 0 then prompts = votes end
-	local best, bestPart, bestD = nil, boards[1], math.huge
-	for _, part in ipairs(boards) do
-		for _, q in ipairs(prompts) do
-			local d = (q.Pos - part.Position).Magnitude
-			if d < bestD then best, bestPart, bestD = q.P, part, d end
-		end
-	end
-	if best then Con.Log("INFO", string.format("map vote: %s's board -> the E %.1f studs from it (%s)", map, bestD, best:GetFullName())) end
-	return best, bestPart
-end
--- a short glow on the board Wspr votes on, so you can see it
-function MV.Glow(part)
-	if not part then return end
-	pcall(function()
-		local h = Instance.new("Highlight")
-		h.Adornee = part:FindFirstAncestorOfClass("Model") or part
-		h.FillColor, h.OutlineColor = T.Accent, T.Accent
-		h.FillTransparency, h.OutlineTransparency = 0.7, 0
-		h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-		h.Parent = workspace.CurrentCamera
-		task.delay(1.4, function() h:Destroy() end)
-	end)
-end
--- the map is on a board / card: vote for it, then Ready
-function MV.VoteFor(map, taught)
-	local pick, part
-	if taught.Vote then
-		local all = MV.Voters(taught.Vote, true)
-		for _, b in ipairs(all) do
-			if MV.Has(b, map) or MV.Has(MV.CardOf(b, all), map) then pick = b break end
-		end
-	end
-	if not pick then pick, part = MV.Board(map) end
-	if not pick then
-		if part then MV.Why = "found " .. map .. "'s board but no E to vote with - teach the vote (Map vote, Teach)" end
-		return false
-	end
-	MV.Why = "voting for " .. map
-	MV.Glow(part or (pick:IsA("ProximityPrompt") and pick.Parent or nil))
-	MV.Act(pick)
-	task.wait(0.8)
-	local ready = MV.FindOne(taught.Ready, true, "ready")
-	if MV.Live(ready) then MV.Act(ready) else ready = nil end
-	MV.Voted = true
-	MV.Why = "voted for " .. map .. (ready and " and pressed Ready" or "")
-	Con.Log("INFO", "map vote: " .. MV.Why)
-	Con.Event("info", "Map vote: " .. MV.Why)
-	return true
-end
--- type into the game's search box (its filter runs on the text changing, or on Enter)
-function MV.Type(box, text)
-	pcall(function() box:CaptureFocus() end)
-	box.Text = text
-	task.wait(0.15)
-	pcall(function() box:ReleaseFocus(true) end)
-end
-function MV.FindBox(id)
-	if type(id) == "table" then
-		for _, o in ipairs(MV.Walk(id)) do if o:IsA("TextBox") then return o end end
-	end
-	-- not taught or renamed: the search box on screen (OVERRIDE MAP just opened it)
-	local pg = LP:FindFirstChildOfClass("PlayerGui")
-	for _, d in ipairs(pg and pg:GetDescendants() or {}) do if d:IsA("TextBox") and VS.Shown(d) then return d end end
-	return nil
-end
--- the map in the VIP list: a button on screen whose name or text is the map's name, exactly
-function MV.FindPick(id, map)
-	local roots = {}
-	if type(id) == "table" and type(id.Path) == "table" then roots = MV.Walk(id, #id.Path - 1) end
-	if #roots == 0 then roots = { LP:FindFirstChildOfClass("PlayerGui") } end
-	for _, r in ipairs(roots) do
-		for _, root in ipairs({ r, r.Parent }) do
-			if root and root ~= game then
-				for _, d in ipairs(root:GetDescendants()) do
-					if d:IsA("GuiButton") and VS.Shown(d) and (App.Maps.Keys(map)[MV.Norm(d.Name)] or MV.Has(d, map)) then return d end
-				end
-			end
-		end
-	end
-	return nil
-end
--- VIP: OVERRIDE MAP, search it, pick it. true once it's picked (then it's on the left board)
-function MV.Vip(map, taught)
-	local c = MV.FindOne(taught.Choose, true, "overridemap")
-	if not MV.Live(c) then return false, "OVERRIDE MAP isn't on screen" end
-	MV.Why = "VIP: choosing " .. map
-	MV.Act(c)
-	task.wait(0.9)
-	local box = MV.FindBox(taught.Search)
-	if box then MV.Type(box, map) task.wait(0.9) end
-	local p = MV.FindPick(taught.Pick, map)
-	if not p then return false, map .. " isn't in the OVERRIDE MAP list" end
-	MV.Click(p)
-	task.wait(1.5)
-	return true
-end
--- VIP is used only while "I have VIP" is on (teaching OVERRIDE MAP switches it on; switched off, the normal way
--- is used even with OVERRIDE MAP taught). Without VIP the button may offer to buy it, so Wspr never presses it then
-function MV.HasVip() return Cfg.MapVip == true end
--- which of the maps is on a board near you (the first one in the list that is): one look through the boards
-function MV.OnBoards(maps, taught)
-	if taught.Vote then
-		local all = MV.Voters(taught.Vote, true)
-		for _, map in ipairs(maps) do
-			for _, b in ipairs(all) do if MV.Has(b, map) or MV.Has(MV.CardOf(b, all), map) then return map end end
-		end
-	end
-	if #maps == 1 then return maps[1] end   -- the vote looks for its board itself
-	local want, seen = {}, {}
-	for _, m in ipairs(maps) do for k in pairs(App.Maps.Keys(m)) do want[k] = want[k] or m end end
-	for _, root in ipairs({ LP:FindFirstChildOfClass("PlayerGui"), workspace }) do
-		if root then
-			local n = 0
-			for _, d in ipairs(root:GetDescendants()) do
-				n += 1
-				if n > 60000 then break end
-				if d:IsA("TextLabel") or d:IsA("TextButton") then
-					local t = MV.Norm((string.gsub(d.Text, "<[^>]+>", "")))
-					if want[t] and not seen[t] then
-						local sg = d:FindFirstAncestorOfClass("SurfaceGui") or d:FindFirstAncestorOfClass("BillboardGui")
-						local part = sg and (sg.Adornee or sg.Parent)
-						if part and part:IsA("BasePart") and MV.Near(part) then seen[want[t]] = true end
-					end
-				end
-			end
-		end
-	end
-	for _, m in ipairs(maps) do if seen[m] then return m end end
-	return nil
-end
-function MV.Run(maps, taught)
-	if type(maps) ~= "table" then maps = { maps } end
-	local map = maps[1]
-	local on = MV.OnBoards(maps, taught)
-	if on and #maps > 1 then Con.Log("INFO", "map vote: " .. on .. " is on the boards (one of your " .. #maps .. " maps)") end
-	if on and MV.VoteFor(on, taught) then return end
-	if MV.HasVip(taught) and not MV.TriedVip then
-		MV.TriedVip = true
-		local ok, why = MV.Vip(map, taught)
-		if ok and MV.VoteFor(map, taught) then return end
-		Con.Log("INFO", "map vote: VIP didn't work (" .. tostring(why or "it didn't show on a board") .. ")")
-	end
-	if MV.Rerolls < MV.MAX_REROLL then
-		local b = MV.FindOne(taught.Change, true, "changemaps")
-		-- with others in the match, new maps need everyone's vote: once Wspr's vote is in and they haven't
-		-- voted, pressing again would only take it back
-		local have, need = nil, nil
-		if b then have, need = MV.Count(b) end
-		if MV.Rerolls > 0 and need and need > 1 and have and have < need then
-			MV.Voted = true
-			MV.Why = MV.SayMaps(maps) .. " on the boards - new maps need everyone's vote (" .. have .. "/" .. need .. ")"
-			Con.Event("warn", "Map vote: " .. MV.Why)
-			return
-		end
-		if MV.Live(b) then
-			MV.Rerolls += 1
-			MV.Why = MV.SayMaps(maps) .. " on the boards - CHANGE MAPS (" .. MV.Rerolls .. ")"
-			MV.SeenAt = os.clock()   -- still working on it: the 4-minute stop counts from the last new set
-			MV.Act(b)
-			task.wait(3)   -- the new boards come in
-			return
-		end
-	end
-	MV.Voted = true   -- nothing else to try: leave the vote to the players (auto-play won't start on another map)
-	MV.Why = MV.SayMaps(maps) .. " on the boards" .. (MV.Rerolls > 0 and (" after " .. U.Plural(MV.Rerolls, "new set")) or "") .. " - not voting"
-		.. (MV.Rerolls >= MV.MAX_REROLL and " (does the strategy's map name match the board's?)" or "")
-	Con.Event("warn", "Map vote: " .. MV.Why)
-end
--- the room's own signs, untaught: the MAP VOTING title, CHANGE MAPS, OVERRIDE MAP (a second's answer is reused)
 function MV.RoomSigns()
 	local now = os.clock()
 	if MV.SignAt and now - MV.SignAt < 1 then return MV.SignWas end
@@ -6962,179 +5919,15 @@ function MV.RoomSigns()
 	MV.SignWas = found ~= nil
 	return MV.SignWas
 end
--- you're in the voting room (joined a mode, the map isn't up yet): nothing in the match has started, so a replay
--- must not place anything. Known from the room's signs, or the taught vote's screens near you
-function MV.ScreenUp()
-	if Live.Lobby then return false end
-	if MV.Up and not MV.Done then return true end
-	local taught = MV.Taught()
-	if taught and taught.Vote and #MV.Voters(taught.Vote, false) > 0 then return true end
-	return MV.RoomSigns()
+-- put text in one of the game's boxes, as if typed
+function MV.Type(box, text)
+	pcall(function() box:CaptureFocus() end)
+	box.Text = text
+	task.wait(0.15)
+	pcall(function() box:ReleaseFocus(true) end)
 end
--- in the voting room and Wspr is (or will be) voting there: auto-play waits for the map
-function MV.Pending()
-	return (Cfg.MapVote or SR.OnceName() ~= nil) and MV.Up and not MV.Done and true or false
-end
--- twice a second in a match
-function MV.Step()
-	if MV.Teaching then MV.TeachTick() return end
-	if Live.Lobby or MV.Done or not (Cfg.MapVote or SR.OnceName()) then MV.Up = false return end   -- Play from the lobby always votes
-	local taught = MV.Taught() or {}
-	local deep = os.clock() - (MV.DeepAt or 0) > 4
-	if deep then MV.DeepAt = os.clock() end
-	local up = taught.Vote ~= nil and #MV.Voters(taught.Vote, deep) > 0
-	if not up then up = MV.RoomSigns() end
-	if not up then
-		MV.Up = false
-		if MV.Seen then
-			MV.Done, MV.Why = true, MV.Voted and MV.Why or "left the voting room"
-			-- the vote folded the window: bring it back for the match
-			if MV.Min then MV.Min = nil if App.Minimized then App.Restore() end end
-		elseif os.clock() - Live.Start > 120 then
-			MV.Done, MV.Why = true, "no voting room this match"
-		else
-			MV.Why = "waiting for the voting room"
-		end
-		return
-	end
-	-- stuck in the voting room (a party that never votes): stop after 4 minutes so auto-play isn't held forever
-	MV.SeenAt = MV.SeenAt or os.clock()
-	if os.clock() - MV.SeenAt > 240 then
-		MV.Done, MV.Up = true, false
-		MV.Why = MV.Voted and MV.Why or "still in the voting room after 4 minutes - stopped"
-		if MV.Min then MV.Min = nil if App.Minimized then App.Restore() end end
-		return
-	end
-	MV.Seen, MV.Up = true, true
-	local maps = MV.Targets()
-	if #maps == 0 then MV.Why = "no map to pick: set a strategy that knows its map to Auto" return end
-	-- watch it vote from the bar (Minimise while joining, on the Auto join page)
-	if not MV.MinTried then
-		MV.MinTried = true
-		if Cfg.JoinMinimize ~= false and not App.Minimized and App.Root.Enabled and App.Holder.Visible then MV.Min = true App.Minimize() end
-	end
-	if MV.Busy or MV.Voted then return end
-	MV.Busy = true
-	task.spawn(function()
-		local ok, err = pcall(MV.Run, maps, taught)
-		MV.Busy = false
-		if not ok then Con.Log("WARN", "map vote: " .. tostring(err)) MV.Voted = true MV.Why = "error - see the log" end
-	end)
-end
-function MV.Status()
-	if not Cfg.MapVote then return "Off." end
-	local maps = MV.Targets()
-	if #maps == 0 then return "No map to pick: set a strategy that knows its map to Auto." end
-	local which = #maps == 1 and maps[1] or ("any of " .. table.concat(maps, ", ") .. " (the first one with VIP)")
-	return (MV.Why and (MV.Why .. ".") or ("Votes for " .. which .. " in the next voting room.")) .. (MV.HasVip() and "  VIP: on." or "")
-end
-
--- teaching: press each thing in the voting room while Wspr watches (Skip what you don't have)
-function MV.StartTeach()
-	if Live.Lobby then return false, "Join a mode first: the voting room comes after the teleport. Open this page there." end
-	local st = {}
-	for _, s in ipairs(MV.STAGES) do table.insert(st, { Key = s.Key, Say = s.Say, Box = s.Box }) end
-	MV.Teaching = { Cur = 1, Stages = st, LastAct = os.clock() }
-	MV.Why = "step 1 of " .. #st .. ": " .. st[1].Say
-	if not App.Minimized then App.TeachMin = true App.Minimize() end
-	return true
-end
-function MV.EndTeach()
-	MV.Teaching = nil
-	MV.Why = nil
-	if App.TeachMin then
-		App.TeachMin = nil
-		if App.Minimized then App.Restore() end
-	end
-	pcall(App.Go, "Teach")
-end
-function MV.CancelTeach()
-	if not MV.Teaching then return end
-	MV.EndTeach()
-	App.Flash("Stopped teaching the map vote. Nothing from this try was kept.", T.Sub)
-end
-function MV.Finish()
-	local t = MV.Teaching
-	local out = {}
-	for _, st in ipairs(t.Stages) do if st.Id then out[st.Key] = st.Id end end
-	if not out.Vote then
-		MV.EndTeach()
-		App.Flash("Didn't get the Vote button, so nothing was kept. Press Teach and try again.", T.Warn)
-		return
-	end
-	Cfg.MapScreen = out
-	Store.Save()
-	pcall(Store.Flush)
-	local n = 0
-	for _ in pairs(out) do n += 1 end
-	Con.Log("INFO", "map vote: learned the voting room (" .. n .. " of " .. #t.Stages .. " buttons)")
-	MV.EndTeach()
-	if out.Choose and not Cfg.MapVip then App.SetOption("MapVip", true) end   -- you pressed OVERRIDE MAP: you have VIP
-	App.Flash("Learned the map vote" .. (out.Choose and " with VIP choose (I have VIP is on)" or "") .. ". Switch on Vote for its map on the Strategy page.", T.Good)
-end
-function MV.Advance()
-	local t = MV.Teaching
-	t.Cur += 1
-	t.LastAct = os.clock()
-	-- no VIP: the search box and the list come with it
-	if t.Stages[2].Skipped and t.Cur <= 4 then
-		while t.Cur <= 4 do t.Stages[t.Cur].Skipped = true t.Cur += 1 end
-	end
-	if t.Cur > #t.Stages then MV.Finish() end
-end
-function MV.SkipStage()
-	local t = MV.Teaching
-	if not t or t.Cur > #t.Stages then return end
-	t.Stages[t.Cur].Skipped = true
-	MV.Advance()
-end
-function MV.OnClick(pos)
-	local t = MV.Teaching
-	if not t or t.Cur > #t.Stages then return end
-	if App.OverWspr and App.OverWspr(pos) then return end
-	local st = t.Stages[t.Cur]
-	local hit
-	if st.Box then
-		local pg = LP:FindFirstChildOfClass("PlayerGui")
-		local ok, list = pcall(function() return pg:GetGuiObjectsAtPosition(pos.X, pos.Y) end)
-		for _, o in ipairs(ok and list or {}) do
-			if o:IsA("TextBox") then hit = o break end
-		end
-	else
-		hit = AJ.ButtonAt(pos)
-	end
-	if not hit then return end
-	local now = os.clock()
-	if t.LastHit == hit and now - (t.LastClick or 0) < 0.5 then return end
-	local id = AJ.ButtonId(hit)
-	if not id then return end
-	t.LastHit, t.LastClick = hit, now
-	st.Id = id
-	Con.Log("INFO", "map vote: " .. st.Key .. " is " .. AJ.Short(id.Text) .. " (" .. table.concat(id.Path, ".") .. ")")
-	MV.Advance()
-end
-function MV.OnPrompt(p)
-	local t = MV.Teaching
-	if not t or t.Cur > #t.Stages then return end
-	local st = t.Stages[t.Cur]
-	if st.Box or st.Key == "Pick" or st.Key == "Choose" then return end
-	local id = MV.PromptId(p)
-	if not id then return end
-	t.LastHit, t.LastClick = p, os.clock()
-	st.Id = id
-	Con.Log("INFO", "map vote: " .. st.Key .. " is " .. id.Text .. " (workspace." .. table.concat(id.Path, ".") .. ")")
-	MV.Advance()
-end
-function MV.TeachTick()
-	local t = MV.Teaching
-	local left = math.ceil(120 - (os.clock() - t.LastAct))
-	if left <= 0 then
-		MV.EndTeach()
-		App.Flash("Teaching stopped: nothing pressed for two minutes. Press Teach to start again.", T.Warn)
-		return
-	end
-	if t.Cur <= #t.Stages then MV.Why = "step " .. t.Cur .. "/" .. #t.Stages .. ": " .. t.Stages[t.Cur].Say .. " (" .. left .. "s)" end
-end
+-- you're in the voting room: joined a mode, the map isn't up yet. Its lobby button isn't the end of a match
+function MV.ScreenUp() return not Live.Lobby and MV.RoomSigns() end
 end
 
 --// ----------------------------------------------------------
@@ -7143,7 +5936,7 @@ end
 -- A lobby button on screen counts only on an end screen: a result word (Victory, Defeat, Game over...), words
 -- around it that only an end screen has (rewards, waves survived...), a parent named like one, or the base at 0.
 -- So the lobby button of a settings menu you opened mid-match is never pressed. Then the battle log is saved,
--- the replay stops, and with "Back to lobby after the match" on Wspr presses it after 5s, so auto join goes again
+-- and with "Back to lobby after the match" on Wspr presses it after 5s, so auto join goes again
 App.End = {
 	LOBBY = { "returntolobby", "backtolobby", "returntothelobby", "backtothelobby", "gotolobby", "lobby" },
 	NAMES = { "result", "gameover", "victory", "defeat", "reward", "summary", "complete", "endscreen", "endgame", "gameend", "matchend", "matchover", "finish", "postgame" },
@@ -7200,7 +5993,7 @@ do
 		local now = os.clock()
 		if now - (E.CheckAt or 0) < 1 then return end
 		E.CheckAt = now
-		if App.MV.Pending() or App.MV.ScreenUp() then return end   -- the voting room isn't the end
+		if App.MV.ScreenUp() then return end   -- the voting room isn't the end
 		local b = E.Button()
 		if not b then
 			if E.Pressed then
@@ -7235,8 +6028,6 @@ do
 				BL.R.Rev += 1
 			end
 			pcall(BL.SaveNow)
-			if SR.Playing() then pcall(SR.Halt) end
-			U.Safe("farm count", App.FarmMatchOver, res or (sign == "base at 0" and "lost" or nil))
 		end
 		if not Cfg.AutoLobby then
 			E.Why = "match over (Back to lobby is off)"
@@ -7281,7 +6072,8 @@ end
 -- Or a call learned once from you (faster, no window): press Learn, then equip any tower by hand. The call that
 -- carried that tower's name just before it showed up in your loadout is kept (Cfg.EquipCall), with the tower (and
 -- its slot, when the call names one) left open; one that took a tower out first is kept too (Cfg.UnequipCall).
--- Before the farm or Play joins, the missing towers go in, in the place of towers none of the strategies uses
+-- Equip on a saved strategy (Strategy page, in the lobby) puts its missing towers in, in the place of towers it
+-- doesn't use
 App.EQ = { TEACH_SECS = 90 }
 do
 	local EQ, MV = App.EQ, App.MV
@@ -7452,7 +6244,7 @@ do
 		Con.Log("INFO", "equip: learned " .. keep.Remote .. " (" .. keep.Method .. ", " .. keep.N .. " args" .. (keep.Slot and ", with the slot" or "") .. ")"
 			.. (Cfg.UnequipCall and (", and taking a tower out with " .. Cfg.UnequipCall.Remote) or ""))
 		EQ.StopTeach(nil)
-		App.Flash("Learned equipping (" .. keep.Name .. "). Auto and Play now equip a strategy's missing towers first.", T.Good)
+		App.Flash("Learned equipping (" .. keep.Name .. "). Equip on a saved strategy uses it now.", T.Good)
 	end
 	-- the inventory window ----------------------------------------------------
 	EQ.OPEN = { "inventory", "backpack", "bag" }
@@ -7838,7 +6630,7 @@ do
 	end
 	-- equipping ---------------------------------------------------------------
 	-- the towers these strategies place (the first strategy's first)
-	-- best first: every tower the strategies place (must: the replay needs them), then the rest of the loadout the
+	-- best first: every tower the strategies place (must: the strategy needs them), then the rest of the loadout the
 	-- first one was played with (the whole loadout back, as far as the slots go)
 	function EQ.Needed(recs)
 		local out, seen, must = {}, {}, {}
@@ -7857,14 +6649,6 @@ do
 		for _, n in ipairs(first and type(first.Loadout) == "table" and first.Loadout or {}) do add(n, false) end
 		return out, must
 	end
-	function EQ.AutoRecs()
-		local out = {}
-		for _, n in ipairs(SR.AutoNames()) do
-			local r = SR.ByName(n)
-			if r then table.insert(out, r) end
-		end
-		return out
-	end
 	function EQ.Missing(recs)
 		local out = {}
 		for _, n in ipairs(EQ.Needed(recs)) do if not EQ.Has(n) then table.insert(out, n) end end
@@ -7874,14 +6658,6 @@ do
 	function EQ.Readable()
 		local from = AR.LoadoutFrom
 		return #AR.Loadout > 0 and from ~= "not found yet" and from ~= "not scanned yet" and from ~= "towers you've placed"
-	end
-	-- will Fix have work to do? Unreadable: maybe - the inventory tells
-	function EQ.WillFix(recs)
-		if not (Cfg.AutoEquip and Live.Lobby) then return false end
-		if #EQ.Needed(recs) == 0 then return false end
-		if AR.LoadoutFrom == "not scanned yet" then AR.ScanLoadout() end
-		if EQ.Readable() then return #EQ.Missing(recs) > 0 end
-		return true
 	end
 	function EQ.WaitFor(name, secs)
 		local t0 = os.clock()
@@ -7922,7 +6698,7 @@ do
 		-- and each card's Equip / Unequip says whether it's in
 		local readable = EQ.Readable()
 		local missing = readable and EQ.Missing(recs) or need
-		if #missing == 0 then EQ.MarkOK(recs) return true, "All the towers are equipped." end
+		if #missing == 0 then return true, "All the towers are equipped." end
 		local done, failed, had = {}, {}, 0
 		if not (EQ.Learned() and readable) then
 			-- through the inventory window (folds Wspr into its bar meanwhile, so the window is in view)
@@ -7932,7 +6708,7 @@ do
 			if not root then
 				if folded and App.Minimized then App.Restore() end
 				EQ.Why = nil
-				return false, "Couldn't open the inventory, so " .. table.concat(missing, ", ") .. (#missing == 1 and " isn't" or " aren't") .. " equipped: the replay skips " .. (#missing == 1 and "it." or "them.")
+				return false, "Couldn't open the inventory, so " .. table.concat(missing, ", ") .. (#missing == 1 and " isn't" or " aren't") .. " equipped. Equip " .. (#missing == 1 and "it" or "them") .. " by hand."
 			end
 			for _, name in ipairs(missing) do
 				EQ.Why = "equipping " .. name
@@ -7948,7 +6724,7 @@ do
 					table.insert(failed, name .. " (" .. tostring(why) .. ")")
 					Con.Log("WARN", "equip: " .. name .. ": " .. tostring(why))
 				else
-					-- only the rest of the loadout: the replay doesn't need it
+					-- only the rest of the loadout: the strategy doesn't place it
 					Con.Log("INFO", "equip: " .. name .. " (from the strategy's loadout, not placed): " .. tostring(why))
 				end
 			end
@@ -7993,27 +6769,10 @@ do
 			end
 		end
 		EQ.Why = nil
-		if #failed == 0 then EQ.MarkOK(recs) end
 		if #done == 0 and #failed == 0 then return true, "All the towers are equipped." end
 		local said = (#done > 0 and ("Equipped " .. table.concat(done, ", ") .. ".") or "")
-			.. (#failed > 0 and ((#done > 0 and " " or "") .. "Couldn't equip " .. table.concat(failed, ", ") .. ": the replay skips " .. (#failed == 1 and "it." or "them.")) or "")
+			.. (#failed > 0 and ((#done > 0 and " " or "") .. "Couldn't equip " .. table.concat(failed, ", ") .. ". Equip " .. (#failed == 1 and "it" or "them") .. " by hand.") or "")
 		return #failed == 0, said
-	end
-	-- the towers these strategies need, as one key (to know a check was already done for them)
-	function EQ.Sig(recs)
-		local keys = {}
-		for _, n in ipairs(EQ.Needed(recs)) do table.insert(keys, AR.Key(n)) end
-		table.sort(keys)
-		return table.concat(keys, ",")
-	end
-	function EQ.MarkOK(recs)
-		Cfg.EquipOK = { Sig = EQ.Sig(recs), At = os.time() }
-		Store.Save()
-	end
-	-- checked in the inventory for the same towers in the last 12 hours (the farm's lobby visits skip it then)
-	function EQ.RecentlyOK(recs)
-		local ok = Cfg.EquipOK
-		return type(ok) == "table" and ok.Sig == EQ.Sig(recs) and os.time() - (tonumber(ok.At) or 0) < 43200
 	end
 	function EQ.Report(ok, said)
 		if not said or said == "" then return end
@@ -8028,11 +6787,11 @@ do
 			local id = Cfg.InvOpen
 			return "Equip: through your inventory (Search, Equip / Unequip). Opens it with "
 				.. (type(id) == "table" and ("what you taught (" .. AJ.Short(id.Text ~= "" and id.Text or id.Path[#id.Path]) .. ")") or "a backpack button if it finds one - teach the button if it doesn't open")
-				.. (Cfg.AutoEquip and "." or ". Off.") .. (EQ.Why and ("  " .. EQ.Why) or "")
+				.. "." .. (EQ.Why and ("  " .. EQ.Why) or "")
 		end
 		local c = Cfg.EquipCall
 		return "Equip: learned (" .. tostring(c.Name or c.Remote) .. (c.Slot and ", picks the slot" or "") .. (type(Cfg.UnequipCall) == "table" and ", takes a tower out when it must" or "") .. ")."
-			.. (Cfg.AutoEquip and "" or " Off.") .. (EQ.Why and ("  " .. EQ.Why) or "")
+			.. (EQ.Why and ("  " .. EQ.Why) or "")
 	end
 end
 
@@ -8588,11 +7347,11 @@ function App.Own(o)
 end
 App.Host = App.Parent()
 do
-	local OLD = { WsprGuide = 1, WsprAbilityBar = 1, Wspr = 1, WsprLobby = 1, WsprHud = 1, WsprToasts = 1, WsprWorld = 1, WsprTag = 1, Eleven = 1, ElevenLobby = 1, ElevenHud = 1, ElevenToasts = 1, ElevenWorld = 1, ElevenTag = 1, PrismHolo = 1, PrismHoloWorld = 1, PrismTag = 1, PrismHUD = 1 }
+	local OLD = { WsprPlan = 1, WsprPlanMap = 1, WsprGuide = 1, WsprAbilityBar = 1, Wspr = 1, WsprLobby = 1, WsprHud = 1, WsprToasts = 1, WsprWorld = 1, WsprTag = 1, Eleven = 1, ElevenLobby = 1, ElevenHud = 1, ElevenToasts = 1, ElevenWorld = 1, ElevenTag = 1, PrismHolo = 1, PrismHoloWorld = 1, PrismTag = 1, PrismHUD = 1 }
 	for _, old in ipairs(App.Host:GetChildren()) do if OLD[old.Name] then pcall(function() old:Destroy() end) end end
 end
 App.Root = U.New("ScreenGui", { Name = "Wspr", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 60 })
-App.ToastGui = U.New("ScreenGui", { Name = "WsprToasts", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 62 })
+App.ToastGui = U.New("ScreenGui", { Name = "WsprToasts", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 64 })
 App.Hud = U.New("ScreenGui", { Name = "WsprHud", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 59, Enabled = false })
 App.World = U.New("Folder", { Name = "WsprWorld" })
 App.Guis = { App.Root, App.ToastGui, App.Hud }
@@ -9283,8 +8042,8 @@ App.IMG_KEYS = {}
 for _, k in ipairs(string.split([[
 aaturret,armoredfactory,artillery,aviator,barracks,behemothfactory,bubbleblower,chickenhouse,
 combatdrone,combatmedic,commander,commando,cryoblaster,cryohelicopter,cryomortar,cryoranger,edj,
-farm,flametrooper,goldenjuggernaut,goldenminelayer,goldenmobster,goldenranger,goldenwarship,googunner,
-grenadier,helicopter,icebreaker,jettrooper,john,juggernaut,lasergunner,machinegunner,medic,
+farm,flametrooper,ghost,goldenjuggernaut,goldenminelayer,goldenmobster,goldenranger,goldenwarship,googunner,
+grenadier,hangar,helicopter,hotdogstand,icebreaker,jettrooper,john,juggernaut,lasergunner,machinegunner,medic,
 minelayer,missiletrooper,mlrs,mobster,noobtuber,oilderrick,operator,patrolboat,phaser,psychoslayer,
 railgunner,ranger,refractor,relic,scarecrow,scout,scouthelicopter,sentry,shieldtower,shocktrooper,
 shotgunner,slammerbase,sniper,stinger,toxicnator,trolltower,voidtraitor,warmachinefactory,warship,
@@ -9293,13 +8052,16 @@ xwm,zed
 	k = string.gsub(k, "%s", "")
 	if k ~= "" then App.IMG_KEYS[k] = true end
 end
-App.Img = { Cache = {}, Wait = {}, Pending = {}, Busy = 0, Got = 0, Failed = 0 }
+App.Img = { Cache = {}, Wait = {}, Pending = {}, FailAt = {}, Busy = 0, Got = 0, Failed = 0 }
+-- other names for the same tower
+App.IMG_ALIAS = { antiair = "aaturret", antiairturret = "aaturret", antiairtower = "aaturret", aa = "aaturret", encomiumdj = "edj" }
 -- "Cryo Blaster" -> "cryoblaster"; "Slammer" -> "slammerbase", "Shield Tower" -> "shieldtower", "XWM Turret" -> "xwm"
 App.Img.Missed = {}
 function App.ImgKey(name)
 	local k = string.gsub(string.lower(tostring(name or "")), "[^%w]", "")
 	if k == "" then return nil end
 	if App.IMG_KEYS[k] then return k end
+	if App.IMG_ALIAS[k] then return App.IMG_ALIAS[k] end
 	for _, suf in ipairs({ "tower", "base", "factory", "turret" }) do
 		if App.IMG_KEYS[k .. suf] then return k .. suf end
 		if #k > #suf and string.sub(k, -#suf) == suf and App.IMG_KEYS[string.sub(k, 1, -#suf - 1)] then return string.sub(k, 1, -#suf - 1) end
@@ -9325,7 +8087,9 @@ function App.TowerImage(name, cb)
 	if not key or not App.ImgCan() then return nil end
 	local c = App.Img.Cache[key]
 	if c then return c end
-	if c == false then return nil end
+	-- a download that failed is tried again after a minute, not given up on for the whole session
+	if c == false and os.clock() - (App.Img.FailAt[key] or 0) < 60 then return nil end
+	App.Img.Cache[key] = nil
 	if cb then
 		local w = App.Img.Wait[key] or {}
 		table.insert(w, cb)
@@ -9337,7 +8101,18 @@ function App.TowerImage(name, cb)
 	end
 	return nil
 end
-function App.ImgFetch(key)
+-- every tower the game knows that has no picture here (new towers, or a name spelled another way), for the report
+function App.ImgMissing()
+	local out, n = {}, 0
+	for _, name in pairs(AR.KnownNames()) do
+		n += 1
+		if not App.ImgKey(name) then table.insert(out, tostring(name)) end
+	end
+	table.sort(out)
+	return out, n
+end
+function App.ImgFetch(key, try)
+	try = try or 1
 	while App.Img.Busy >= 4 do task.wait(0.1) end   -- a few at a time
 	App.Img.Busy += 1
 	local path = App.IMG_DIR .. "/" .. key .. ".png"
@@ -9363,6 +8138,10 @@ function App.ImgFetch(key)
 		return got
 	end)
 	App.Img.Busy -= 1
+	if not (ok and type(id) == "string" and id ~= "") and try < 3 and Live.Alive then
+		task.wait(try * 2)   -- GitHub hiccups when many are asked for at once: the ones waiting keep waiting
+		return App.ImgFetch(key, try + 1)
+	end
 	App.Img.Pending[key] = nil
 	local waiting = App.Img.Wait[key] or {}
 	App.Img.Wait[key] = nil
@@ -9372,6 +8151,7 @@ function App.ImgFetch(key)
 		for _, cb in ipairs(waiting) do pcall(cb, id) end
 	else
 		App.Img.Cache[key] = false
+		App.Img.FailAt[key] = os.clock()
 		App.Img.Failed += 1
 		Con.Log("INFO", "tower picture " .. key .. ": " .. tostring(id))
 	end
@@ -9449,6 +8229,7 @@ function App.ICONS.replace(b) return { iconPart(b, 1.5, 1.5, 13, 13, UDim.new(1,
 function App.ICONS.abilities(b) return { iconPart(b, 0.5, 0.5, 15, 15, UDim.new(1, 0), 1.5), iconPart(b, 4.5, 4.5, 7, 7, UDim.new(1, 0)) } end
 function App.ICONS.upgrades(b) return { iconPart(b, 0.75, 0.75, 14.5, 14.5, 4, 1.5), iconPart(b, 7, 3.5, 2, 9, 1), iconPart(b, 3.5, 7, 9, 2, 1) } end
 function App.ICONS.strategy(b) return { iconPart(b, 0, 0.5, 6, 6, UDim.new(1, 0)), iconPart(b, 8.5, 2.5, 7.5, 2, 1), iconPart(b, 0, 9, 16, 2, 1), iconPart(b, 0, 13.5, 11, 2, 1) } end
+function App.ICONS.planner(b) return { iconPart(b, 0.75, 2, 14.5, 12, 3, 1.5), iconPart(b, 3.5, 5, 4, 3, 1), iconPart(b, 9, 7, 4, 4, UDim.new(1, 0)) } end
 function App.ICONS.join(b)
 	return { iconPart(b, 0.5, 0.5, 15, 15, UDim.new(1, 0), 1.5), iconPart(b, 6, 4.5, 1.5, 7, 0), iconPart(b, 7.5, 5.5, 1.5, 5, 0), iconPart(b, 9, 6.5, 1.5, 3, 0) }
 end
@@ -9716,14 +8497,14 @@ function App.TagPill(parent, text, x, y, z)
 end
 App.NAV = {
 	{ "Overview", "overview", "General" }, { "Towers", "towers" }, { "Loadout", "loadout" },
-	{ "Auto-replace", "replace", "Automation" }, { "Abilities", "abilities" }, { "Upgrades", "upgrades" }, { "Strategy", "strategy", nil, "BETA" }, { "Battle log", "battles" },
+	{ "Auto-replace", "replace", "Automation" }, { "Abilities", "abilities" }, { "Upgrades", "upgrades" }, { "Strategy", "strategy", nil, "BETA" }, { "Planner", "planner", nil, "BETA" }, { "Battle log", "battles" },
 	{ "Match", "match", "Match" }, { "Players", "players" },
 	{ "Profiles", "profiles", "Wspr" }, { "Theme", "theme" }, { "Settings", "settings" }, { "About", "about" },
 }
 if Live.Lobby then
 	-- the lobby has no towers or waves: just what's useful before a match
 	App.NAV = {
-		{ "Auto join", "join", "Lobby", "BETA" }, { "Strategy", "strategy", nil, "BETA" }, { "Battle log", "battles" },
+		{ "Auto join", "join", "Lobby", "BETA" }, { "Strategy", "strategy", nil, "BETA" }, { "Planner", "planner", nil, "BETA" }, { "Battle log", "battles" },
 		{ "Profiles", "profiles", "Wspr" }, { "Theme", "theme" }, { "Settings", "settings" }, { "About", "about" },
 	}
 end
@@ -9742,8 +8523,9 @@ do
 		for _, spec in ipairs(App.NAV) do if spec[3] then groups += 1 end end
 		local room = App.SIZES[1][2] - 148
 		local need = #App.NAV * 28 + groups * 23 - 5
-		if need > room then step = math.max(26, math.floor((room - groups * 23 + 5) / #App.NAV)) end
+		if need > room then step = math.max(24, math.floor((room - groups * 23 + 5) / #App.NAV)) end
 	end
+	App.NavSel.Size = UDim2.new(1, 0, 0, math.min(26, step))
 	for i, spec in ipairs(App.NAV) do
 		local name, icon, group = spec[1], spec[2], spec[3]
 		if group then
@@ -9751,7 +8533,7 @@ do
 			U.Text({ Parent = App.NavList, Text = string.upper(group), Font = T.Bold, TextSize = 10, TextColor3 = T.Muted, Position = UDim2.fromOffset(10, y), Size = UDim2.new(1, -20, 0, 16), ZIndex = 2 })
 			y += 18
 		end
-		local b = U.Text({ Class = "TextButton", Parent = App.NavList, Text = "", BackgroundColor3 = T.White, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 26), ZIndex = 2 })
+		local b = U.Text({ Class = "TextButton", Parent = App.NavList, Text = "", BackgroundColor3 = T.White, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, math.min(26, step)), ZIndex = 2 })
 		U.Corner(8).Parent = b
 		local _, setIcon = App.Icon(icon, b, { Position = UDim2.new(0, 11, 0.5, -8), ZIndex = 3 })
 		local label = U.Text({ Parent = b, Text = name, Font = T.Font, TextSize = 13, TextColor3 = T.Sub, Position = UDim2.fromOffset(36, 0), Size = UDim2.new(1, -84, 1, 0), ZIndex = 3 })
@@ -10891,9 +9673,9 @@ do
 	local later = U.Panel(App.PTeach.Scroll, 90, 6)
 	U.Section(later, "Coming later", 0, nil, "Ideas for what Wspr could learn next, the same way: you do it once by hand and Wspr remembers the call. Not built yet.")
 	local IDEAS = {
-		{ "Play again", "The end-of-match button, so endless farming can start the next match by itself." },
+		{ "Play again", "The end-of-match button, so auto join can go straight to the next match." },
 		{ "Ready / start early", "Start the first wave without waiting for the timer." },
-		{ "Difficulty vote", "Vote for the same difficulty every time (the map vote is built: Map vote, above)." },
+		{ "Difficulty vote", "Vote for the same difficulty every time." },
 		{ "Other gamepasses", "Speed or perks from other gamepasses (like a 2x speed), learned like the game speed." },
 		{ "Rewards", "Claim daily rewards and quests from the lobby." },
 	}
@@ -10910,26 +9692,6 @@ end
 if not Live.Lobby then
 	local _, _, st = App.TeachCard(10, "Game modes", "Modes for auto join are taught in the lobby: open this page there.", nil)
 	st.Text = ""
-end
-do
-	local c, _, st = App.TeachCard(15, "Map vote",
-		"Optional. In the voting room Wspr finds the map's board by its name and walks up to press E on its own. Teach it only if that doesn't work in your game.",
-		"Do it in the voting room, right after joining a mode (before the map loads). Press Teach, then follow the steps in Wspr's bar: the vote-for-new-maps button, the VIP choose button, the search box, a map in the list, Vote on a card, then Ready. Skip what you don't have (no VIP: skip the choose button and the next two go with it).")
-	App.MVTeachSt = st
-	local row = U.Frame({ Parent = c, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
-	U.List(Enum.FillDirection.Horizontal, 8).Parent = row
-	App.MVTeachBtn = U.Button(row, "Teach", "primary", function()
-		if App.MV.Teaching then App.MV.CancelTeach() return end
-		local ok, why = App.MV.StartTeach()
-		if not ok then App.Flash(why, T.Warn) return end
-		App.Flash("Teaching the map vote: follow the steps in Wspr's bar.", T.Accent)
-	end, 90, 1)
-	U.Button(row, "Forget it", "ghost", function()
-		if not App.MV.Taught() then return end
-		Cfg.MapScreen = false
-		Store.Save()
-		App.Flash("Forgot the map vote", T.Sub)
-	end, 100, 2)
 end
 App.PageUpdate.Teach = function()
 	if App.AJTeachBtn then
@@ -10949,17 +9711,6 @@ App.PageUpdate.Teach = function()
 	if App.SRSpeedStatus then
 		App.SRSpeedStatus.Text = SR.SpeedStatus()
 		App.SRLearn.Text = SR.SpeedTeach and "Done" or (SR.SpeedFmt() and "Learn again" or "Learn")
-	end
-	if App.MVTeachSt then
-		local taught = App.MV.Taught()
-		local bits = {}
-		for _, s in ipairs(App.MV.STAGES) do
-			local on = taught and taught[s.Key] ~= nil
-			table.insert(bits, col(on and T.Good or T.Muted) .. (on and "● " or "○ ") .. "</font>" .. s.Key)
-		end
-		App.MVTeachSt.Text = App.MV.Teaching and (col(T.Accent) .. U.Esc(App.MV.Why or "") .. "</font>") or table.concat(bits, "   ")
-		local want = App.MV.Teaching and "Cancel" or "Teach"
-		if App.MVTeachBtn.Text ~= want then App.MVTeachBtn.Text = want end
 	end
 	if App.TeachAim then
 		local n = 0
@@ -11555,7 +10306,7 @@ end
 --// ==========================================================
 --// PAGE: STRATEGY (recorder)
 --// ==========================================================
-App.PSR = App.ScrollPage("Strategy", "Strategy", "Record a match, then play it back.")
+App.PSR = App.ScrollPage("Strategy", "Strategy", "Record a match, then follow it step by step.")
 App.TagPill(App.PSR.Bar, "BETA", 22 + U.TextWidth("Strategy", 19, T.Black) + 8, 24, 2)
 App.SRHelp = App.PageHelp(App.PSR, "", 22 + U.TextWidth("Strategy", 19, T.Black) + 8 + U.TextWidth("BETA", 9, T.Bold) + 10 + 6)
 do
@@ -11571,9 +10322,7 @@ do
 	App.SRName = U.Field(right, "Name (optional)", 180, 1)
 	App.SRRec = U.Button(right, "Record", "primary", function()
 		if Live.Lobby then App.Flash("Join a match first: recording happens in a match", T.Warn) return end
-		if SR.Playing() then App.Flash("Stop the replay first", T.Warn) return end
 		if not AR.Hooked() then App.Flash("Recording needs the remote hook, and this executor doesn't have one", T.Warn) return end
-		SR.Play = nil
 		local have = SR.Start()
 		App.Flash(have and have > 0 and ("Recording. Your " .. U.Plural(have, "tower") .. " already placed are the first steps.") or "Recording. Place, upgrade and sell as usual.", T.Bad)
 		pcall(App.PageUpdate.Strategy)
@@ -11587,37 +10336,15 @@ do
 	end, 90, 3)
 	App.SRStop.Visible = false
 	U.Glow(App.SRRec, function() return T.Accent end, 12, 0.68)
-	-- while a replay runs
-	App.SRPause = U.Button(right, "Pause", nil, function()
-		local P = SR.Play
-		if P and P.State == "paused" then SR.Resume() else SR.Pause() end
-		pcall(App.PageUpdate.Strategy)
-	end, 90, 4)
-	App.SRHalt = U.Button(right, "Stop replay", "danger", function()
-		SR.Halt()
-		App.Flash("Replay stopped", T.Sub)
-		pcall(App.PageUpdate.Strategy)
-	end, 110, 5)
-	App.SRPause.Visible, App.SRHalt.Visible = false, false
-	App.SRBarSet, App.SRBar = U.Progress(hero, { LayoutOrder = 2 })
-	App.SRBar.Visible = false
 	local cur = U.Panel(sc, 2, 4)
 	local sec = U.Section(cur, "This recording", 0)
 	App.SRCurTitle = sec:FindFirstChildWhichIsA("TextLabel")
 	App.SRSteps = U.Frame({ Parent = cur, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Vertical, 2).Parent = App.SRSteps
 	local saved = U.Panel(sc, 3, 4)
-	U.Section(saved, "Saved strategies", 0, nil, "Play starts from the first step. Start it at the beginning of a match, on the map it was recorded on. Auto plays it by itself at the start of every match. Share copies a code a friend can paste in the box below. A battle from the Battle log can be saved here too.")
-	App.SRAutoText = U.Text({ Parent = saved, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
-	-- replay settings
-	local rs = U.Panel(sc, 4, 6)
-	U.Section(rs, "Replay settings", 0)
-	App.OptionSwitch(rs, "Follow the waves", "On: no step before the wave it was recorded in. Off: every step as soon as you can afford it.", "ReplayWaves", 10)
-	App.OptionSwitch(rs, "Repeat skip votes", "Votes to skip the same waves the recording skipped. Off while auto skip is on (it does the voting).", "ReplaySkips", 20)
-	App.OptionSwitch(rs, "Skip at the same moment", "Votes as many seconds into the wave as the recording did (0:08 in), not as soon as the vote opens.", "ReplaySkipTiming", 25)
-	App.OptionSwitch(rs, "Repeat game speed", "Picks the same speed (0.5x / 1.5x) when the recording did, then votes for it. Needs the speed gamepass.", "ReplaySpeed", 30)
+	U.Section(saved, "Saved strategies", 0, nil, "Guide walks you through it step by step in a match: start it at the beginning, on the map it was recorded on. In the lobby, Equip puts its towers in your loadout. Notes puts your own notes on its steps. Share copies a code (notes and drawings included) a friend can paste in the box below. A battle from the Battle log can be saved here too.")
 	local speedCard, _, speedSt = App.TeachCard(20, "Game speed",
-		"The speed gamepass (0.5x / 1.5x) and its vote, so a replay can change the speed like the recording did.",
+		"The speed gamepass (0.5x / 1.5x) and its vote, so recordings keep your speed changes and the guide sees them.",
 		"In a match: press Learn, then press >>> in the game, pick 0.5x or 1.5x and vote. Then press Done. Learn again replaces it.")
 	speedSt.Visible = false
 	local _, lslot = U.OptionRow(speedCard, "Learn game speed", "Change the speed by hand once (>>>, 0.5x or 1.5x, vote).", 3, 120)
@@ -11633,66 +10360,33 @@ do
 		pcall(App.PageUpdate.Teach)
 	end, 110)
 	App.SRSpeedStatus = U.Text({ Parent = speedCard, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4 })
-	App.OptionSwitch(rs, "Skip towers you don't have", "A tower that isn't in your loadout is skipped straight away, with its upgrades.", "ReplaySkipMissing", 60)
-	local _, gslot = U.OptionRow(rs, "Give up on a step after", "A step that keeps failing (not cash: that always waits) is skipped after this long.", 70, 240)
-	local GIVE = { ["15s"] = 15, ["30s"] = 30, ["60s"] = 60, ["Never"] = 0 }
-	local gcur = "30s"
-	for k, v in pairs(GIVE) do if v == (tonumber(Cfg.ReplayGiveUp) or 30) then gcur = k end end
-	U.Segmented(gslot, { "15s", "30s", "60s", "Never" }, gcur, function(v) Cfg.ReplayGiveUp = GIVE[v] or 30 Store.Save() end, 240)
-	local _, pslot = U.OptionRow(rs, "Pause between steps", "Slows the replay down: a short wait after every step.", 80, 240)
-	local GAP = { ["Off"] = 0, ["0.5s"] = 0.5, ["1s"] = 1, ["2s"] = 2 }
-	local pcur = "Off"
-	for k, v in pairs(GAP) do if v == (tonumber(Cfg.ReplayGap) or 0) then pcur = k end end
-	U.Segmented(pslot, { "Off", "0.5s", "1s", "2s" }, pcur, function(v) Cfg.ReplayGap = GAP[v] or 0 Store.Save() end, 240)
-	App.OptionSwitch(rs, "Equip the strategy's towers", "In the lobby, Auto and Play put the strategy's missing towers in your loadout before joining, in the place of towers it doesn't use, through your inventory (Search, Equip / Unequip).", "AutoEquip", 86)
-	local _, eqslot = U.OptionRow(rs, "Inventory button", "In the lobby press Teach, then click what opens your inventory (your loadout). Wspr folds away while you do it, and presses it to equip towers.", 87, 200)
-	App.EQLearnB = U.Button(eqslot, "Teach", "primary", function()
-		local EQ = App.EQ
-		if EQ.OpenTeaching then
-			EQ.EndOpenTeach("Teaching cancelled")
-			return
-		end
-		local ok, why = EQ.TeachOpen()
-		if ok then
-			App.Flash("Click what opens your inventory (your loadout) - " .. "Wspr is in its bar meanwhile", T.Accent)
-		else
-			App.Flash("Can't teach: " .. tostring(why), T.Warn)
-		end
-		pcall(App.PageUpdate.Strategy)
-	end, 110, 1)
-	App.EQForgetB = U.Button(eqslot, "Forget", "ghost", function()
-		Cfg.InvOpen, Cfg.EquipCall, Cfg.UnequipCall = false, false, false
-		Store.Save()
-		App.Flash("Forgot the inventory button", T.Sub)
-		pcall(App.PageUpdate.Strategy)
-	end, 80, 2)
-	App.EQStatus = U.Text({ Parent = rs, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 88 })
-	App.OptionSwitch(rs, "Auto-play only on its own map", "With a strategy set to Auto: on another map, it doesn't start.", "AutoPlayMap", 90)
-	App.OptionSwitch(rs, "Vote for its map", "In the voting room after joining a mode: votes for the Auto strategy's map and presses Ready. With VIP it chooses the map; without, it votes for new maps until it shows. It finds the map's board by its name and presses E there; if that doesn't work in your game, teach the vote (Developer mode, Teach, Map vote).", "MapVote", 91)
-	App.OptionSwitch(rs, "I have VIP", "Lets the map vote use OVERRIDE MAP: it searches the map and picks it when it isn't on the boards. Off: it only votes and presses CHANGE MAPS, even if you taught OVERRIDE MAP. Leave off without VIP (the button may offer to buy it).", "MapVip", 92)
-	App.OptionSwitch(rs, "Back to lobby after the match", "When the match ends (Victory, Defeat or Game over on screen), saves the battle log and presses RETURN TO LOBBY 5s later, so auto join can start the next one. Auto in the lobby turns it on.", "AutoLobby", 94)
-	local _, fm = U.OptionRow(rs, "Farm: stop after", "Matches played. The farm (Auto pressed in the lobby) stops joining, goes back to the lobby and waits.", 95, 280)
-	local FM = { ["Off"] = 0, ["5"] = 5, ["10"] = 10, ["25"] = 25, ["50"] = 50 }
-	local fmCur = "Off"
-	for k, v in pairs(FM) do if v == (tonumber(Cfg.FarmMaxMatches) or 0) then fmCur = k end end
-	U.Segmented(fm, { "Off", "5", "10", "25", "50" }, fmCur, function(v) Cfg.FarmMaxMatches = FM[v] or 0 Store.Save() end, 280)
-	local _, fh = U.OptionRow(rs, "Farm: stop after hours", "Hours since you pressed Auto. A match under way is played to the end first.", 96, 280)
-	local FH = { ["Off"] = 0, ["1h"] = 1, ["2h"] = 2, ["4h"] = 4, ["8h"] = 8 }
-	local fhCur = "Off"
-	for k, v in pairs(FH) do if v == (tonumber(Cfg.FarmMaxHours) or 0) then fhCur = k end end
-	U.Segmented(fh, { "Off", "1h", "2h", "4h", "8h" }, fhCur, function(v) Cfg.FarmMaxHours = FH[v] or 0 Store.Save() end, 280)
-	local _, fl = U.OptionRow(rs, "Farm: stop after losses in a row", "A strategy that keeps losing (a game update, a missing tower) stops instead of losing all night.", 97, 280)
-	local FL = { ["Off"] = 0, ["1"] = 1, ["2"] = 2, ["3"] = 3 }
-	local flCur = "Off"
-	for k, v in pairs(FL) do if v == (tonumber(Cfg.FarmMaxLosses) or 0) then flCur = k end end
-	U.Segmented(fl, { "Off", "1", "2", "3" }, flCur, function(v) Cfg.FarmMaxLosses = FL[v] or 0 Store.Save() end, 280)
-	local _, fw = U.OptionRow(rs, "Farm: a map it has no strategy for", "The vote didn't get one of your maps. Stay: the match runs unplayed. Leave: back to the lobby to join again. Stop: the farm stops.", 98, 280)
-	local fwCur = (Cfg.FarmWrongMap == "Leave" or Cfg.FarmWrongMap == "Stop") and Cfg.FarmWrongMap or "Stay"
-	U.Segmented(fw, { "Stay", "Leave", "Stop" }, fwCur, function(v) Cfg.FarmWrongMap = v Store.Save() end, 280)
-	App.FarmStatusL = U.Text({ Parent = rs, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 99 })
-	App.MVStatus = U.Text({ Parent = rs, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 93 })
-	App.OptionSwitch(rs, "Repeat abilities and tower options", "Uses the abilities you clicked and sets the tower options you picked (an Aviator's flight path, targeting), on the same towers. Waits for an ability's cooldown.", "ReplayActs", 100)
-	App.OptionSwitch(rs, "Use towers I already have", "Started partway through: your towers count as the first place steps of their kind, wherever they stand, and upgrades they have are passed.", "ReplayCatchUp", 110)
+	-- equipping a strategy's towers (its Equip button) goes through the inventory
+	if Live.Lobby then
+		local rs = U.Panel(sc, 4, 6)
+		U.Section(rs, "Equipping", 0, nil, "Equip on a saved strategy puts its missing towers in your loadout, in the place of towers it doesn't use, through your inventory (Search, Equip / Unequip).")
+		local _, eqslot = U.OptionRow(rs, "Inventory button", "In the lobby press Teach, then click what opens your inventory (your loadout). Wspr folds away while you do it, and presses it to equip towers.", 1, 200)
+		App.EQLearnB = U.Button(eqslot, "Teach", "primary", function()
+			local EQ = App.EQ
+			if EQ.OpenTeaching then
+				EQ.EndOpenTeach("Teaching cancelled")
+				return
+			end
+			local ok, why = EQ.TeachOpen()
+			if ok then
+				App.Flash("Click what opens your inventory (your loadout) - " .. "Wspr is in its bar meanwhile", T.Accent)
+			else
+				App.Flash("Can't teach: " .. tostring(why), T.Warn)
+			end
+			pcall(App.PageUpdate.Strategy)
+		end, 110, 1)
+		App.EQForgetB = U.Button(eqslot, "Forget", "ghost", function()
+			Cfg.InvOpen, Cfg.EquipCall, Cfg.UnequipCall = false, false, false
+			Store.Save()
+			App.Flash("Forgot the inventory button", T.Sub)
+			pcall(App.PageUpdate.Strategy)
+		end, 80, 2)
+		App.EQStatus = U.Text({ Parent = rs, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
+	end
 	App.SRSaved = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.SRSaved
 	-- import a friend's code
@@ -11716,51 +10410,22 @@ do
 	App.SRStepsRev, App.SRSavedSig = nil, nil
 end
 App.SR_HINT_REC = "Start at the beginning of a match. Every place, upgrade, sell, skip vote and game speed change is saved with its wave and cash. Auto-replace putting towers back isn't recorded; upgrades from the upgrade queue are. It saves as it goes, so a match that ends mid-recording keeps it."
-App.SR_HINT_PLAY = "Steps run in order. Each one waits for its wave and your cash, then is checked: a tower has to show up, a level has to go up. A step that can't be done is skipped after a while. Auto-replace still goes first."
--- one recorded step. note: what's shown on the right instead of the wave and cash (replay status)
-function App.SRStepRow(parent, rec, s, order, state, note)
-	local now = state == "now"
-	local r = U.Frame({ Parent = parent, BackgroundColor3 = now and T.Accent or T.Raised, BackgroundTransparency = now and 0.82 or 0.6, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = order })
+-- one recorded step
+function App.SRStepRow(parent, rec, s, order)
+	local r = U.Frame({ Parent = parent, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.6, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = order })
 	U.Corner(7).Parent = r
 	local col = s.K == "place" and T.Good or (s.K == "sell" and T.Bad or T.AccentHi)
-	if state == "done" or state == "skipped" then col = T.Muted end
 	U.Text({ Parent = r, Text = "#" .. tostring(s.I), Font = T.Bold, TextSize = 12, TextColor3 = T.Muted, Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0, 40, 1, 0) })
 	U.Text({ Parent = r, Text = SR.Describe(rec, s) .. (s.Start and "  (already placed)" or ""), Font = T.Font, TextSize = 12, TextColor3 = col, Position = UDim2.fromOffset(50, 0), Size = UDim2.new(1, -330, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd })
 	local wt = s.K == "skip" and SR.StepWT(rec, s)
-	local right = note or ((s.Wave ~= nil and ("wave " .. tostring(s.Wave)) or "wave ?") .. (wt and ("  ·  " .. SR.Clock(wt) .. " in") or "")
-		.. (s.Cash and ("  ·  $" .. U.Short(s.Cash)) or ""))
-	local rc = state == "skipped" and T.Warn or (now and T.Text or (state == "done" and T.Muted or T.Sub))
-	local lbl = U.Text({ Parent = r, Text = right, Font = T.Regular, TextSize = 12, TextColor3 = rc, TextTruncate = Enum.TextTruncate.AtEnd,
+	local right = (s.Wave ~= nil and ("wave " .. tostring(s.Wave)) or "wave ?") .. (wt and ("  ·  " .. SR.Clock(wt) .. " in") or "")
+		.. (s.Cash and ("  ·  $" .. U.Short(s.Cash)) or "")
+	U.Text({ Parent = r, Text = right, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextTruncate = Enum.TextTruncate.AtEnd,
 		TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 0), Size = UDim2.fromOffset(270, 28) })
-	return r, lbl
+	return r
 end
 function App.SRRenderSteps()
 	for _, c in ipairs(App.SRSteps:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
-	App.SRNowLbl = nil
-	local P = SR.Play
-	if not SR.Recording and P then
-		-- the replay: the last few steps done, the one it's on, and what's next
-		App.SRCurTitle.Text = "REPLAY  ·  " .. string.upper(P.Rec.Name)
-		local rec, n = P.Rec, #P.Rec.Steps
-		local from, to = math.max(1, P.I - 3), math.min(n, P.I + 8)
-		local order = 0
-		for i = from, to do
-			local s = rec.Steps[i]
-			local state, note
-			if P.Skipped[i] then state, note = "skipped", "skipped: " .. P.Skipped[i]
-			elseif i < P.I then state, note = "done", "done"
-			elseif i == P.I and P.State ~= "done" then state = "now"
-			else state = "next" end
-			order += 1
-			local _, lbl = App.SRStepRow(App.SRSteps, rec, s, order, state, note)
-			if state == "now" then App.SRNowLbl = lbl end
-		end
-		if to < n then
-			order += 1
-			U.Text({ Parent = App.SRSteps, Text = "+" .. U.Plural(n - to, "more step"), Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 22), Position = UDim2.fromOffset(10, 0), LayoutOrder = order })
-		end
-		return
-	end
 	App.SRCurTitle.Text = "THIS RECORDING"
 	local rec = SR.Rec
 	if not rec or #rec.Steps == 0 then
@@ -11770,92 +10435,69 @@ function App.SRRenderSteps()
 		for i = #rec.Steps, math.max(1, #rec.Steps - 39), -1 do App.SRStepRow(App.SRSteps, rec, rec.Steps[i], #rec.Steps - i + 1) end
 	end
 end
+-- a saved strategy's steps, each with a box for its note (40 at a time)
+function App.SRNotes(rec, order)
+	local f = U.Frame({ Parent = App.SRSaved, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.75, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order })
+	U.Corner(10).Parent = f
+	U.Pad(12, 12, 12, 12).Parent = f
+	U.List(Enum.FillDirection.Vertical, 6).Parent = f
+	local steps, shown = GD.Build(rec), 0
+	U.Text({ Parent = f, Text = "Write a note on any step: the guide shows it when you get there. To draw areas and spots on the map, start the guide in a match and press Notes & drawings on its card.",
+		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextTruncate = Enum.TextTruncate.None, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 0 })
+	local more
+	local function add()
+		local to = math.min(#steps, shown + 40)
+		for i = shown + 1, to do
+			local st = steps[i]
+			local r = U.Frame({ Parent = f, Size = UDim2.new(1, 0, 0, 50), LayoutOrder = i })
+			local _, col = GD.Kind(st.Aim ~= nil and "aim" or st.K)
+			U.Text({ Parent = r, Text = tostring(i), Font = T.Bold, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(30, 16) })
+			local dot = U.Frame({ Parent = r, BackgroundColor3 = col, BackgroundTransparency = 0, Position = UDim2.fromOffset(32, 5), Size = UDim2.fromOffset(7, 7) })
+			U.Corner(UDim.new(1, 0)).Parent = dot
+			U.Text({ Parent = r, Text = GD.StepText(st), Font = T.Font, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(46, 0), Size = UDim2.new(1, -46, 0, 16) })
+			local b, load
+			local width = math.max(200, (App.SRSaved.AbsoluteSize.X > 50 and App.SRSaved.AbsoluteSize.X or 600) - 24 - 46)
+			b, load = GD.NoteField(r, width, function() return st end, function() if b then r.Size = UDim2.new(1, 0, 0, 24 + b.Size.Y.Offset) end end, rec)
+			b.Position = UDim2.fromOffset(46, 20)
+			load()
+		end
+		shown = to
+		if more then more.Visible = shown < #steps more.Text = "Show more (" .. (#steps - shown) .. " left)" end
+	end
+	add()
+	if shown < #steps then more = U.Button(f, "Show more (" .. (#steps - shown) .. " left)", nil, add, 170, 100000) end
+end
 App.PageUpdate.Strategy = function()
-	local rec, P = SR.Rec, SR.Play
-	local playing = SR.Playing()
-	App.SRRec.Visible = not SR.Recording and not playing
+	local rec = SR.Rec
+	App.SRRec.Visible = not SR.Recording
 	App.SRStop.Visible = SR.Recording
-	App.SRName.Visible = not playing
-	App.SRPause.Visible, App.SRHalt.Visible = playing, playing
-	App.SRBar.Visible = P ~= nil and not SR.Recording
-	App.SRHelp:SetAttribute("WsprTip", (P and not SR.Recording) and App.SR_HINT_PLAY or App.SR_HINT_REC)
+	App.SRHelp:SetAttribute("WsprTip", App.SR_HINT_REC)
 	if SR.Recording and rec then
 		local secs = math.floor(os.clock() - rec.Started)
 		App.SRDot.BackgroundColor3 = T.Bad
 		App.SRTitle.Text = string.format("Recording  ·  %s  ·  %d:%02d", U.Plural(#rec.Steps, "step"), secs // 60, secs % 60)
 		App.SRSub.Text = "Map: " .. rec.Map .. ((#SR.Pending > 0) and ("  ·  matching " .. U.Plural(#SR.Pending, "new tower")) or "")
-	elseif P then
-		local n = #P.Rec.Steps
-		local at = math.min(P.I, n)
-		App.SRBarSet((P.I - 1) / n, P.State == "done" and T.Good or (P.State == "running" and T.Accent or T.Muted))
-		local skipped = P.SkipCount > 0 and ("  ·  " .. P.SkipCount .. " skipped") or ""
-		if playing then
-			App.SRDot.BackgroundColor3 = P.State == "paused" and T.Warn or T.Good
-			App.SRPause.Text = P.State == "paused" and "Resume" or "Pause"
-			App.SRTitle.Text = string.format("%s  ·  step %d of %d%s", P.State == "paused" and "Replay paused" or "Replaying", at, n, skipped)
-			App.SRSub.Text = P.Rec.Name .. "  ·  " .. tostring(P.Why or "")
-		else
-			App.SRDot.BackgroundColor3 = P.State == "done" and T.Good or T.Muted
-			App.SRTitle.Text = (P.State == "done" and "Replay finished" or "Replay stopped") .. "  ·  " .. U.Plural(P.Done, "step") .. " done" .. skipped
-			App.SRSub.Text = P.Rec.Name .. "  ·  map: " .. SR.MapName()
-		end
-		if App.SRNowLbl then App.SRNowLbl.Text = tostring(P.Why or "") end
 	else
 		App.SRDot.BackgroundColor3 = T.Muted
 		App.SRTitle.Text = "Not recording"
 		App.SRSub.Text = "Map: " .. SR.MapName()
 	end
-	local rev = (SR.Rev or 0) .. "|" .. tostring(rec) .. "|" .. tostring(P) .. "|" .. (SR.PlayRev or 0) .. "|" .. tostring(SR.Recording)
+	local rev = (SR.Rev or 0) .. "|" .. tostring(rec) .. "|" .. tostring(SR.Recording)
 	if App.SRStepsRev ~= rev then
 		App.SRStepsRev = rev
 		App.SRRenderSteps()
-		if P and App.SRNowLbl then App.SRNowLbl.Text = tostring(P.Why or "") end
 	end
 	App.SRSpeedStatus.Text = SR.SpeedStatus()
 	App.SRLearn.Text = SR.SpeedTeach and "Done" or (SR.SpeedFmt() and "Learn again" or "Learn")
 	SR.Load()
-	if App.MVStatus then App.MVStatus.Text = "Map vote: " .. App.MV.Status() end
-	if App.FarmStatusL then App.FarmStatusL.Text = App.FarmSay() end
 	if App.EQStatus then
 		App.EQStatus.Text = App.EQ.Status()
 		App.EQLearnB.Text = App.EQ.OpenTeaching and "Cancel" or (type(Cfg.InvOpen) == "table" and "Teach again" or "Teach")
 		App.EQForgetB.Visible = type(Cfg.InvOpen) == "table" and not App.EQ.OpenTeaching
 	end
-	App.SRAutoLobby = nil
-	local autoNames = SR.AutoNames()
-	if Live.Lobby and Cfg.AutoPlay and App.SRAutoText then
-		local rec = SR.ByName(Cfg.AutoPlay)
-		if rec then
-			local bits = { "Auto: " .. rec.Name .. (#autoNames > 1 and (" +" .. (#autoNames - 1) .. " more") or "") }
-			table.insert(bits, Cfg.JoinFollowAuto and ("joins " .. AJ.Target()) or "auto join uses your pick")
-			local maps, miss, seen = {}, {}, {}
-			for _, n in ipairs(autoNames) do
-				local r = SR.ByName(n)
-				if r then
-					if SR.KnowsMap(r) and not table.find(maps, r.Map) then table.insert(maps, r.Map) end
-					for _, t in ipairs(App.MissingTowers(r) or {}) do if not seen[t] then seen[t] = true table.insert(miss, t) end end
-				end
-			end
-			if #maps > 0 then table.insert(bits, (Cfg.MapVote and (#maps > 1 and "votes for any of " or "votes for ") or "map vote off: ") .. table.concat(maps, ", ")) end
-			if #miss > 0 then table.insert(bits, "NOT EQUIPPED: " .. table.concat(miss, ", ")) end
-			local run = Cfg.FarmRun
-			if type(run) == "table" and tonumber(run.Started) then
-				if Cfg.FarmOn then
-					local maxM = tonumber(Cfg.FarmMaxMatches) or 0
-					table.insert(bits, U.Plural(tonumber(run.Matches) or 0, "match", "matches") .. " played" .. (maxM > 0 and (" of " .. maxM) or ""))
-				elseif run.Stopped then
-					table.insert(bits, "FARM STOPPED: " .. run.Stopped .. " (switch Join automatically on to farm again)")
-				end
-			end
-			App.SRAutoLobby = table.concat(bits, "  ·  ")
-		end
-	end
-	local autoSay = #autoNames > 1 and ("Auto-play: " .. #autoNames .. " strategies (" .. table.concat(autoNames, ", ") .. "). The one for the map that loads starts by itself at the start of every match. Press Auto on one to take it out.")
-		or (Cfg.AutoPlay and ("Auto-play: " .. Cfg.AutoPlay .. " starts by itself at the start of every match" .. (Cfg.AutoPlayMap and " on its own map." or ".") .. " Press Auto again to stop. Press Auto on strategies for other maps too, and the farm plays whichever map comes up."))
-	App.SRAutoText.Text = (Live.Lobby and Cfg.AutoPlay and App.SRAutoLobby) and App.SRAutoLobby or autoSay
-		or "Auto-play is off. Press Auto on a strategy to play it by itself at the start of every match."
-	local keys = { table.concat(autoNames, ",") }
+	local keys = {}
 	for _, r in ipairs(SR.Saved) do table.insert(keys, r.Name .. #r.Steps) end
+	table.insert(keys, tostring(math.floor(App.SRSaved.AbsoluteSize.X)))
 	local sig = table.concat(keys, "|")
 	if sig ~= App.SRSavedSig then
 		App.SRSavedSig = sig
@@ -11867,68 +10509,39 @@ App.PageUpdate.Strategy = function()
 			local row = U.Frame({ Parent = App.SRSaved, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
 			U.Corner(10).Parent = row
 			U.HoverBorder(row)
-			local isAuto = SR.IsAuto(r.Name)
-			U.Text({ Parent = row, Text = r.Name .. (isAuto and ((Cfg.AutoPlay == r.Name and #autoNames > 1) and "  ·  AUTO (joins its mode)" or "  ·  AUTO") or "") .. (r.Imported and "  ·  imported" or "") .. (r.FromBattle and "  ·  from a battle" or "") .. (r.Unfinished and "  ·  unfinished" or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(12, 7), Size = UDim2.new(1, -400, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd })
+			U.Text({ Parent = row, Text = r.Name .. (r.Imported and "  ·  imported" or "") .. (r.FromBattle and "  ·  from a battle" or "") .. (r.Unfinished and "  ·  unfinished" or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(12, 7), Size = UDim2.new(1, Live.Lobby and -396 or -320, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd })
 			local places, ups, sells = 0, 0, 0
 			for _, s in ipairs(r.Steps) do
 				if s.K == "place" then places += 1 elseif s.K == "upgrade" then ups += 1 elseif s.K == "sell" then sells += 1 end
 			end
-			U.Text({ Parent = row, Text = string.format("%s%s  ·  %s, %s, %s  ·  up to wave %s", tostring(App.Maps.Display(r.Map)), r.Mode and ("  ·  " .. r.Mode) or "", U.Plural(places, "tower"), U.Plural(ups, "upgrade"), U.Plural(sells, "sell"), tostring(r.Waves or "?")),
-				Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(12, 25), Size = UDim2.new(1, -400, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })
-			local guide = U.Button(row, "Guide", "primary", function() App.StartGuide(r, r.Name) end, 64, nil)
-			guide.Position = UDim2.new(1, -372, 0.5, -15)
-			local auto = U.Button(row, "Auto", isAuto and "primary" or "ghost", function()
-				if SR.IsAuto(r.Name) then
-					SR.SetAuto(r.Name, false)
-					if not Cfg.AutoPlay then
-						App.Flash(App.FarmOff() and "Auto-play is off, and so are auto join and back to lobby" or "Auto-play is off", T.Sub)
-					else
-						App.Flash("Auto is off for " .. r.Name .. ". Still farming: " .. table.concat(SR.AutoNames(), ", "), T.Sub)
-					end
-				elseif Cfg.AutoPlay then
-					-- one more for the farm: it plays when its map comes up
-					SR.SetAuto(r.Name, true)
-					local first = SR.ByName(Cfg.AutoPlay)
-					local pm, m = first and SR.ModeOfRec(first), SR.ModeOfRec(r)
-					App.Flash("Also farming " .. r.Name .. (SR.KnowsMap(r) and (": it plays when " .. r.Map .. " comes up") or ": it doesn't know its map, so it plays only on a map none of the others is for"), T.Good)
-					if pm and m and pm ~= m then
-						task.delay(0.4, function() App.Flash(r.Name .. " was played on " .. m .. ", the farm joins " .. pm .. " (" .. first.Name .. "): it plays only in a " .. m .. " match.", T.Warn) end)
-					end
-					local miss = App.MissingTowers(r)
-					if Live.Lobby and Cfg.FarmOn and App.EQ.WillFix(App.EQ.AutoRecs()) then
-						task.spawn(function() App.EQ.Report(App.EQ.Fix(App.EQ.AutoRecs())) end)
-					elseif miss and #miss > 0 then task.delay(0.8, function() App.Flash("Not equipped: " .. table.concat(miss, ", ") .. ". The replay skips " .. (#miss == 1 and "it." or "them."), T.Warn) end) end
-				else
-					SR.SetAuto(r.Name, true)
-					if Live.Lobby then
-						Store.Save()
-						App.AutoFarm(r)
-					else
-						App.Flash(r.Name .. " will play by itself at the start of every match", T.Good)
-						local miss = App.MissingTowers(r)
-						if miss and #miss > 0 then task.delay(0.4, function() App.Flash("Not equipped: " .. table.concat(miss, ", ") .. ". The replay skips " .. (#miss == 1 and "it." or "them."), T.Warn) end) end
-					end
-				end
-				Store.Save()
+			local sub = U.Text({ Parent = row, Text = string.format("%s%s  ·  %s, %s, %s  ·  up to wave %s", tostring(App.Maps.Display(r.Map)), r.Mode and ("  ·  " .. r.Mode) or "", U.Plural(places, "tower"), U.Plural(ups, "upgrade"), U.Plural(sells, "sell"), tostring(r.Waves or "?")),
+				Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(12, 25), Size = UDim2.new(1, Live.Lobby and -396 or -320, 0, 15), TextWrapped = true, TextTruncate = Enum.TextTruncate.None })
+			local room = App.SRSaved.AbsoluteSize.X - (Live.Lobby and 396 or 320)
+			if room > 60 then
+				local h = U.TextHeight(sub.Text, 12, T.Regular, room)
+				sub.Size = UDim2.new(1, Live.Lobby and -396 or -320, 0, h)
+				row.Size = UDim2.new(1, 0, 0, 33 + h)
+			end
+			row.LayoutOrder = i * 2
+			local notes = U.Button(row, "Notes", App.SRNotesOf == r and "primary" or nil, function()
+				App.SRNotesOf = App.SRNotesOf ~= r and r or nil
 				App.SRSavedSig = nil
 				pcall(App.PageUpdate.Strategy)
-			end, 60, nil)
-			auto.Position = UDim2.new(1, -300, 0.5, -15)
-			local armedPlay = 0
-			local play = U.Button(row, "Play", "primary", function()
-				if Live.Lobby then App.PlayFromLobby(r) return end
-				local differs, now = SR.MapDiffers(r)
-				if differs and os.clock() - armedPlay > 3 then
-					armedPlay = os.clock()
-					App.Flash("Recorded on " .. tostring(r.Map) .. ", this is " .. tostring(now) .. ". Click Play again to play it anyway", T.Warn)
-					return
-				end
-				local ok, why = SR.Begin(r)
-				if not ok then App.Flash("Can't replay: " .. tostring(why), T.Warn) return end
-				App.Flash("Replaying " .. r.Name, T.Good)
-				pcall(App.PageUpdate.Strategy)
 			end, 64, nil)
-			play.Position = UDim2.new(1, -232, 0.5, -15)
+			notes.Position = UDim2.new(1, Live.Lobby and -376 or -304, 0.5, -15)
+			if App.SRNotesOf == r then App.SRNotes(r, i * 2 + 1) end
+			local guide = U.Button(row, "Guide", "primary", function() App.StartGuide(r, r.Name) end, 64, nil)
+			guide.Position = UDim2.new(1, -232, 0.5, -15)
+			if Live.Lobby then
+				local eq = U.Button(row, "Equip", nil, function()
+					if AJ.Teaching or App.EQ.OpenTeaching then App.Flash("Finish teaching first", T.Warn) return end
+					if App.Joining() then App.Flash("A join is under way (Cancel is on the Auto join page)", T.Warn) return end
+					if App.EQ.Busy then App.Flash("Already equipping", T.Sub) return end
+					App.Flash("Checking the towers of " .. r.Name .. " in your inventory", T.Accent)
+					task.spawn(function() App.EQ.Report(App.EQ.Fix({ r })) end)
+				end, 64, nil)
+				eq.Position = UDim2.new(1, -304, 0.5, -15)
+			end
 			local share = U.Button(row, "Share", nil, function()
 				local ok, code = pcall(SR.Export, r)
 				if not ok then App.Flash("Couldn't make a code: " .. tostring(code), T.Warn) return end
@@ -11944,18 +10557,12 @@ App.PageUpdate.Strategy = function()
 			share.Position = UDim2.new(1, -160, 0.5, -15)
 			local armed = 0
 			local del = U.Button(row, "Delete", "danger", function()
-				if SR.Play and SR.Play.Rec == r and SR.Playing() then App.Flash("Stop the replay before deleting it", T.Warn) return end
 				if os.clock() - armed > 3 then
 					armed = os.clock()
 					App.Flash("Click Delete again to delete " .. r.Name, T.Warn)
 					return
 				end
 				SR.Delete(r)
-				if SR.IsAuto(r.Name) then
-					SR.SetAuto(r.Name, false)
-					if not Cfg.AutoPlay then App.FarmOff() end
-					Store.Save()
-				end
 				App.SRSavedSig = nil
 				App.Flash("Deleted " .. r.Name, T.Sub)
 				pcall(App.PageUpdate.Strategy)
@@ -11963,6 +10570,2741 @@ App.PageUpdate.Strategy = function()
 			del.Position = UDim2.new(1, -88, 0.5, -15)
 		end
 	end
+end
+
+--// ==========================================================
+--// PAGE: PLANNER  (plan a strategy on a picture of the map: areas, towers, arrows, text; alone or for a team)
+--// ==========================================================
+-- A plan is a list of things drawn on the map's picture (maps/<name>.jpg on GitHub, taken from straight above).
+-- Spots are in units of the picture: its longer side is 2000 units, whatever size it's shown at, so the editor,
+-- the picture view and a friend's screen all draw the same plan. Nothing here is sent to the game.
+App.Planner = {}
+do
+local PL = App.Planner
+PL.File = "Wspr_plans.json"
+PL.CODE_PREFIX = "WSPRPLAN1:"
+PL.SIDE, PL.MAX_ITEMS, PL.MAX_PLANS, PL.MAX_POINTS, PL.MAX_UNDO = 2000, 400, 100, 40, 80
+PL.Plans, PL.Loaded = {}, false
+-- width / height of every map picture there is (the maps not in here are planned on a grid)
+PL.ASPECT = {}
+for k, v in string.gmatch([[anchor=1.888,ancientskyisland=1.269,apocalypse=1.567,arcticresearchbase=1.172,assemblyline=1.888,asteroid=1.888,baseplate=1.888,baseplatetoilet=1.058,bladeworks=1.888,bloxout=1.888,borderlands=1.888,calamity=1.888,carrier=1.778,cartrideintoazombie=1.778,castellanreach=2.048,castlevalley=1.834,cathedral=1.834,chalet=1.888,coastaldefense=1.834,cowannoyance=0.868,dangerbeach=1.888,deadendvalley=1.888,desertedisland=1.857,evilobby=1.778,factorium=0.272,finality=2.048,fortresssnowlyn=2.098,fortsummit=1.888,gasstation=1.888,gdiportcity=1.888,grasslands=1.888,gunfacility=1.778,hakureishrine=1.888,headquarters=1.714,hellspire=1.667,highrise=1.716,junction=1.888,limbo=1.888,militarybase=1.888,militaryharbor=1.567,misleadingpond=1.888,moonoutpost=1.888,northforge=2.013,obscureisland=1.888,oilfield=1.716,oilrig=1.497,outpostforge=1.888,pacificaruins=2.048,pond=1.888,purgatory=1.888,ragnarok=1.778,rd=1.778,researchbase=1.888,retroroad=1.778,robotcontingency=2.013,route=1.888,santasstronghold=1.888,scorchedpassage=1.888,secretforest=1.888,sfoth=1.925,shatteredmoon=2.029,simulation=1.888,singularity=1.888,slimecity=1.823,sorrowsharbor=1.888,supersecretforest=1.836,supremacyprime=1.778,survival202=1.888,treasurecove=1.888,tutorial=1.741,unforgivingwinter=1.888,vaporcity=1.888,vinland=1.888,volcanicmishap=1.888,western=1.888,winterfort=1.888]], "(%w+)=([%d%.]+)") do PL.ASPECT[k] = tonumber(v) end
+PL.COLORS = {
+	{ "Red", rgb(239, 68, 68) }, { "Orange", rgb(249, 115, 22) }, { "Yellow", rgb(250, 204, 21) }, { "Green", rgb(34, 197, 94) },
+	{ "Blue", rgb(59, 130, 246) }, { "Purple", rgb(168, 85, 247) }, { "White", rgb(245, 245, 250) }, { "Grey", rgb(120, 124, 140) },
+}
+PL.TEAM_COLORS = { 5, 1, 4, 3 }   -- the colours players start with: blue, red, green, yellow
+PL.FILLS, PL.FILL_T = { "None", "Light", "Medium", "Strong" }, { 1, 0.8, 0.6, 0.3 }
+PL.ICONS = { "$", "⚡", "★", "!", "?", "X", "1", "2", "3", "4", "5", "6", "7", "8", "9" }
+PL.SIZE = { tower = 110, icon = 70, text = 44, arrow = 10 }
+PL.SIZE_MIN = { tower = 30, icon = 24, text = 16, arrow = 3 }
+PL.SIZE_MAX = { tower = 600, icon = 400, text = 300, arrow = 60 }
+PL.TOWERS = string.split("AA Turret,Armored Factory,Artillery,Aviator,Barracks,Behemoth Factory,Bubble Blower,Chicken House,Combat Drone,"
+	.. "Combat Medic,Commander,Commando,Cryo Blaster,Cryo Helicopter,Cryo Mortar,Cryo Ranger,EDJ,Farm,Flame Trooper,Ghost,Golden Juggernaut,"
+	.. "Golden Mine Layer,Golden Mobster,Golden Ranger,Golden Warship,Goo Gunner,Grenadier,Hangar,Helicopter,Hotdog Stand,Ice Breaker,Jet Trooper,"
+	.. "John,Juggernaut,Laser Gunner,Machine Gunner,Medic,Mine Layer,Missile Trooper,MLRS,Mobster,Noob Tuber,Oil Derrick,Operator,Patrol Boat,"
+	.. "Phaser,Psycho Slayer,Railgunner,Ranger,Refractor,Relic,Scarecrow,Scout,Scout Helicopter,Sentry,Shield Tower,Shock Trooper,Shotgunner,"
+	.. "Slammer,Sniper,Stinger,Toxicnator,Troll Tower,Void Traitor,War Machine Factory,Warship,XWM,Zed", ",")
+
+-- ---------- a plan's data ----------
+local function num(v, lo, hi) return type(v) == "number" and v == v and v >= lo and v <= hi end
+local function int(v) return math.floor(v + 0.5) end
+-- plain text, at most max bytes, never cut in the middle of a letter (a broken one can't be saved)
+local function plain(v, max)
+	if type(v) ~= "string" then return nil end
+	v = string.sub((string.gsub(v, "%c", " ")), 1, max)
+	while v ~= "" and not utf8.len(v) do v = string.sub(v, 1, -2) end
+	return v
+end
+PL.Text = plain
+PL.MAX_TEXT, PL.MAX_LINES = 4000, 120
+-- the written strategy: line breaks stay. nil when there's nothing in it; true after it when it had to be shortened
+function PL.CleanText(v)
+	if type(v) ~= "string" then return nil end
+	v = string.gsub(string.gsub(string.gsub(v, "\r\n?", "\n"), "\t", "  "), "[^\n%C]", "")
+	local over = #v > PL.MAX_TEXT
+	if over then v = string.sub(v, 1, PL.MAX_TEXT) end
+	local lines, at = 1, 0
+	while true do
+		at = string.find(v, "\n", at + 1, true)
+		if not at then break end
+		lines += 1
+		if lines > PL.MAX_LINES then v, over = string.sub(v, 1, at - 1), true break end
+	end
+	while v ~= "" and not utf8.len(v) do v = string.sub(v, 1, -2) end
+	return string.find(v, "%S") and v or nil, over
+end
+-- something drawn on the real map (spots are x, y, z in the game world) -> a safe copy, or nil
+PL.WORLD = { shape = { 9, PL.MAX_POINTS * 3 }, circle = { 3, 3 }, arrow = { 6, 6 }, text = { 3, 3 }, tower = { 3, 3 } }
+function PL.CleanSpot(d)
+	local n = type(d) == "table" and PL.WORLD[d.K]
+	if not n or type(d.P) ~= "table" or #d.P < n[1] or #d.P > n[2] or #d.P % 3 ~= 0 then return nil end
+	local it = { K = d.K, C = (num(d.C, 1, #PL.COLORS) and int(d.C)) or 1, P = {} }
+	for i, v in ipairs(d.P) do
+		if not num(v, -1e5, 1e5) then return nil end
+		it.P[i] = math.floor(v * 10 + 0.5) / 10
+	end
+	if num(d.O, 1, 4) then it.O = int(d.O) end
+	local l = plain(d.L, 60)
+	if l and string.find(l, "%S") then it.L = l end
+	if d.K == "circle" then
+		if not num(d.R, 0.1, 1000) then return nil end
+		it.R = math.clamp(math.floor(d.R * 10 + 0.5) / 10, 0.5, 500)
+	elseif d.K == "text" and not it.L then return nil
+	elseif d.K == "tower" then
+		it.N = plain(d.N, 40)
+		if not it.N or it.N == "" then return nil end
+	end
+	return it
+end
+function PL.Copy(v)
+	if type(v) ~= "table" then return v end
+	local o = {}
+	for k, x in pairs(v) do o[k] = PL.Copy(x) end
+	return o
+end
+function PL.AspectOf(map) return PL.ASPECT[App.Maps.Norm(map)] or 16 / 9 end
+-- the board's size in units: the longer side is always PL.SIDE
+function PL.Board(plan)
+	local a = plan.Aspect
+	if a >= 1 then return PL.SIDE, int(PL.SIDE / a) end
+	return int(PL.SIDE * a), PL.SIDE
+end
+function PL.Team(plan) return plan.Mode == "Team" end
+function PL.ColorOf(plan, it)
+	local p = PL.Team(plan) and it.O and plan.Players[it.O]
+	return (PL.COLORS[p and p.C or it.C] or PL.COLORS[1])[2]
+end
+-- a saved, shared or hand-edited thing -> a safe copy with only what it needs, or nil
+function PL.CleanItem(d, w, h)
+	if type(d) ~= "table" then return nil end
+	local k = d.K
+	local it = { K = k, C = (num(d.C, 1, #PL.COLORS) and int(d.C)) or 1 }
+	local function spot(x, y)
+		if not (num(x, -1e5, 1e5) and num(y, -1e5, 1e5)) then return nil end
+		return math.clamp(int(x), 0, w), math.clamp(int(y), 0, h)
+	end
+	if num(d.O, 1, 4) then it.O = int(d.O) end
+	local l = plain(d.L, 60)
+	if l and l ~= "" then it.L = l end
+	if k == "box" or k == "circle" or k == "shape" then it.F = (num(d.F, 0, 3) and int(d.F)) or 2 end
+	if k == "shape" then
+		if type(d.P) ~= "table" or #d.P < 6 or #d.P > PL.MAX_POINTS * 2 or #d.P % 2 == 1 then return nil end
+		it.P = {}
+		for i = 1, #d.P, 2 do
+			local x, y = spot(d.P[i], d.P[i + 1])
+			if not x then return nil end
+			it.P[i], it.P[i + 1] = x, y
+		end
+		return it
+	end
+	it.X, it.Y = spot(d.X, d.Y)
+	if not it.X then return nil end
+	if k == "box" then
+		if not (num(d.W, 1, 1e5) and num(d.H, 1, 1e5)) then return nil end
+		it.W, it.H = math.clamp(int(d.W), 8, w), math.clamp(int(d.H), 8, h)
+		it.X, it.Y = math.min(it.X, w - it.W), math.min(it.Y, h - it.H)
+	elseif k == "circle" then
+		if not num(d.R, 1, 1e5) then return nil end
+		it.R = math.clamp(int(d.R), 8, PL.SIDE)
+	elseif k == "arrow" then
+		it.X2, it.Y2 = spot(d.X2, d.Y2)
+		if not it.X2 then return nil end
+	elseif k == "tower" then
+		it.N = plain(d.N, 40)
+		if not it.N or it.N == "" then return nil end
+	elseif k == "icon" then
+		if not table.find(PL.ICONS, d.N) then return nil end
+		it.N = d.N
+	elseif k == "text" then
+		if not it.L then return nil end
+	else
+		return nil
+	end
+	if PL.SIZE[k] then it.S = math.clamp((num(d.S, 1, 1e4) and int(d.S)) or PL.SIZE[k], PL.SIZE_MIN[k], PL.SIZE_MAX[k]) end
+	return it
+end
+-- a whole plan from a file or a code -> a safe one, or nil + why
+function PL.Clean(d)
+	if type(d) ~= "table" or type(d.Items) ~= "table" then return nil, "the plan is damaged" end
+	if #d.Items > PL.MAX_ITEMS then return nil, "the plan has too many things on it" end
+	local plan = { Items = {} }
+	plan.Name = plain(d.Name, 40)
+	if not plan.Name or plan.Name == "" then plan.Name = "Plan" end
+	plan.Map = plain(d.Map, 60)
+	if not plan.Map or plan.Map == "" then return nil, "the plan has no map" end
+	plan.Map = App.Maps.Display(plan.Map)
+	plan.Aspect = num(d.Aspect, 0.1, 10) and d.Aspect or PL.AspectOf(plan.Map)
+	plan.Id = plain(d.Id, 40) or PL.NewId()
+	plan.Updated = plain(d.Updated, 20) or ""
+	plan.Imported = d.Imported == true or nil
+	plan.Mode = "Solo"
+	if d.Mode == "Team" and type(d.Players) == "table" and #d.Players >= 2 then
+		plan.Mode, plan.Players = "Team", {}
+		for i = 1, math.min(#d.Players, 4) do
+			local p = type(d.Players[i]) == "table" and d.Players[i] or {}
+			local n = plain(p.N, 24)
+			plan.Players[i] = { N = (n and n ~= "") and n or ("Player " .. i), C = num(p.C, 1, #PL.COLORS) and int(p.C) or PL.TEAM_COLORS[i] }
+		end
+	end
+	local w, h = PL.Board(plan)
+	for _, x in ipairs(d.Items) do
+		local it = PL.CleanItem(x, w, h)
+		if it then
+			if it.O and not (plan.Players and plan.Players[it.O]) then it.O = nil end
+			table.insert(plan.Items, it)
+		end
+	end
+	plan.Text = PL.CleanText(d.Text)
+	if type(d.World) == "table" then
+		for i, x in ipairs(d.World) do
+			local it = i <= 150 and PL.CleanSpot(x)
+			if it then
+				if it.O and not (plan.Players and plan.Players[it.O]) then it.O = nil end
+				plan.World = plan.World or {}
+				table.insert(plan.World, it)
+			end
+		end
+	end
+	return plan
+end
+function PL.NewId() return os.date("%Y%m%d%H%M%S") .. "-" .. tostring(math.random(1000, 9999)) end
+function PL.New(map, players, name)
+	map = App.Maps.Display(map)
+	local plan = { Id = PL.NewId(), Map = map, Aspect = PL.AspectOf(map), Mode = "Solo", Items = {}, Updated = os.date("%Y-%m-%d %H:%M") }
+	name = plain(name, 40)
+	plan.Name = PL.FreeName((name and string.find(name, "%S")) and name or (map .. " plan"))
+	PL.SetTeam(plan, players)
+	table.insert(PL.Plans, 1, plan)
+	PL.Touch(plan)
+	return plan
+end
+-- n: 0 or 1 = solo, 2 to 4 = a team that big. Players already there keep their name and colour
+function PL.SetTeam(plan, n)
+	if not n or n < 2 then
+		plan.Mode, plan.Players = "Solo", nil
+	else
+		local was = plan.Players or {}
+		plan.Mode, plan.Players = "Team", {}
+		for i = 1, math.min(n, 4) do plan.Players[i] = was[i] or { N = "Player " .. i, C = PL.TEAM_COLORS[i] } end
+	end
+	for _, list in ipairs({ plan.Items, plan.World or {} }) do
+		for _, it in ipairs(list) do if it.O and not (plan.Players and plan.Players[it.O]) then it.O = nil end end
+	end
+end
+function PL.FreeName(base)
+	PL.Load()
+	local name, n, taken = base, 1, true
+	while taken do
+		taken = false
+		for _, p in ipairs(PL.Plans) do if p.Name == name then taken = true break end end
+		if taken then n += 1 name = base .. " (" .. n .. ")" end
+	end
+	return name
+end
+function PL.Count(plan, k)
+	local n = 0
+	for _, it in ipairs(plan.Items) do if it.K == k then n += 1 end end
+	return n
+end
+function PL.ModeText(plan) return PL.Team(plan) and ("Team of " .. #plan.Players) or "Solo" end
+
+-- ---------- saving ----------
+function PL.Load()
+	if PL.Loaded then return end
+	PL.Loaded = true
+	if not (Store.Can and isfile(PL.File)) then return end
+	local raw
+	local ok, data = pcall(function() raw = readfile(PL.File) return S.HttpService:JSONDecode(raw) end)
+	if ok and type(data) == "table" and type(data.Plans) == "table" then
+		for _, d in ipairs(data.Plans) do
+			local plan = PL.Clean(d)
+			if plan then table.insert(PL.Plans, plan) end
+		end
+	elseif type(raw) == "string" and #raw > 2 then
+		-- unreadable: keep a copy before the next save writes over it
+		pcall(writefile, "Wspr_plans_damaged.json", raw)
+		Con.Log("WARN", "couldn't read " .. PL.File .. ": it's kept as Wspr_plans_damaged.json")
+	end
+end
+-- something changed: saved a second later, and at once when the editor or Wspr closes
+function PL.Touch(plan)
+	if plan then plan.Updated = os.date("%Y-%m-%d %H:%M") end
+	PL.Dirty = true
+	if PL.Saving then return end
+	PL.Saving = true
+	task.delay(1, function() PL.Saving = false PL.Flush() end)
+end
+function PL.Flush()
+	if not PL.Dirty then return true end
+	PL.Dirty = false
+	local ok, err = false, "this executor can't save files"
+	if Store.Can then ok, err = pcall(function() writefile(PL.File, S.HttpService:JSONEncode({ Version = 1, Plans = PL.Plans })) end) end
+	PL.SaveOk = ok
+	if not ok and not PL.SaveTold then
+		PL.SaveTold = true
+		Con.Log("WARN", "couldn't save your plans: " .. tostring(err))
+		App.Flash("Couldn't save your plans: " .. tostring(err) .. ". Share code still works, so you can keep a plan as a code.", T.Warn)
+	end
+	if PL.SavedL and PL.SavedL.Parent then PL.SavedL.Text = ok and "Saved" or "Not saved" end
+	return ok
+end
+function PL.Delete(plan)
+	local i = table.find(PL.Plans, plan)
+	if i then table.remove(PL.Plans, i) PL.Touch() PL.Flush() end
+end
+
+-- ---------- codes: "WSPRPLAN1:" + base64 of a compact copy ----------
+PL.PACK = {
+	box = { "b", "X", "Y", "W", "H" }, circle = { "c", "X", "Y", "R" }, shape = { "s", "P" }, arrow = { "a", "X", "Y", "X2", "Y2", "S" },
+	text = { "t", "X", "Y", "S" }, tower = { "w", "X", "Y", "S", "N" }, icon = { "i", "X", "Y", "S", "N" },
+}
+PL.UNPACK = {}
+for k, p in pairs(PL.PACK) do PL.UNPACK[p[1]] = k end
+-- drawings on the real map, short enough for a code. key: what the third value is (O: whose, S: the guide's step)
+function PL.PackWorld(list, key)
+	if not list or #list == 0 then return nil end
+	local out = {}
+	for i, it in ipairs(list) do out[i] = { it.K, it.C, it[key] or 0, it.L or "", it.P, it.R or it.N or 0 } end
+	return out
+end
+-- nil and which one when one is damaged
+function PL.UnpackWorld(d, key)
+	local out = {}
+	for i, a in ipairs(d) do
+		if type(a) ~= "table" then return nil, i end
+		out[i] = { K = a[1], C = a[2], [key] = a[3], L = a[4], P = a[5], R = a[6], N = a[6] }
+	end
+	return out
+end
+function PL.Export(plan)
+	local items = {}
+	for i, it in ipairs(plan.Items) do
+		local p = PL.PACK[it.K]
+		local a = { p[1], it.C, it.F or 0, it.O or 0, it.L or "" }
+		for j = 2, #p do a[j + 4] = it[p[j]] end
+		items[i] = a
+	end
+	local team
+	if PL.Team(plan) then
+		team = {}
+		for i, p in ipairs(plan.Players) do team[i] = { p.N, p.C } end
+	end
+	return PL.CODE_PREFIX .. SR.B64(S.HttpService:JSONEncode({ v = 1, n = plan.Name, m = plan.Map, a = plan.Aspect, p = team, i = items, t = plan.Text, w = PL.PackWorld(plan.World, "O") }))
+end
+function PL.Decode(code)
+	code = tostring(code or "")
+	local at = string.find(code, PL.CODE_PREFIX, 1, true)
+	if not at then
+		if string.find(code, SR.CODE_PREFIX, 1, true) then return nil, "that's a strategy code: paste it on the Strategy page" end
+		return nil, "that isn't a plan code (they start with " .. PL.CODE_PREFIX .. ")"
+	end
+	local raw = SR.UnB64(string.sub(code, at + #PL.CODE_PREFIX))
+	local ok, d = pcall(function() return S.HttpService:JSONDecode(raw) end)
+	if not raw or not ok or type(d) ~= "table" or type(d.i) ~= "table" then return nil, "the code is damaged (was all of it copied?)" end
+	if d.v ~= 1 then return nil, "this code is from a newer Wspr - update Wspr first" end
+	local out = { Name = d.n, Map = d.m, Aspect = d.a, Items = {}, Imported = true }
+	if type(d.p) == "table" then
+		out.Mode, out.Players = "Team", {}
+		for i, p in ipairs(d.p) do out.Players[i] = type(p) == "table" and { N = p[1], C = p[2] } or {} end
+	end
+	if #d.i > PL.MAX_ITEMS then return nil, "the plan has too many things on it" end
+	for i, a in ipairs(d.i) do
+		local k = type(a) == "table" and PL.UNPACK[a[1]]
+		if not k then return nil, "thing " .. i .. " on the plan is damaged" end
+		local it = { K = k, C = a[2], F = a[3], O = a[4], L = a[5] }
+		for j = 2, #PL.PACK[k] do it[PL.PACK[k][j]] = a[j + 4] end
+		out.Items[i] = it
+	end
+	out.Text = d.t
+	if type(d.w) == "table" then
+		local bad
+		out.World, bad = PL.UnpackWorld(d.w, "O")
+		if not out.World then return nil, "drawing " .. bad .. " in the match is damaged" end
+	end
+	return PL.Clean(out)
+end
+function PL.Import(code)
+	local plan, why = PL.Decode(code)
+	if not plan then return nil, why end
+	PL.Load()
+	if #PL.Plans >= PL.MAX_PLANS then return nil, "you have " .. PL.MAX_PLANS .. " plans already: delete one first" end
+	plan.Name, plan.Id, plan.Updated = PL.FreeName(plan.Name), PL.NewId(), os.date("%Y-%m-%d %H:%M")
+	table.insert(PL.Plans, 1, plan)
+	PL.Touch(plan)
+	PL.Flush()
+	return plan
+end
+function PL.Share(plan)
+	local ok, code = pcall(PL.Export, plan)
+	if not ok then App.Flash("Couldn't make a code: " .. tostring(code), T.Warn) return end
+	local f = (typeof(setclipboard) == "function" and setclipboard) or (typeof(toclipboard) == "function" and toclipboard)
+	if f and pcall(f, code) then
+		App.Flash("Code for " .. plan.Name .. " copied. Send it to a friend: they paste it on their Planner page and can change the plan too.", T.Good)
+	else
+		PL.CodeBox.Text = code
+		App.Flash("Your executor can't copy, so the code is in the box at the bottom of the Planner page. Select it and press Ctrl+C.", T.Warn)
+	end
+end
+
+-- ---------- map pictures (downloaded once, when a map is first looked at) ----------
+PL.MAP_BASE = "https://raw.githubusercontent.com/" .. REPO .. "/main/maps/"
+PL.MAP_DIR = "Wspr/maps1"   -- bump the number when pictures change, so everyone downloads them again
+PL.Pic = { Cache = {}, Wait = {}, FailAt = {}, Busy = 0, Got = 0, Failed = 0 }
+function PL.HasPic(map) return PL.ASPECT[App.Maps.Norm(map)] ~= nil end
+-- the picture's content id, or nil for now: cb(id) once it's there, cb(nil) when it can't be loaded
+function PL.MapImage(map, cb)
+	local key, P = App.Maps.Norm(map), PL.Pic
+	if P.Cache[key] then return P.Cache[key] end
+	local can = PL.ASPECT[key] and App.AssetFn() and typeof(writefile) == "function" and typeof(isfile) == "function"
+	if not can or (P.FailAt[key] and os.clock() - P.FailAt[key] < 60) then
+		if cb then task.defer(cb, nil) end
+		return nil
+	end
+	if P.Wait[key] then table.insert(P.Wait[key], cb) return nil end
+	P.Wait[key] = { cb }
+	task.spawn(function()
+		while P.Busy >= 3 do task.wait(0.1) end
+		P.Busy += 1
+		local path, id, err = PL.MAP_DIR .. "/" .. key .. ".jpg", nil, nil
+		for try = 1, 3 do
+			local ok, got = pcall(function()
+				if try > 1 or not isfile(path) then
+					if typeof(makefolder) == "function" then pcall(makefolder, "Wspr") pcall(makefolder, PL.MAP_DIR) end
+					local data = game:HttpGet(PL.MAP_BASE .. key .. ".jpg")
+					if type(data) ~= "string" or #data < 64 or string.sub(data, 1, 2) ~= "\255\216" then error("the download wasn't a picture") end
+					writefile(path, data)
+				end
+				return App.AssetFn()(path)
+			end)
+			if ok and type(got) == "string" and got ~= "" then id = got break end
+			err = got
+			if try < 3 then task.wait(try) end
+		end
+		P.Busy -= 1
+		local waiting = P.Wait[key]
+		P.Wait[key] = nil
+		if id then P.Cache[key] = id P.Got += 1
+		else
+			P.FailAt[key] = os.clock()
+			P.Failed += 1
+			Con.Log("INFO", "map picture " .. key .. ": " .. tostring(err))
+		end
+		for _, f in ipairs(waiting) do pcall(f, id) end
+	end)
+	return nil
+end
+
+-- ---------- drawing (k: pixels per unit) ----------
+PL.DARK = rgb(12, 13, 18)
+-- a line as a turned frame
+function PL.Line(parent, x1, y1, x2, y2, th, color, tr)
+	local dx, dy = x2 - x1, y2 - y1
+	local f = U.Frame({
+		Parent = parent, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((x1 + x2) / 2, (y1 + y2) / 2),
+		Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + th, th), Rotation = math.deg(math.atan2(dy, dx)), BackgroundColor3 = color, BackgroundTransparency = tr or 0,
+	})
+	U.Corner(UDim.new(1, 0)).Parent = f
+	return f
+end
+-- a small dark tag with text, as wide as it needs
+function PL.Tag(parent, text, x, y, size, anchor)
+	local l = U.Text({
+		Parent = parent, Text = text, Font = T.Bold, TextSize = size, TextColor3 = rgb(255, 255, 255), TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = PL.DARK,
+		BackgroundTransparency = 0.25, AnchorPoint = anchor or Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(0, 0), AutomaticSize = Enum.AutomaticSize.XY,
+	})
+	U.Corner(4).Parent = l
+	U.Pad(1, 5, 2, 5).Parent = l
+	return l
+end
+-- a filled shape is rows of flat frames: for each row, the parts of it that are inside. pts: x, y, x, y... in pixels
+function PL.Rows(pts)
+	local top, bottom = math.huge, -math.huge
+	for i = 2, #pts, 2 do top, bottom = math.min(top, pts[i]), math.max(bottom, pts[i]) end
+	top, bottom = math.floor(top), math.ceil(bottom)
+	local step = math.max(2, math.ceil((bottom - top) / 130))
+	local out, open = {}, {}
+	for y = top, bottom - 1, step do
+		local h = math.min(step, bottom - y)
+		local mid, xs = y + h / 2, {}
+		for i = 1, #pts, 2 do
+			local j = i + 2 > #pts and 1 or i + 2
+			local x1, y1, x2, y2 = pts[i], pts[i + 1], pts[j], pts[j + 1]
+			if (y1 <= mid) ~= (y2 <= mid) then table.insert(xs, x1 + (mid - y1) * (x2 - x1) / (y2 - y1)) end
+		end
+		table.sort(xs)
+		local now = {}
+		for i = 1, #xs - 1, 2 do
+			local a, b = int(xs[i]), int(xs[i + 1])
+			if b > a then
+				-- the same as the row above: make that one taller instead of adding a frame
+				local key = a .. ":" .. b
+				local up = open[key]
+				if up then up[4] += h else up = { a, y, b - a, h } table.insert(out, up) end
+				now[key] = up
+			end
+		end
+		open = now
+	end
+	return out
+end
+-- one thing, in a see-through frame of its own (so it can be moved, replaced and layered as one)
+-- an area's label sits on its top edge, so the towers inside don't cover it (and never above the map's edge)
+function PL.AreaTag(parent, text, x, y, size)
+	if text then PL.Tag(parent, text, x, math.max(y, int(size * 0.75) + 2), size) end
+end
+function PL.DrawItem(layer, plan, it, k, z)
+	local box = U.Frame({ Parent = layer, Name = it.K, Size = UDim2.fromScale(1, 1), ZIndex = z })
+	local col = PL.ColorOf(plan, it)
+	local tagSize = math.clamp(int(30 * k), 9, 40)
+	local th = math.max(2, int(5 * k))
+	if it.K == "box" or it.K == "circle" then
+		local x, y, w, h = it.X * k, it.Y * k, nil, nil
+		if it.K == "box" then w, h = it.W * k, it.H * k else x, y, w, h = x - it.R * k, y - it.R * k, it.R * 2 * k, it.R * 2 * k end
+		local f = U.Frame({ Parent = box, Position = UDim2.fromOffset(int(x), int(y)), Size = UDim2.fromOffset(int(w), int(h)), BackgroundColor3 = col, BackgroundTransparency = PL.FILL_T[it.F + 1] })
+		if it.K == "circle" then U.Corner(UDim.new(1, 0)).Parent = f end
+		U.Stroke(0, col, th).Parent = f
+		PL.AreaTag(box, it.L, int(x + w / 2), int(y), tagSize)
+	elseif it.K == "shape" then
+		local p, top, low = {}, math.huge, 0
+		for i, v in ipairs(it.P) do p[i] = v * k if i % 2 == 0 then top, low = math.min(top, p[i]), math.max(low, p[i]) end end
+		if it.F > 0 then
+			for _, r in ipairs(PL.Rows(p)) do
+				U.Frame({ Parent = box, Position = UDim2.fromOffset(r[1], r[2]), Size = UDim2.fromOffset(r[3], r[4]), BackgroundColor3 = col, BackgroundTransparency = PL.FILL_T[it.F + 1] })
+			end
+		end
+		for i = 1, #p, 2 do
+			local j = i + 2 > #p and 1 or i + 2
+			PL.Line(box, p[i], p[i + 1], p[j], p[j + 1], th, col)
+		end
+		-- its label sits on the highest corners
+		local cx, n = 0, 0
+		for i = 1, #p, 2 do if p[i + 1] <= top + (low - top) * 0.12 then cx, n = cx + p[i], n + 1 end end
+		PL.AreaTag(box, it.L, int(cx / math.max(1, n)), int(top), tagSize)
+	elseif it.K == "arrow" then
+		local x1, y1, x2, y2, w = it.X * k, it.Y * k, it.X2 * k, it.Y2 * k, math.max(2, it.S * k)
+		local a, len = math.atan2(y2 - y1, x2 - x1), math.max(10, w * 4)
+		for pass = 1, 2 do   -- a dark edge first, so it shows on any map
+			local c, t = pass == 1 and PL.DARK or col, pass == 1 and w + 3 or w
+			PL.Line(box, x1, y1, x2, y2, t, c, pass == 1 and 0.4 or 0)
+			for _, turn in ipairs({ 2.55, -2.55 }) do PL.Line(box, x2, y2, x2 + math.cos(a + turn) * len, y2 + math.sin(a + turn) * len, t, c, pass == 1 and 0.4 or 0) end
+		end
+		if it.L then PL.Tag(box, it.L, int(x1), int(y1), tagSize) end
+	elseif it.K == "text" then
+		local l = U.Text({
+			Parent = box, Text = it.L, Font = T.Black, TextSize = math.clamp(int(it.S * k), 8, 100), TextColor3 = col, TextXAlignment = Enum.TextXAlignment.Center,
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(int(it.X * k), int(it.Y * k)), Size = UDim2.fromOffset(0, 0), AutomaticSize = Enum.AutomaticSize.XY,
+		})
+		U.New("UIStroke", { Parent = l, Color = PL.DARK, Transparency = 0.15, Thickness = math.max(1.5, it.S * k * 0.07), ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual })
+	else
+		local px = math.max(12, int(it.S * k))
+		local at = { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(int(it.X * k), int(it.Y * k)) }
+		if it.K == "tower" then
+			local f = App.TowerIcon(box, it.N, px, at)
+			f.BackgroundColor3, f.BackgroundTransparency = PL.DARK, 0.35
+			local st = f:FindFirstChildOfClass("UIStroke")
+			st.Color, st.Transparency, st.Thickness = col, 0, math.max(2, int(px * 0.05))
+		else
+			at.Parent, at.Size, at.BackgroundColor3, at.BackgroundTransparency = box, UDim2.fromOffset(px, px), col, 0
+			local f = U.Frame(at)
+			U.Corner(UDim.new(0.25, 0)).Parent = f
+			U.Stroke(0.35, PL.DARK, math.max(1, int(px * 0.05))).Parent = f
+			U.Text({ Parent = f, Text = it.N, Font = T.Black, TextSize = math.clamp(int(px * 0.68), 8, 100), TextColor3 = (col.R + col.G + col.B > 2) and PL.DARK or rgb(255, 255, 255),
+				TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), TextTruncate = Enum.TextTruncate.None })
+		end
+		if it.L then PL.Tag(box, it.L, int(it.X * k), int(it.Y * k + px / 2 + 3), tagSize, Vector2.new(0.5, 0)) end
+	end
+	return box
+end
+-- the map's picture (or a grid) at k pixels per unit, with an empty layer on top for the plan
+function PL.MakeBoard(parent, plan, k, props)
+	local w, h = PL.Board(plan)
+	props.Parent, props.Size, props.BackgroundColor3, props.BackgroundTransparency, props.ClipsDescendants = parent, UDim2.fromOffset(int(w * k), int(h * k)), rgb(30, 32, 42), 0, true
+	local b = U.Frame(props)
+	b:SetAttribute("WsprFixed", true)
+	local grid = U.Frame({ Parent = b, Size = UDim2.fromScale(1, 1), ZIndex = 1 })
+	for x = 100, w - 1, 100 do U.Frame({ Parent = grid, BackgroundColor3 = T.White, BackgroundTransparency = x % 500 == 0 and 0.8 or 0.92, Position = UDim2.fromScale(x / w, 0), Size = UDim2.new(0, 1, 1, 0) }) end
+	for y = 100, h - 1, 100 do U.Frame({ Parent = grid, BackgroundColor3 = T.White, BackgroundTransparency = y % 500 == 0 and 0.8 or 0.92, Position = UDim2.fromScale(0, y / h), Size = UDim2.new(1, 0, 0, 1) }) end
+	local img = U.New("ImageLabel", { Parent = b, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), Image = "", ScaleType = Enum.ScaleType.Stretch, ZIndex = 2 })
+	local function show(id)
+		if not id or not img.Parent then return end
+		img.Image = id
+		grid.Visible = false
+	end
+	show(PL.MapImage(plan.Map, show))
+	return b, U.Frame({ Parent = b, Size = UDim2.fromScale(1, 1), ZIndex = 3 })
+end
+-- only: a player's number to draw just their part (and what's for everyone)
+-- the line around all these points, whatever order they were clicked in (st: 2 numbers a point on the picture, 3 on
+-- the real map). nil when they don't enclose anything
+function PL.Hull(p, st)
+	local pts = {}
+	for i = 1, #p, st do table.insert(pts, { p[i], p[i + st - 1], i }) end
+	table.sort(pts, function(a, b) if a[1] ~= b[1] then return a[1] < b[1] end return a[2] < b[2] end)
+	local function half(from, to, by)
+		local h = {}
+		for i = from, to, by do
+			local c = pts[i]
+			while #h >= 2 do
+				local a, b = h[#h - 1], h[#h]
+				if (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]) > 1e-6 then break end
+				table.remove(h)
+			end
+			table.insert(h, c)
+		end
+		table.remove(h)
+		return h
+	end
+	local ring = half(1, #pts, 1)
+	for _, c in ipairs(half(#pts, 1, -1)) do table.insert(ring, c) end
+	if #ring < 3 then return nil end
+	local out = {}
+	for _, c in ipairs(ring) do for j = 0, st - 1 do table.insert(out, p[c[3] + j]) end end
+	return out
+end
+function PL.Shown(plan, it, only) return not only or not PL.Team(plan) or not it.O or it.O == only end
+function PL.Paint(layer, plan, k, only)
+	local parts = {}
+	for i, it in ipairs(plan.Items) do if PL.Shown(plan, it, only) then parts[it] = PL.DrawItem(layer, plan, it, k, i) end end
+	return parts
+end
+
+-- ---------- the editor (full screen, its own window above Wspr's) ----------
+PL.TOOLS = {
+	{ "select", "Select", "Click something to select it, then drag it or pull its white dots. Drag an empty spot to move the map; the wheel zooms." },
+	{ "tower", "Tower", "Pick a tower on the right, then click the map for each one you want. Right-click when you're done." },
+	{ "box", "Box", "Drag on the map to draw a box." },
+	{ "points", "Points", "Click as many spots as you like, in any order: the area stretches around all of them. Click a spot again to take it away, Enter to finish." },
+	{ "circle", "Circle", "Press in the middle and drag outwards to draw a circle." },
+	{ "shape", "Shape", "Click each corner of the shape. Click the first corner again (or press Enter) to finish; right-click takes the last corner back." },
+	{ "arrow", "Arrow", "Drag from where the arrow starts to what it points at." },
+	{ "text", "Text", "Click where the text goes, then type it on the right." },
+	{ "icon", "Icon", "Pick an icon on the right, then click the map for each one. Right-click when you're done." },
+}
+PL.RAIL, PL.PANEL, PL.TOP = 78, 276, 52
+PL.Style = { C = 1, F = 2, S = table.clone(PL.SIZE), Tower = nil, Icon = "$", Owner = 0 }
+function PL.Up() return PL.Gui ~= nil and PL.Gui.Enabled end
+function PL.Snap()
+	local p = PL.Plan
+	return PL.Copy({ Items = p.Items, Mode = p.Mode, Players = p.Players, Text = p.Text, World = p.World })
+end
+-- after every finished change: it can be undone, and it's saved
+function PL.Commit()
+	table.insert(PL.Undo, PL.Last)
+	if #PL.Undo > PL.MAX_UNDO then table.remove(PL.Undo, 1) end
+	PL.Redo, PL.Last = {}, PL.Snap()
+	PL.Touch(PL.Plan)
+	PL.PaintTop()
+end
+function PL.Back(from, to)
+	PL.EndEdit()
+	PL.Drag, PL.Points = nil, nil
+	local s = table.remove(from)
+	if not s then return end
+	table.insert(to, PL.Snap())
+	PL.Plan.Items, PL.Plan.Mode, PL.Plan.Players, PL.Plan.Text, PL.Plan.World = s.Items, s.Mode, s.Players, s.Text, s.World
+	PL.Last, PL.Sel = PL.Snap(), nil
+	PL.FixOwner()
+	PL.Touch(PL.Plan)
+	PL.PaintTop()
+	PL.All = true
+	PL.Side()
+	if PL.WriteF then PL.WriteRefresh() end
+end
+-- the player you draw for, and the one shown alone, may be gone
+function PL.FixOwner()
+	local n = PL.Team(PL.Plan) and #PL.Plan.Players or 0
+	if PL.Style.Owner > n then PL.Style.Owner = 0 end
+	if PL.Only and PL.Only > n then PL.Only = nil end
+end
+-- typing in a box on the right ends (its change is kept) before anything else happens
+function PL.EndEdit()
+	local f = PL.Edit
+	PL.Edit = nil
+	if f then f() end
+end
+function PL.PaintTop()
+	if not PL.UndoB then return end
+	PL.UndoB.TextTransparency = #PL.Undo > 0 and 0 or 0.6
+	PL.RedoB.TextTransparency = #PL.Redo > 0 and 0 or 0.6
+	PL.SavedL.Text = PL.Dirty and "Saving..." or (PL.SaveOk == false and "Not saved" or "Saved")
+end
+
+-- ---------- where things are on screen ----------
+function PL.FitK()
+	local w, h = PL.Board(PL.Plan)
+	local s = PL.Stage.AbsoluteSize
+	return math.max(0.02, math.min((s.X - 40) / w, (s.Y - 40) / h))
+end
+function PL.K() return PL.FitK() * PL.View.Z end
+function PL.Corner()
+	local w, h = PL.Board(PL.Plan)
+	local s, k = PL.Stage.AbsoluteSize, PL.K()
+	return math.floor(s.X / 2 + PL.View.X - w * k / 2), math.floor(s.Y / 2 + PL.View.Y - h * k / 2)
+end
+-- the pointer in the drawing area's pixels. The mouse is read in screen pixels and measured from a full-screen
+-- frame, so it's right whether or not positions count the game's top bar
+function PL.Pointer(input)
+	if input and input.UserInputType == Enum.UserInputType.Touch then
+		return input.Position.X - PL.Stage.AbsolutePosition.X, input.Position.Y - PL.Stage.AbsolutePosition.Y
+	end
+	local m, a, b = S.UserInputService:GetMouseLocation(), PL.Stage.AbsolutePosition, PL.Full.AbsolutePosition
+	return m.X - (a.X - b.X), m.Y - (a.Y - b.Y)
+end
+function PL.ToUnits(px, py)
+	local cx, cy = PL.Corner()
+	local k = PL.K()
+	return (px - cx) / k, (py - cy) / k
+end
+function PL.Clamp(x, y)
+	local w, h = PL.Board(PL.Plan)
+	return math.clamp(int(x), 0, w), math.clamp(int(y), 0, h)
+end
+function PL.Zoom(by, px, py)
+	local s = PL.Stage.AbsoluteSize
+	px, py = px or s.X / 2, py or s.Y / 2
+	local ux, uy = PL.ToUnits(px, py)
+	PL.View.Z = math.clamp(PL.View.Z * by, 1, 8)
+	if PL.View.Z == 1 then PL.View.X, PL.View.Y = 0, 0
+	else
+		-- the spot under the pointer stays under it
+		local w, h = PL.Board(PL.Plan)
+		local k = PL.K()
+		PL.View.X, PL.View.Y = px - s.X / 2 + w * k / 2 - ux * k, py - s.Y / 2 + h * k / 2 - uy * k
+		PL.KeepView()
+	end
+	PL.All = true
+end
+-- some of the map always stays in sight
+function PL.KeepView()
+	local w, h = PL.Board(PL.Plan)
+	local s, k = PL.Stage.AbsoluteSize, PL.K()
+	local mx, my = math.max(0, (w * k + s.X) / 2 - 120), math.max(0, (h * k + s.Y) / 2 - 120)
+	PL.View.X, PL.View.Y = math.clamp(PL.View.X, -mx, mx), math.clamp(PL.View.Y, -my, my)
+end
+
+-- ---------- what's where (in units) ----------
+function PL.Inside(p, x, y)
+	local inside = false
+	for i = 1, #p, 2 do
+		local j = i + 2 > #p and 1 or i + 2
+		if (p[i + 1] <= y) ~= (p[j + 1] <= y) and x < p[i] + (y - p[i + 1]) * (p[j] - p[i]) / (p[j + 1] - p[i + 1]) then inside = not inside end
+	end
+	return inside
+end
+function PL.Hits(it, x, y, slack)
+	if it.K == "box" then return x >= it.X - slack and x <= it.X + it.W + slack and y >= it.Y - slack and y <= it.Y + it.H + slack end
+	if it.K == "circle" then return (x - it.X) ^ 2 + (y - it.Y) ^ 2 <= (it.R + slack) ^ 2 end
+	if it.K == "shape" then return PL.Inside(it.P, x, y) end
+	if it.K == "arrow" then
+		local dx, dy = it.X2 - it.X, it.Y2 - it.Y
+		local t = math.clamp(((x - it.X) * dx + (y - it.Y) * dy) / math.max(1, dx * dx + dy * dy), 0, 1)
+		return (x - it.X - dx * t) ^ 2 + (y - it.Y - dy * t) ^ 2 <= (it.S + slack) ^ 2
+	end
+	local hw = it.S / 2
+	if it.K == "text" then hw = math.max(hw, U.TextWidth(it.L, 50, T.Black) / 50 * it.S / 2) end
+	return math.abs(x - it.X) <= hw + slack and math.abs(y - it.Y) <= it.S / 2 + slack
+end
+-- the thing at a spot: towers, icons, text and arrows before the areas they stand on, then the top one
+function PL.At(x, y)
+	local slack, area = 5 / PL.K(), nil
+	for i = #PL.Plan.Items, 1, -1 do
+		local it = PL.Plan.Items[i]
+		if PL.Shown(PL.Plan, it, PL.Only) and PL.Hits(it, x, y, slack) then
+			if not it.F then return it end
+			if it == PL.Sel then area = it elseif area == nil then area = it end
+		end
+	end
+	return area
+end
+-- the white dots of the selected thing: where each is, and what pulling it does
+function PL.Handles(it)
+	if it.K == "box" then
+		local out = {}
+		for i = 1, 4 do
+			local right, low = i % 2 == 0, i > 2
+			local fx, fy = right and it.X or it.X + it.W, low and it.Y or it.Y + it.H   -- the opposite corner stays
+			out[i] = { right and it.X + it.W or it.X, low and it.Y + it.H or it.Y, function(x, y)
+				local w, h = PL.Board(PL.Plan)
+				it.W, it.H = math.max(8, math.abs(x - fx)), math.max(8, math.abs(y - fy))
+				it.X, it.Y = math.min(x < fx and fx - it.W or fx, w - it.W), math.min(y < fy and fy - it.H or fy, h - it.H)
+				it.X, it.Y = math.max(0, it.X), math.max(0, it.Y)
+			end }
+		end
+		return out
+	elseif it.K == "circle" then
+		return { { it.X + it.R, it.Y, function(x, y) it.R = math.clamp(int(math.sqrt((x - it.X) ^ 2 + (y - it.Y) ^ 2)), 8, PL.SIDE) end } }
+	elseif it.K == "shape" then
+		local out = {}
+		for i = 1, #it.P, 2 do table.insert(out, { it.P[i], it.P[i + 1], function(x, y) it.P[i], it.P[i + 1] = x, y end }) end
+		return out
+	elseif it.K == "arrow" then
+		return { { it.X, it.Y, function(x, y) it.X, it.Y = x, y end }, { it.X2, it.Y2, function(x, y) it.X2, it.Y2 = x, y end } }
+	end
+	return { { it.X + it.S / 2, it.Y + it.S / 2, function(x, y)
+		it.S = math.clamp(int(2 * math.max(math.abs(x - it.X), math.abs(y - it.Y))), PL.SIZE_MIN[it.K], PL.SIZE_MAX[it.K])
+		PL.Style.S[it.K] = it.S
+	end } }
+end
+-- move a thing by a distance from where it was (from: a copy of it before the move), as a whole and inside the map
+function PL.MoveTo(it, from, dx, dy)
+	local w, h = PL.Board(PL.Plan)
+	local x1, y1, x2, y2 = from.X, from.Y, from.X, from.Y
+	if it.K == "shape" then
+		x1, y1, x2, y2 = math.huge, math.huge, -math.huge, -math.huge
+		for i = 1, #from.P, 2 do x1, x2, y1, y2 = math.min(x1, from.P[i]), math.max(x2, from.P[i]), math.min(y1, from.P[i + 1]), math.max(y2, from.P[i + 1]) end
+	elseif it.K == "box" then x2, y2 = from.X + from.W, from.Y + from.H
+	elseif it.K == "arrow" then x1, x2, y1, y2 = math.min(from.X, from.X2), math.max(from.X, from.X2), math.min(from.Y, from.Y2), math.max(from.Y, from.Y2) end
+	dx, dy = math.clamp(int(dx), -x1, math.max(-x1, w - x2)), math.clamp(int(dy), -y1, math.max(-y1, h - y2))
+	if it.K == "shape" then for i = 1, #from.P, 2 do it.P[i], it.P[i + 1] = from.P[i] + dx, from.P[i + 1] + dy end return end
+	it.X, it.Y = from.X + dx, from.Y + dy
+	if it.K == "arrow" then it.X2, it.Y2 = from.X2 + dx, from.Y2 + dy end
+end
+
+-- ---------- changing the plan ----------
+function PL.Add(it)
+	if #PL.Plan.Items >= PL.MAX_ITEMS then App.Flash("This plan is full (" .. PL.MAX_ITEMS .. " things). Delete some first.", T.Warn) return nil end
+	it.C = PL.Style.C
+	if PL.Style.Owner > 0 then it.O, it.C = PL.Style.Owner, PL.Plan.Players[PL.Style.Owner].C end
+	table.insert(PL.Plan.Items, it)
+	if PL.Only and it.O and it.O ~= PL.Only then PL.Only = nil end   -- you'd draw something you can't see
+	PL.All = true
+	PL.Commit()
+	return it
+end
+function PL.Select(it)
+	if PL.Sel == it then return end
+	PL.EndEdit()
+	PL.Sel = it
+	PL.Marks = true
+	PL.Side()
+end
+function PL.SetTool(name)
+	PL.EndEdit()
+	PL.Tool, PL.Points, PL.Drag = name, nil, nil
+	if name ~= "select" then PL.Sel = nil end
+	for n, b in pairs(PL.ToolB) do b.Paint(n == name) end
+	for _, t in ipairs(PL.TOOLS) do if t[1] == name then PL.Hint.Text = t[3] end end
+	PL.FitHint()
+	PL.All = true
+	PL.Side()
+end
+function PL.Remove()
+	local i = PL.Sel and table.find(PL.Plan.Items, PL.Sel)
+	if not i then return end
+	PL.EndEdit()
+	table.remove(PL.Plan.Items, i)
+	PL.Sel, PL.All = nil, true
+	PL.Commit()
+	PL.Side()
+end
+function PL.Duplicate()
+	if not PL.Sel or #PL.Plan.Items >= PL.MAX_ITEMS then return end
+	PL.EndEdit()
+	local it = PL.Copy(PL.Sel)
+	local from = PL.Copy(it)
+	PL.MoveTo(it, from, 40, 40)
+	if (it.X or it.P[1]) == (from.X or from.P[1]) then PL.MoveTo(it, from, -40, -40) end   -- no room that way
+	table.insert(PL.Plan.Items, it)
+	PL.Commit()
+	PL.All = true
+	PL.Select(it)
+end
+function PL.Layer(front)
+	local i = PL.Sel and table.find(PL.Plan.Items, PL.Sel)
+	if not i then return end
+	table.remove(PL.Plan.Items, i)
+	table.insert(PL.Plan.Items, front and #PL.Plan.Items + 1 or 1, PL.Sel)
+	PL.All = true
+	PL.Commit()
+end
+function PL.FinishShape()
+	local p = PL.Points
+	if not p then return end
+	if PL.Tool == "points" then
+		p = PL.Hull(p, 2)
+		if not p then App.Flash("Click at least 3 spots that aren't all in one line", T.Warn) return end
+	elseif #p < 6 then App.Flash("A shape needs at least 3 corners", T.Warn) return end
+	PL.Points = nil
+	local it = PL.Add({ K = "shape", P = p, F = PL.Style.F })
+	PL.SetTool("select")
+	PL.Select(it)
+end
+
+-- ---------- pointer and keys ----------
+function PL.Down(input)
+	local ty = input.UserInputType
+	local px, py = PL.Pointer(input)
+	local x, y = PL.ToUnits(px, py)
+	PL.EndEdit()
+	local pan = { Kind = "pan", PX = px, PY = py, VX = PL.View.X, VY = PL.View.Y }
+	if ty == Enum.UserInputType.MouseButton3 then PL.Drag = pan return end
+	if ty == Enum.UserInputType.MouseButton2 then
+		if PL.Points then
+			table.remove(PL.Points) table.remove(PL.Points)
+			if #PL.Points == 0 then PL.Points = nil end
+			PL.Marks = true
+		elseif PL.Tool ~= "select" then PL.SetTool("select")
+		else PL.Drag = pan end
+		return
+	end
+	if S.UserInputService:IsKeyDown(Enum.KeyCode.Space) then PL.Drag = pan return end
+	if PL.Tool == "select" then
+		if PL.Sel then
+			for _, h in ipairs(PL.Handles(PL.Sel)) do
+				if (h[1] - x) ^ 2 + (h[2] - y) ^ 2 <= (11 / PL.K()) ^ 2 then PL.Drag = { Kind = "handle", Set = h[3], OX = h[1] - x, OY = h[2] - y } return end
+			end
+		end
+		local it = PL.At(x, y)
+		PL.Select(it)
+		PL.Drag = it and { Kind = "move", It = it, From = PL.Copy(it), X = x, Y = y } or pan
+		return
+	end
+	local w, h = PL.Board(PL.Plan)
+	if x < -20 or y < -20 or x > w + 20 or y > h + 20 then return end
+	x, y = PL.Clamp(x, y)
+	local st = PL.Style
+	if PL.Tool == "tower" then
+		if not st.Tower then App.Flash("Pick a tower on the right first", T.Warn) return end
+		PL.Add({ K = "tower", X = x, Y = y, S = st.S.tower, N = st.Tower })
+	elseif PL.Tool == "icon" then
+		PL.Add({ K = "icon", X = x, Y = y, S = st.S.icon, N = st.Icon })
+	elseif PL.Tool == "text" then
+		local it = PL.Add({ K = "text", X = x, Y = y, S = st.S.text, L = "Text" })
+		PL.SetTool("select")
+		PL.Select(it)
+		task.defer(function() if PL.LabelBox and PL.LabelBox.Parent then PL.LabelBox:CaptureFocus() end end)
+	elseif PL.Tool == "shape" or PL.Tool == "points" then
+		local p = PL.Points or {}
+		local near = 12 / PL.K()
+		if PL.Tool == "points" then
+			for i = 1, #p, 2 do
+				if (p[i] - x) ^ 2 + (p[i + 1] - y) ^ 2 <= near ^ 2 then
+					table.remove(p, i) table.remove(p, i)
+					PL.Points, PL.Marks = #p > 0 and p or nil, true
+					return
+				end
+			end
+			if #p >= PL.MAX_POINTS * 2 then App.Flash("That's as many spots as an area can have. Press Enter to finish.", T.Warn) return end
+			table.insert(p, x) table.insert(p, y)
+			PL.Points, PL.Marks = p, true
+			return
+		end
+		if #p >= 6 and (p[1] - x) ^ 2 + (p[2] - y) ^ 2 <= near ^ 2 then PL.FinishShape() return end
+		if #p >= 2 and p[#p - 1] == x and p[#p] == y then return end
+		if #p >= PL.MAX_POINTS * 2 then App.Flash("That's as many corners as a shape can have. Click the first one to finish.", T.Warn) return end
+		table.insert(p, x) table.insert(p, y)
+		PL.Points, PL.Marks = p, true
+	else
+		PL.Drag = { Kind = "draw", X = x, Y = y }
+	end
+end
+-- what a drag with the box, circle or arrow tool makes so far
+function PL.Drawn(x, y)
+	local d, st = PL.Drag, PL.Style
+	x, y = PL.Clamp(x, y)
+	local o = st.Owner > 0 and st.Owner or nil
+	if PL.Tool == "box" then return { K = "box", X = math.min(d.X, x), Y = math.min(d.Y, y), W = math.abs(x - d.X), H = math.abs(y - d.Y), F = st.F, C = st.C, O = o } end
+	if PL.Tool == "circle" then return { K = "circle", X = d.X, Y = d.Y, R = int(math.sqrt((x - d.X) ^ 2 + (y - d.Y) ^ 2)), F = st.F, C = st.C, O = o } end
+	return { K = "arrow", X = d.X, Y = d.Y, X2 = x, Y2 = y, S = st.S.arrow, C = st.C, O = o }
+end
+function PL.Move(input)
+	local px, py = PL.Pointer(input)
+	PL.PX, PL.PY = px, py
+	local d = PL.Drag
+	if PL.Points then PL.Marks = true end
+	if not d then return end
+	if d.Kind == "pan" then
+		PL.View.X, PL.View.Y = d.VX + px - d.PX, d.VY + py - d.PY
+		PL.KeepView()
+		PL.Moved = true
+		return
+	end
+	local x, y = PL.ToUnits(px, py)
+	if d.Kind == "move" then
+		-- a click that shakes a little isn't a move
+		if not d.Go and (x - d.X) ^ 2 + (y - d.Y) ^ 2 < (4 / PL.K()) ^ 2 then return end
+		d.Go = true
+		PL.MoveTo(d.It, d.From, x - d.X, y - d.Y)
+		PL.One = true
+	elseif d.Kind == "handle" then
+		d.Go = true
+		d.Set(PL.Clamp(x + d.OX, y + d.OY))
+		PL.One = true
+	else
+		d.It = PL.Drawn(x, y)
+		PL.Marks = true
+	end
+end
+function PL.Release()
+	local d = PL.Drag
+	PL.Drag = nil
+	if not d or d.Kind == "pan" then return end
+	if d.Kind == "draw" then
+		local it = d.It
+		PL.Marks = true
+		local small = 10 / PL.K()
+		if not it or (it.K == "box" and (it.W < math.max(8, small) or it.H < math.max(8, small))) or (it.K == "circle" and it.R < math.max(8, small))
+			or (it.K == "arrow" and (it.X2 - it.X) ^ 2 + (it.Y2 - it.Y) ^ 2 < (small * 2) ^ 2) then
+			App.Flash("Keep the mouse button down and drag to draw it", T.Sub)
+			return
+		end
+		it.O = nil
+		it = PL.Add(it)
+		PL.SetTool("select")
+		PL.Select(it)
+	elseif d.Go then
+		PL.Commit()
+		PL.Side()
+	end
+end
+function PL.Key(input)
+	if S.UserInputService:GetFocusedTextBox() then return end
+	local k, uis = input.KeyCode, S.UserInputService
+	if PL.Pict then PL.ClosePicture() return end
+	local ctrl = uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl)
+	local step = (uis:IsKeyDown(Enum.KeyCode.LeftShift) and 40 or 8)
+	local arrows = { Left = { -step, 0 }, Right = { step, 0 }, Up = { 0, -step }, Down = { 0, step } }
+	local digit = table.find({ "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine" }, k.Name)
+	if ctrl then
+		if k.Name == "Z" then PL.Back(PL.Undo, PL.Redo) elseif k.Name == "Y" then PL.Back(PL.Redo, PL.Undo) elseif k.Name == "D" and not PL.WriteF then PL.Duplicate() end
+	elseif PL.WriteF then return   -- the writing covers the map
+	elseif digit then PL.SetTool(PL.TOOLS[digit][1])
+	elseif k.Name == "Return" or k.Name == "KeypadEnter" then PL.FinishShape()
+	elseif k.Name == "Delete" or k.Name == "Backspace" then PL.Remove()
+	elseif arrows[k.Name] and PL.Sel then
+		PL.MoveTo(PL.Sel, PL.Copy(PL.Sel), arrows[k.Name][1], arrows[k.Name][2])
+		PL.One = true
+		PL.Commit()
+	end
+end
+
+-- ---------- showing it (at most once a frame, only what changed) ----------
+function PL.Render()
+	if not PL.Up() then return end
+	local s = PL.Stage.AbsoluteSize
+	if s.X ~= PL.StageW or s.Y ~= PL.StageH then PL.StageW, PL.StageH, PL.All = s.X, s.Y, true end
+	if s.X < 50 or s.Y < 50 then return end
+	local k = PL.K()
+	if PL.All then
+		PL.All, PL.One, PL.Moved, PL.Marks = false, false, true, true
+		local w, h = PL.Board(PL.Plan)
+		PL.BoardF.Size = UDim2.fromOffset(int(w * k), int(h * k))
+		PL.LayerF:ClearAllChildren()
+		PL.Parts = PL.Paint(PL.LayerF, PL.Plan, k, PL.Only)
+		PL.ZoomL.Text = int(PL.View.Z * 100) .. "%"
+	elseif PL.One then
+		PL.One, PL.Marks = false, true
+		local i = PL.Sel and table.find(PL.Plan.Items, PL.Sel)
+		if i then
+			if PL.Parts[PL.Sel] then PL.Parts[PL.Sel]:Destroy() end
+			PL.Parts[PL.Sel] = PL.DrawItem(PL.LayerF, PL.Plan, PL.Sel, k, i)
+		end
+	end
+	if PL.Moved then
+		PL.Moved = false
+		PL.BoardF.Position = UDim2.fromOffset(PL.Corner())
+	end
+	if PL.Marks then
+		PL.Marks = false
+		PL.DrawMarks(k)
+	end
+	-- the tower or icon you're placing follows the mouse
+	local g = PL.Ghost
+	if g then
+		local on = PL.PX and PL.PX > 0 and PL.PY > 0 and PL.PX < s.X and PL.PY < s.Y
+		g.Visible = on and true or false
+		if on then
+			local cx, cy = PL.Corner()
+			g.Position = UDim2.fromOffset(PL.PX - cx, PL.PY - cy)
+		end
+	end
+end
+-- the selection's outline and dots, the shape or area being drawn, and the tower following the mouse
+function PL.DrawMarks(k)
+	local o = PL.OverF
+	o:ClearAllChildren()
+	PL.Ghost = nil
+	local function dot(x, y, size, color)
+		local f = U.Frame({ Parent = o, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(int(x * k), int(y * k)), Size = UDim2.fromOffset(size, size), BackgroundColor3 = color, ZIndex = 5 })
+		U.Corner(UDim.new(1, 0)).Parent = f
+		U.Stroke(0, T.Accent, 2).Parent = f
+	end
+	local it = PL.Sel
+	if it then
+		local x1, y1, x2, y2
+		if it.K == "box" then x1, y1, x2, y2 = it.X, it.Y, it.X + it.W, it.Y + it.H
+		elseif it.K == "circle" then x1, y1, x2, y2 = it.X - it.R, it.Y - it.R, it.X + it.R, it.Y + it.R
+		elseif it.S and it.K ~= "arrow" then
+			local hw = it.K == "text" and math.max(it.S / 2, U.TextWidth(it.L, 50, T.Black) / 50 * it.S / 2) or it.S / 2
+			x1, y1, x2, y2 = it.X - hw, it.Y - it.S / 2, it.X + hw, it.Y + it.S / 2
+		end
+		if x1 then
+			local f = U.Frame({ Parent = o, Position = UDim2.fromOffset(int(x1 * k) - 5, int(y1 * k) - 5), Size = UDim2.fromOffset(int((x2 - x1) * k) + 10, int((y2 - y1) * k) + 10) })
+			U.Corner(4).Parent = f
+			U.Stroke(0.1, T.AccentHi, 1.5).Parent = f
+		end
+		for _, h in ipairs(PL.Handles(it)) do dot(h[1], h[2], 11, T.White) end
+	end
+	local d = PL.Drag
+	if d and d.Kind == "draw" and d.It then PL.DrawItem(o, PL.Plan, d.It, k, 1) end
+	local p = PL.Points
+	if p then
+		local col = PL.ColorOf(PL.Plan, { C = PL.Style.C, O = PL.Style.Owner > 0 and PL.Style.Owner or nil })
+		if PL.Tool == "points" then
+			-- the area as it would be with the mouse's spot in it
+			local all = table.clone(p)
+			if PL.PX then
+				local x, y = PL.Clamp(PL.ToUnits(PL.PX, PL.PY))
+				table.insert(all, x) table.insert(all, y)
+			end
+			local h = PL.Hull(all, 2) or all
+			if #h >= 4 then for i = 1, #h, 2 do local j = i + 2 > #h and 1 or i + 2 PL.Line(o, h[i] * k, h[i + 1] * k, h[j] * k, h[j + 1] * k, 3, col) end end
+		else for i = 1, #p - 3, 2 do PL.Line(o, p[i] * k, p[i + 1] * k, p[i + 2] * k, p[i + 3] * k, 3, col) end end
+		if PL.PX and PL.Tool ~= "points" then
+			local x, y = PL.Clamp(PL.ToUnits(PL.PX, PL.PY))
+			PL.Line(o, p[#p - 1] * k, p[#p] * k, x * k, y * k, 2, col, 0.4)
+		end
+		for i = 1, #p, 2 do dot(p[i], p[i + 1], i == 1 and 14 or 9, i == 1 and T.AccentHi or T.White) end
+	end
+	local st = PL.Style
+	if PL.Tool == "tower" and st.Tower or PL.Tool == "icon" then
+		PL.Ghost = U.Frame({ Parent = o, Size = UDim2.fromOffset(0, 0), Visible = false })
+		local tower = PL.Tool == "tower"
+		PL.DrawItem(PL.Ghost, PL.Plan, { K = PL.Tool, X = 0, Y = 0, S = st.S[PL.Tool], N = tower and st.Tower or st.Icon, C = st.C, O = st.Owner > 0 and st.Owner or nil }, k, 1)
+	end
+end
+
+-- a player's button: a dot in their colour, and a long name on two lines instead of cut off
+function PL.Chip(b, text, width, color)
+	local room = width - (color and 28 or 12)
+	local size = 12
+	b.TextWrapped, b.TextTruncate = true, Enum.TextTruncate.None
+	while size > 7 and U.TextWidth(text, size, T.Font) > room and (size > 10 or U.TextHeight(text, size, T.Font, room) > 26) do size -= 1 end
+	b.TextSize = size
+	U.Pad(0, 6, 0, color and 22 or 6).Parent = b
+	if color then
+		local d = U.Frame({ Parent = b, BackgroundColor3 = PL.COLORS[color][2], AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, -14, 0.5, 0), Size = UDim2.fromOffset(8, 8) })
+		d:SetAttribute("WsprFixed", true)
+		U.Corner(UDim.new(1, 0)).Parent = d
+	end
+end
+-- every tower as a button with its picture, your loadout first
+function PL.TowerGrid(parent, cur, cb)
+	local seen, order = {}, 0
+	local function add(name)
+		local key = App.ImgKey(name) or string.lower(name)
+		if seen[key] then return end
+		seen[key] = true
+		order += 1
+		local on = cur == name
+		local b = U.Text({ Class = "TextButton", Parent = parent, Name = name, Text = "", BackgroundColor3 = on and T.Accent or T.Raised, BackgroundTransparency = on and 0.55 or 0.3, LayoutOrder = order })
+		U.Corner(8).Parent = b
+		U.HoverBorder(b)
+		App.TowerIcon(b, name, 40, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 5) })
+		U.Text({ Parent = b, Text = name, Font = T.Font, TextSize = 10, TextColor3 = T.Text, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.new(0, 2, 0, 48), Size = UDim2.new(1, -4, 0, 26) })
+		b.MouseButton1Click:Connect(function() U.Safe("tower", cb, name) end)
+	end
+	for _, name in ipairs(AR.Loadout or {}) do if type(name) == "string" and name ~= "" then add(name) end end
+	for _, name in ipairs(PL.TOWERS) do add(name) end
+end
+-- ---------- the panel on the right: for the tool, the selected thing, or the plan ----------
+function PL.Side()
+	PL.EndEdit()
+	PL.LabelBox = nil
+	local sc = PL.SideS
+	for _, c in ipairs(sc:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+	Theme.Prune()
+	sc.CanvasPosition = Vector2.new(0, 0)
+	local plan, it, st, tool = PL.Plan, PL.Sel, PL.Style, PL.Tool
+	local W, n = PL.PANEL - 32, 0
+	local function nxt() n += 1 return n end
+	local function head(t) U.Section(sc, t, nxt()) end
+	local function note(t) U.Text({ Parent = sc, Text = t, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = nxt() }) end
+	local function grid(cw, ch, gap)
+		local f = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = nxt() })
+		U.New("UIGridLayout", { Parent = f, CellSize = UDim2.fromOffset(cw, ch), CellPadding = UDim2.fromOffset(gap, gap), SortOrder = Enum.SortOrder.LayoutOrder })
+		return f
+	end
+	-- a button that looks pressed when it's the chosen one
+	local function pick(parent, text, on, order, cb)
+		local b = U.Button(parent, text, on and "primary" or nil, cb, nil, order)
+		b.TextSize = 12
+		return b
+	end
+	local function swatches(cur, cb)
+		local g = grid(24, 24, 7)
+		for i, c in ipairs(PL.COLORS) do
+			local b = U.Text({ Class = "TextButton", Parent = g, Text = "", BackgroundColor3 = c[2], BackgroundTransparency = 0, LayoutOrder = i })
+			b:SetAttribute("WsprFixed", true)
+			U.Corner(UDim.new(1, 0)).Parent = b
+			U.Stroke(i == cur and 0 or 0.8, T.White, i == cur and 3 or 1).Parent = b
+			b.MouseButton1Click:Connect(function() U.Safe("colour", cb, i) end)
+		end
+	end
+	-- whose it is (a team), and the colour of what's nobody's
+	local function colour()
+		local team = PL.Team(plan)
+		local own = it and (it.O or 0) or st.Owner
+		if team then
+			head(it and "Whose is it" or "Drawing for")
+			local g = grid((W - 8) / 2, 28, 8)
+			for i = 0, #plan.Players do
+				local b = pick(g, i == 0 and "Everyone" or plan.Players[i].N, own == i, i, function()
+					if it then
+						PL.EndEdit()
+						it.O = i > 0 and i or nil
+						if i > 0 then it.C = plan.Players[i].C end
+						PL.All = true
+						PL.Commit()
+					end
+					st.Owner = i
+					PL.Marks = true
+					PL.Side()
+				end)
+				PL.Chip(b, b.Text, (W - 8) / 2, i > 0 and plan.Players[i].C or nil)
+			end
+		end
+		if own == 0 or not team then
+			head("Colour")
+			swatches(it and it.C or st.C, function(i)
+				PL.EndEdit()
+				st.C = i
+				if it then it.C = i PL.All = true PL.Commit() end
+				PL.Marks = true
+				PL.Side()
+			end)
+		end
+	end
+	local function fill()
+		head("Fill")
+		U.Segmented(sc, PL.FILLS, PL.FILLS[(it and it.F or st.F) + 1], function(v)
+			PL.EndEdit()
+			local f = table.find(PL.FILLS, v) - 1
+			st.F = f
+			if it then it.F = f PL.One = true PL.Commit() end
+		end, W, nxt())
+	end
+	local function size(kind)
+		head(kind == "arrow" and "Thickness" or "Size")
+		local row = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = nxt() })
+		U.List(Enum.FillDirection.Horizontal, 8, nil, Enum.VerticalAlignment.Center).Parent = row
+		local l
+		local function show() l.Text = int((it and it.S or st.S[kind]) / PL.SIZE[kind] * 100) .. "%" end
+		local function by(f)
+			PL.EndEdit()
+			local s = math.clamp(int((it and it.S or st.S[kind]) * f), PL.SIZE_MIN[kind], PL.SIZE_MAX[kind])
+			st.S[kind] = s
+			if it then it.S = s PL.One = true PL.Commit() end
+			PL.Marks = true
+			show()
+		end
+		U.Button(row, "–", nil, function() by(1 / 1.15) end, 36, 1)
+		l = U.Text({ Parent = row, Text = "", Font = T.Mono, TextSize = 13, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(60, 30), LayoutOrder = 2 })
+		U.Button(row, "+", nil, function() by(1.15) end, 36, 3)
+		show()
+	end
+	-- a box you type in: every letter shows on the map, and it counts as one change when you leave it
+	local function field(value, hint, max, set, order)
+		local f = U.Field(sc, hint, W, order or nxt())
+		f.Text = value or ""
+		local before, done = f.Text, false
+		local function finish()
+			if done or f.Text == before then return end
+			before = f.Text
+			PL.Commit()
+		end
+		f:GetPropertyChangedSignal("Text"):Connect(function()
+			if done then return end
+			set(plain(f.Text, max) or "")
+			PL.Edit = finish
+		end)
+		f.FocusLost:Connect(function() if PL.Edit == finish then PL.Edit = nil end finish() end)
+		f.Destroying:Connect(function() done = true end)
+		return f
+	end
+
+	if tool == "tower" then
+		head("Placing")
+		note(st.Tower and (st.Tower .. ". Click the map to place it.") or "Pick a tower below, then click the map.")
+		colour()
+		size("tower")
+		head("Towers")
+		local find = U.Field(sc, "Search towers", W, nxt())
+		local g = grid((W - 16) / 3, 78, 8)
+		PL.TowerGrid(g, st.Tower, function(name)
+			st.Tower = name
+			PL.Marks = true
+			local at = sc.CanvasPosition
+			PL.Side()
+			sc.CanvasPosition = at
+		end)
+		find:GetPropertyChangedSignal("Text"):Connect(function()
+			local q = App.Maps.Norm(find.Text)
+			for _, b in ipairs(g:GetChildren()) do if b:IsA("GuiObject") then b.Visible = q == "" or string.find(App.Maps.Norm(b.Name), q, 1, true) ~= nil end end
+		end)
+	elseif tool == "icon" then
+		head("Icon")
+		note("$ for money towers, ⚡ for boosts, numbers for the order. Pick one, then click the map.")
+		local g = grid((W - 32) / 5, 36, 8)
+		for i, name in ipairs(PL.ICONS) do
+			pick(g, name, st.Icon == name, i, function() st.Icon = name PL.Marks = true PL.Side() end).TextSize = 17
+		end
+		colour()
+		size("icon")
+	elseif tool ~= "select" then
+		colour()
+		if tool == "arrow" or tool == "text" then size(tool) else fill() end
+	elseif it then
+		head(it.K == "tower" and it.N or ({ box = "Box", circle = "Circle", shape = "Shape", arrow = "Arrow", text = "Text", icon = "Icon" })[it.K])
+		if it.K == "text" then
+			PL.LabelBox = field(it.L, "What it says", 60, function(v) it.L = v ~= "" and v or " " PL.One = true end)
+		else
+			PL.LabelBox = field(it.L, it.K == "tower" and "Label, like 2-5 or wave 10" or "Label (optional)", 60, function(v) it.L = v ~= "" and v or nil PL.One = true end)
+		end
+		colour()
+		if it.F then fill() else size(it.K) end
+		head("Arrange")
+		local g = grid((W - 8) / 2, 30, 8)
+		U.Button(g, "Duplicate", nil, PL.Duplicate, nil, 1)
+		U.Button(g, "Delete", "danger", PL.Remove, nil, 2)
+		U.Button(g, "Bring to front", nil, function() PL.Layer(true) end, nil, 3)
+		U.Button(g, "Send to back", nil, function() PL.Layer(false) end, nil, 4)
+	else
+		head("Map")
+		note(plan.Map .. (PL.HasPic(plan.Map) and "" or ". There's no picture of it yet, so you plan on a grid."))
+		head("Who plays")
+		local MODES = { "Solo", "2", "3", "4" }
+		U.Segmented(sc, MODES, PL.Team(plan) and tostring(#plan.Players) or "Solo", function(v)
+			PL.EndEdit()
+			PL.SetTeam(plan, tonumber(v) or 0)
+			PL.FixOwner()
+			PL.All = true
+			PL.Commit()
+			PL.Side()
+		end, W, nxt())
+		if PL.Team(plan) then
+			head("Players")
+			note("Give everyone a name and a colour. What you draw for a player gets their colour.")
+			for i, p in ipairs(plan.Players) do
+				field(p.N, "Player " .. i, 24, function(v) p.N = string.find(v, "%S") and v or ("Player " .. i) end)
+				swatches(p.C, function(c)
+					PL.EndEdit()
+					p.C = c
+					for _, list in ipairs({ plan.Items, plan.World or {} }) do for _, x in ipairs(list) do if x.O == i then x.C = c end end end
+					PL.All = true
+					PL.Commit()
+					PL.Side()
+				end)
+			end
+			head("Show")
+			note("One player's part alone, or all of it. The picture view shows the same.")
+			local g = grid((W - 8) / 2, 28, 8)
+			for i = 0, #plan.Players do
+				local b = pick(g, i == 0 and "The whole plan" or plan.Players[i].N, (PL.Only or 0) == i, i, function()
+					PL.EndEdit()
+					PL.Only = i > 0 and i or nil
+					PL.All = true
+					PL.Side()
+				end)
+				PL.Chip(b, b.Text, (W - 8) / 2)
+			end
+		else
+			note("Pick 2, 3 or 4 to plan for a team: everyone gets a colour.")
+		end
+		head("This plan")
+		local g = grid((W - 8) / 2, 30, 8)
+		U.Button(g, "Copy the plan", nil, function()
+			PL.EndEdit()
+			if #PL.Plans >= PL.MAX_PLANS then App.Flash("You have " .. PL.MAX_PLANS .. " plans already: delete one first", T.Warn) return end
+			local c = PL.Copy(plan)
+			c.Id, c.Name = PL.NewId(), PL.FreeName(plan.Name)
+			table.insert(PL.Plans, 1, c)
+			PL.Touch(c)
+			PL.Open(c)
+			App.Flash("This is the copy: " .. c.Name, T.Good)
+		end, nil, 1)
+		local armed = 0
+		U.Button(g, "Clear it", "danger", function()
+			if #plan.Items == 0 then return end
+			if os.clock() - armed > 3 then armed = os.clock() App.Flash("Click Clear it again to take everything off the map picture", T.Warn) return end
+			PL.EndEdit()
+			table.clear(plan.Items)
+			PL.All = true
+			PL.Commit()
+			App.Flash("Cleared. Undo brings it back.", T.Sub)
+		end, nil, 2)
+		head("Keys")
+		note("1 to 8   tools\nCtrl Z / Ctrl Y   undo / redo\nCtrl D   duplicate\nDelete   delete\nArrows   nudge (Shift: further)\nWheel   zoom\nSpace + drag   move the map")
+	end
+end
+
+-- ---------- the picture view: just the finished plan, to take a screenshot of ----------
+function PL.ClosePicture()
+	if PL.Pict then PL.Pict:Destroy() PL.Pict = nil App.ToastGui.Enabled = App.ToastsWere ~= false end
+end
+-- textOnly: a picture of just the writing, for when it's too long to go beside the map
+function PL.Picture(plan, textOnly)
+	PL.EndEdit()
+	PL.ClosePicture()
+	local full = PL.Full.AbsoluteSize
+	local bg = U.Text({ Class = "TextButton", Parent = PL.Full, Text = "", BackgroundColor3 = rgb(9, 10, 14), BackgroundTransparency = 0, Size = UDim2.fromScale(1, 1), ZIndex = 50 })
+	PL.Pict = bg
+	App.ToastsWere, App.ToastGui.Enabled = App.ToastGui.Enabled, false   -- no pop-up over the picture
+	local w, h = PL.Board(plan)
+	local team = PL.Team(plan)
+	local only = team and PL.Only or nil
+	local foot = team and 38 or 12
+	-- below the game's own top bar, with room for the line under it
+	local wide, tall = full.X - 84, full.Y - 64 - 50 - foot - 52
+	-- the writing goes beside the map, in as many columns and with as small letters as it needs
+	local fit
+	if plan.Text then
+		for _, o in ipairs(textOnly and { { 0, 300, 14 }, { 0, 260, 13 }, { 0, 230, 12 }, { 0, 210, 11 }, { 0, 200, 10 }, { 0, 190, 9 }, { 0, 165, 8 }, { 0, 150, 7 } }
+			or { { 1, 290, 13 }, { 1, 330, 12 }, { 2, 250, 12 }, { 2, 240, 11 }, { 3, 215, 11 }, { 3, 205, 10 }, { 4, 190, 10 } }) do
+			local cols = textOnly and math.max(1, math.floor((wide + 18) / (o[2] + 18))) or o[1]
+			local tw = cols * (o[2] + 18)
+			if textOnly or wide - tw >= full.X * 0.4 then
+				local blocks = PL.Blocks(plan, o[2], o[3], only)
+				local at, used = PL.Flow(blocks, cols, tall - 8)
+				if at and #blocks > 0 then
+					local low = 0
+					for i, x in ipairs(blocks) do low = math.max(low, at[i][2] + x.H) end
+					fit = { Blocks = blocks, At = at, W = o[2], Total = used * (o[2] + 18), H = low }
+					break
+				end
+			end
+		end
+	end
+	local k = math.min((wide - (fit and fit.Total or 0)) / w, tall / h)
+	local bw, bh = int(w * k), int(h * k)
+	if textOnly then bw, bh = -18, fit and 0 or 60 end
+	local body = math.max(bh, fit and fit.H + 6 or 0)
+	local cw = math.max(bw + 24 + (fit and fit.Total or 0), 420)
+	local card = U.Frame({ Parent = bg, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 64), Size = UDim2.fromOffset(cw, body + 50 + foot), BackgroundColor3 = rgb(18, 19, 26) })
+	U.Corner(14).Parent = card
+	U.Stroke(0.88).Parent = card
+	local sub = App.Maps.Display(plan.Map) .. "  ·  " .. PL.ModeText(plan) .. (only and ("  ·  " .. plan.Players[only].N .. "'s part") or "")
+	local sw = U.TextWidth(sub, 13, T.Font) + 6
+	local size = 19
+	while size > 10 and U.TextWidth(plan.Name, size, T.Black) > cw - sw - 48 do size -= 1 end
+	U.Text({ Parent = card, Text = plan.Name, Font = T.Black, TextSize = size, TextColor3 = rgb(245, 246, 250), Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -sw - 44, 0, 50) })
+	U.Text({ Parent = card, Text = sub, Font = T.Font, TextSize = 13, TextColor3 = rgb(165, 169, 186), TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 0), Size = UDim2.fromOffset(sw, 50) })
+	if not textOnly then
+		local _, layer = PL.MakeBoard(card, plan, k, fit and { Position = UDim2.fromOffset(12, 50) } or { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 50) })
+		PL.Paint(layer, plan, k, PL.Only)
+	end
+	if fit then
+		local f = U.Frame({ Parent = card, Position = UDim2.fromOffset(bw + 12 + 18, 46), Size = UDim2.fromOffset(fit.Total, body) })
+		PL.DrawFlow(f, fit.Blocks, fit.At, fit.W, 18)
+	end
+	if textOnly and not fit then U.Text({ Parent = card, Text = "The writing is too long for one picture. Share code sends all of it.", Font = T.Font, TextSize = 13, TextColor3 = rgb(165, 169, 186), TextWrapped = true, Position = UDim2.fromOffset(16, 50), Size = UDim2.new(1, -32, 0, 50) }) end
+	if team then
+		local row = U.Frame({ Parent = card, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 16, 1, 0), Size = UDim2.new(1, -32, 0, foot) })
+		U.List(Enum.FillDirection.Horizontal, 18, nil, Enum.VerticalAlignment.Center).Parent = row
+		for i, p in ipairs(plan.Players) do
+			if not PL.Only or PL.Only == i then
+				local e = U.Frame({ Parent = row, Size = UDim2.fromOffset(18 + U.TextWidth(p.N, 13, T.Bold) + 4, 20), LayoutOrder = i })
+				local d = U.Frame({ Parent = e, BackgroundColor3 = PL.COLORS[p.C][2], Position = UDim2.fromOffset(0, 4), Size = UDim2.fromOffset(12, 12) })
+				U.Corner(UDim.new(1, 0)).Parent = d
+				U.Text({ Parent = e, Text = p.N, Font = T.Bold, TextSize = 13, TextColor3 = rgb(245, 246, 250), Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -18, 1, 0) })
+			end
+		end
+	end
+	U.Text({ Parent = bg, Text = "Press Win + Shift + S and drag around the picture to save it. Click anywhere to go back.", Font = T.Font, TextSize = 13, TextColor3 = rgb(165, 169, 186), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(20, 64 + body + 50 + foot + 8), Size = UDim2.new(1, -40, 0, 36) })
+	-- too much writing to go beside the map: it has its own picture
+	if textOnly or (plan.Text and not fit and #PL.Blocks(plan, 290, 13, only) > 0) then
+		local b = U.Button(bg, textOnly and "Show the map" or "Show the writing", nil, function() PL.Picture(plan, not textOnly) end)
+		b.AnchorPoint, b.Position = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 24)
+	end
+	bg.MouseButton1Click:Connect(PL.ClosePicture)
+end
+
+-- ---------- opening and closing ----------
+-- the hint grows with its text, so it's never cut off
+function PL.FitHint()
+	local w = PL.HintF.AbsoluteSize.X
+	PL.HintF.Size = UDim2.new(1, -PL.RAIL - PL.PANEL, 0, math.max(34, U.TextHeight(PL.Hint.Text, 12, T.Regular, math.max(200, w > 0 and w - 32 or 600)) + 18))
+end
+function PL.ToolIcon(kind, parent)
+	local box = U.Frame({ Parent = parent, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 7), Size = UDim2.fromOffset(20, 20) })
+	local parts = {}
+	local function part(x, y, w, h, r, ring, rot)
+		local f = U.Frame({ Parent = box, BackgroundColor3 = T.Sub, BackgroundTransparency = ring and 1 or 0, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), Rotation = rot or 0 })
+		if r then U.Corner(r).Parent = f end
+		local s
+		if ring then s = U.Stroke(0, T.Sub, ring) s.Parent = f end
+		table.insert(parts, { f, s })
+	end
+	local round = UDim.new(1, 0)
+	if kind == "select" then part(4, 8, 13, 3, 1, nil, 45) part(3, 2, 9, 3, 1) part(3, 2, 3, 9, 1)
+	elseif kind == "tower" then part(3, 11, 14, 7, 2) part(7, 2, 6, 6, round)
+	elseif kind == "box" then part(2, 3, 16, 13, 3, 2)
+	elseif kind == "circle" then part(3, 3, 14, 14, round, 2)
+	elseif kind == "shape" then part(1, 9, 14, 2, 1, nil, -60) part(6, 9, 13, 2, 1, nil, 60) part(3, 15, 15, 2, 1)
+	elseif kind == "points" then part(2, 2, 5, 5, round) part(13, 4, 5, 5, round) part(4, 13, 5, 5, round) part(14, 14, 4, 4, round) part(9, 9, 3, 3, round)
+	elseif kind == "arrow" then part(1, 9, 17, 2, 1, nil, -45) part(9, 3, 8, 2, 1) part(15, 3, 2, 8, 1)
+	elseif kind == "text" then part(3, 3, 14, 3, 1) part(8.5, 3, 3, 14, 1)
+	else part(2, 2, 16, 16, 4, 2) part(9, 5, 2, 7, 1) part(9, 13.5, 2, 2, 1) end
+	return function(c) for _, p in ipairs(parts) do if p[2] then p[2].Color = c else p[1].BackgroundColor3 = c end end end
+end
+function PL.Open(plan)
+	if PL.Gui then PL.Close(true) end
+	if PL.W.Up() then PL.W.Close(true) end
+	PL.Return = nil
+	U.TipHide(true)
+	PL.Plan, PL.Sel, PL.Undo, PL.Redo, PL.Drag, PL.Points, PL.Only, PL.Parts = plan, nil, {}, {}, nil, nil, nil, {}
+	PL.View, PL.PX, PL.Ghost, PL.StageW = { Z = 1, X = 0, Y = 0 }, nil, nil, nil
+	PL.Last = PL.Snap()
+	PL.FixOwner()
+	local gui = U.New("ScreenGui", { Name = "WsprPlan", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 63 })
+	PL.Gui = gui
+	table.insert(App.Guis, gui)
+	local full = U.Frame({ Parent = gui, BackgroundColor3 = T.Ink, BackgroundTransparency = 0, Size = UDim2.fromScale(1, 1), Active = true })
+	PL.Full = full
+	-- the game's own buttons sit in the top corner, so the bar starts below them
+	local inset = 0
+	pcall(function() inset = S.GuiService:GetGuiInset().Y end)
+	local y0 = math.clamp(inset, 0, 60)
+	PL.BarY = y0 + PL.TOP
+	-- the map's area. What's drawn there goes first; the bars around it are on top, so nothing hangs over them
+	PL.Stage = U.Frame({ Parent = full, Position = UDim2.fromOffset(PL.RAIL, y0 + PL.TOP), Size = UDim2.new(1, -PL.RAIL - PL.PANEL, 1, -y0 - PL.TOP - 34), ClipsDescendants = true, ZIndex = 1 })
+	PL.BoardF, PL.LayerF = PL.MakeBoard(PL.Stage, plan, 0.3, {})
+	PL.OverF = U.Frame({ Parent = PL.BoardF, Size = UDim2.fromScale(1, 1), ZIndex = 4 })
+	local catch = U.Text({ Class = "TextButton", Parent = PL.Stage, Text = "", Size = UDim2.fromScale(1, 1), ZIndex = 10 })
+	U.Frame({ Parent = full, BackgroundColor3 = T.Side, Size = UDim2.new(1, 0, 0, y0 + PL.TOP), ZIndex = 5, Active = true })
+	local bar = U.Frame({ Parent = full, Position = UDim2.fromOffset(0, y0), Size = UDim2.new(1, 0, 0, PL.TOP), ZIndex = 6 })
+	U.Line(bar, false, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1) })
+	local function side(x)
+		local f = U.Frame({ Parent = bar, AnchorPoint = Vector2.new(x, 0), Position = UDim2.new(x, x == 0 and 14 or -14, 0, 0), Size = UDim2.new(0.6, 0, 1, 0) })
+		U.List(Enum.FillDirection.Horizontal, 8, x == 0 and Enum.HorizontalAlignment.Left or Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = f
+		return f
+	end
+	local L, R = side(0), side(1)
+	U.Button(L, "Done", "primary", function() PL.Close() end, 70, 1)
+	local name = U.Field(L, "Name of the plan", 200, 2)
+	name.Text = plan.Name
+	name.FocusLost:Connect(function()
+		local v = plain(name.Text, 40)
+		if v and string.find(v, "%S") and v ~= plan.Name then plan.Name = PL.FreeName(v) PL.Touch(plan) PL.PaintTop() end
+		name.Text = plan.Name
+	end)
+	PL.UndoB = U.Button(L, "Undo", "ghost", function() PL.Back(PL.Undo, PL.Redo) end, 56, 3)
+	PL.RedoB = U.Button(L, "Redo", "ghost", function() PL.Back(PL.Redo, PL.Undo) end, 56, 4)
+	PL.SavedL = U.Text({ Parent = L, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(64, 30), LayoutOrder = 5 })
+	U.Button(R, "–", nil, function() PL.Zoom(1 / 1.3) end, 32, 1)
+	PL.ZoomL = U.Text({ Parent = R, Text = "100%", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(46, 30), LayoutOrder = 2 })
+	U.Button(R, "+", nil, function() PL.Zoom(1.3) end, 32, 3)
+	U.Button(R, "Fit", "ghost", function() PL.View = { Z = 1, X = 0, Y = 0 } PL.All = true end, 40, 4)
+	U.Button(R, "Write", nil, function() PL.OpenWrite() end, 60, 5)
+	U.Button(R, "Picture view", nil, function() PL.Picture(PL.Plan) end, 104, 6)
+	U.Button(R, "Share code", nil, function() PL.EndEdit() PL.Share(PL.Plan) end, 98, 7)
+	-- tools
+	local rail = U.Frame({ Parent = full, BackgroundColor3 = T.Side, Position = UDim2.fromOffset(0, y0 + PL.TOP), Size = UDim2.new(0, PL.RAIL, 1, -y0 - PL.TOP), ZIndex = 5, Active = true })
+	U.Pad(8, 7, 8, 7).Parent = rail
+	U.List(Enum.FillDirection.Vertical, 4).Parent = rail
+	PL.ToolB = {}
+	for i, t in ipairs(PL.TOOLS) do
+		local b = U.Text({ Class = "TextButton", Parent = rail, Text = "", BackgroundColor3 = T.Accent, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 50), LayoutOrder = i })
+		U.Corner(8).Parent = b
+		local paintIcon = PL.ToolIcon(t[1], b)
+		local l = U.Text({ Parent = b, Text = t[2], Font = T.Font, TextSize = 11, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 31), Size = UDim2.new(1, 0, 0, 14) })
+		U.Text({ Parent = b, Text = tostring(i), Font = T.Mono, TextSize = 9, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.new(1, -16, 0, 3), Size = UDim2.fromOffset(12, 10) })
+		local on, hover = false, false
+		local function paint()
+			b.BackgroundTransparency = on and 0.7 or (hover and 0.88 or 1)
+			l.TextColor3 = (on or hover) and T.Text or T.Sub
+			paintIcon(on and T.AccentHi or (hover and T.Text or T.Sub))
+		end
+		PL.ToolB[t[1]] = { Btn = b, Paint = function(v) on = v paint() end }
+		b.MouseEnter:Connect(function() hover = true paint() end)
+		b.MouseLeave:Connect(function() hover = false paint() end)
+		b.MouseButton1Click:Connect(function() PL.SetTool(t[1]) end)
+	end
+	-- the panel, and the line that says what to do
+	local panel = U.Frame({ Parent = full, BackgroundColor3 = T.Side, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, y0 + PL.TOP), Size = UDim2.new(0, PL.PANEL, 1, -y0 - PL.TOP), ZIndex = 5, Active = true })
+	PL.SideS = U.Scroll(panel)
+	U.Pad(14, 16, 18, 16).Parent = PL.SideS
+	U.List(Enum.FillDirection.Vertical, 9).Parent = PL.SideS
+	PL.HintF = U.Frame({ Parent = full, BackgroundColor3 = T.Side, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, PL.RAIL, 1, 0), Size = UDim2.new(1, -PL.RAIL - PL.PANEL, 0, 34), ZIndex = 5, Active = true })
+	PL.Hint = U.Text({ Parent = PL.HintF, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -32, 1, 0) })
+	gui.Parent = App.Host
+
+	catch.InputBegan:Connect(function(input)
+		local ty = input.UserInputType
+		if ty == Enum.UserInputType.MouseButton1 or ty == Enum.UserInputType.Touch or ty == Enum.UserInputType.MouseButton2 or ty == Enum.UserInputType.MouseButton3 then
+			U.Safe("planner", PL.Down, input)
+		end
+	end)
+	catch.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseWheel then
+			local px, py = PL.Pointer(input)
+			PL.Zoom(input.Position.Z > 0 and 1.2 or 1 / 1.2, px, py)
+		end
+	end)
+	local uis = S.UserInputService
+	PL.Conns = {
+		On(uis.InputChanged, function(input)
+			if PL.Up() and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then PL.Move(input) end
+		end),
+		On(uis.InputEnded, function(input)
+			local ty = input.UserInputType
+			if ty == Enum.UserInputType.MouseButton1 or ty == Enum.UserInputType.Touch or ty == Enum.UserInputType.MouseButton2 or ty == Enum.UserInputType.MouseButton3 then U.Safe("planner", PL.Release) end
+		end),
+		On(uis.InputBegan, function(input)
+			if PL.Up() and input.UserInputType == Enum.UserInputType.Keyboard then U.Safe("planner key", PL.Key, input) end
+		end),
+		On(S.RunService.Heartbeat, function()
+			local ok, err = pcall(PL.Render)
+			if not ok and PL.Broke ~= tostring(err) then PL.Broke = tostring(err) Con.Log("WARN", "planner: " .. tostring(err)) end
+		end),
+	}
+	-- while it's open the game doesn't get the keys the editor uses (1 would pick a tower to place)
+	pcall(function()
+		local keys = {}
+		for _, n in ipairs(string.split("One,Two,Three,Four,Five,Six,Seven,Eight,Nine,Zero,Delete,Backspace,Return,Left,Right,Up,Down,Space,A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S,T,U,V,W,X,Y,Z", ",")) do table.insert(keys, Enum.KeyCode[n]) end
+		S.ContextActionService:BindActionAtPriority("WsprPlan", function()
+			return PL.Up() and Enum.ContextActionResult.Sink or Enum.ContextActionResult.Pass
+		end, false, 5000, table.unpack(keys))
+	end)
+	PL.PaintTop()
+	PL.SetTool("select")
+end
+-- again: another plan opens right after
+function PL.Close(again)
+	if not PL.Gui then return end
+	PL.EndEdit()
+	PL.ClosePicture()
+	for _, c in ipairs(PL.Conns or {}) do Live.Drop(c) end
+	pcall(function() S.ContextActionService:UnbindAction("WsprPlan") end)
+	local i = table.find(App.Guis, PL.Gui)
+	if i then table.remove(App.Guis, i) end
+	PL.Gui:Destroy()
+	PL.Gui, PL.Conns, PL.Drag, PL.UndoB, PL.Ghost, PL.WriteF, PL.WriteBox = nil, nil, nil, nil, nil, nil, nil
+	Theme.Prune()
+	PL.Flush()
+	if not again then
+		PL.Sig = nil
+		pcall(App.PageUpdate.Planner)
+		local r = PL.Return
+		PL.Return = nil
+		if r then PL.W.Open(r.Plan, r.Edit) end
+	end
+end
+
+-- ---------- the written strategy: plain text, one step per line, "Wave 5" starts a wave ----------
+PL.TOWER_WORDS = {}
+for _, n in ipairs(PL.TOWERS) do table.insert(PL.TOWER_WORDS, { n, (string.gsub(string.lower(n), "[^%w]+", " ")) }) end
+table.sort(PL.TOWER_WORDS, function(a, b) return #a[2] > #b[2] end)   -- "Golden Ranger" before "Ranger"
+PL.Found = {}
+-- the towers named in a line, in the order they're written ("2 farms" too)
+function PL.TowersIn(text)
+	if PL.Found[text] then return PL.Found[text] end
+	local s, hits = " " .. string.gsub(string.lower(text), "[^%w]", " ") .. " ", {}
+	for _, w in ipairs(PL.TOWER_WORDS) do
+		local from = 1
+		while true do
+			local a, b = string.find(s, " " .. w[2], from, true)
+			if not a then break end
+			if string.find(s, "^e?s? ", b + 1) then
+				table.insert(hits, { a, w[1] })
+				s = string.sub(s, 1, a) .. string.rep("#", b - a) .. string.sub(s, b + 1)
+			end
+			from = b
+		end
+	end
+	table.sort(hits, function(a, b) return a[1] < b[1] end)
+	local out = {}
+	for _, h in ipairs(hits) do if #out < 4 and not table.find(out, h[2]) then table.insert(out, h[2]) end end
+	PL.Found[text] = out
+	return out
+end
+-- the text as waves: { { From, To, Steps = { { T = text, O = player } } } }. What's before the first wave has no From
+function PL.Steps(plan)
+	local out, g = {}, nil
+	for line in string.gmatch((plan.Text or "") .. "\n", "(.-)\n") do
+		local t = string.match(line, "^%s*(.-)%s*$")
+		local low = string.lower(t)
+		local a, b, at = string.match(low, "^waves?%s*(%d+)%-(%d+)()")
+		if not a then a, b, at = string.match(low, "^waves?%s*(%d+)%s+to%s+(%d+)()") end
+		if not a then a, at = string.match(low, "^waves?%s*(%d+)()") b = nil end
+		if not a then a, at = string.match(low, "^w(%d+)()") b = nil end
+		if a and #a < 5 and #(b or "") < 5 and not string.find(low, "^%w", at) then
+			local from, to = tonumber(a), tonumber(b or a)
+			if to < from then to = from end
+			if not (g and g.From == from and g.To == to) then g = { From = from, To = to, Steps = {} } table.insert(out, g) end
+			t = string.gsub(string.gsub(string.sub(t, at), "^%s*[:%.,;%-]*%s*", ""), "^–%s*", "")
+		end
+		t = string.gsub(t, "^[%-%*]%s+", "")
+		if t ~= "" then
+			if not g then g = { Steps = {} } table.insert(out, g) end
+			local step = { T = t }
+			-- "Sam: 2 farms" is Sam's; "P2: ..." and "Player 2: ..." work too
+			for i, p in ipairs(PL.Team(plan) and plan.Players or {}) do
+				for _, n in ipairs({ string.lower(p.N), "p" .. i, "player " .. i }) do
+					if not step.O and string.sub(string.lower(t), 1, #n + 1) == n .. ":" then
+						step.O, step.T = i, string.match(string.sub(t, #n + 2), "^%s*(.-)$")
+					end
+				end
+			end
+			if step.T ~= "" then table.insert(g.Steps, step) end
+		end
+	end
+	return out
+end
+function PL.WaveTitle(g) return not g.From and "Before the waves" or (g.To > g.From and ("Waves " .. g.From .. " to " .. g.To) or ("Wave " .. g.From)) end
+-- the group a wave is in: the last one that has started
+function PL.GroupAt(groups, wave)
+	local at
+	for i, g in ipairs(groups) do if (g.From or 0) <= (wave or 0) and (not at or (g.From or 0) >= (groups[at].From or 0)) then at = i end end
+	return at
+end
+-- the text as pieces to put under each other, each as tall as its words need: { H, G = group, Draw(parent, x, y) }
+function PL.Blocks(plan, width, size, only, now)
+	local out, ic = {}, size > 10 and size + 9 or size + 3   -- small letters: the pictures no taller than the words
+	local ink, soft = rgb(245, 246, 250), rgb(165, 169, 186)
+	for gi, g in ipairs(PL.Steps(plan)) do
+		local rows = {}
+		for _, s in ipairs(g.Steps) do if not only or not s.O or s.O == only then table.insert(rows, s) end end
+		if #rows > 0 or (g.From and #g.Steps == 0) then
+			local title, past = PL.WaveTitle(g), now and gi < now
+			if g.From or gi > 1 or #PL.Steps(plan) > 1 then
+				table.insert(out, { H = size + 12, G = gi, Head = true, Draw = function(parent, x, y)
+					U.Text({ Parent = parent, Text = title .. (now == gi and "  ·  now" or ""), Font = T.Bold, TextSize = size, TextColor3 = past and soft or (now == gi and T.AccentHi or ink), Position = UDim2.fromOffset(x, y + 4), Size = UDim2.fromOffset(width, size + 6) })
+				end })
+			end
+			for _, s in ipairs(rows) do
+				local pics, x0 = PL.TowersIn(s.T), s.O and 12 or 0
+				local n = math.min(#pics, width >= 240 and 3 or 1)
+				local tx = x0 + n * (ic + 4) + (n > 0 and 3 or 0)
+				local th = U.TextHeight(s.T, size, T.Regular, width - tx - 2)
+				local h = math.max(n > 0 and ic or 0, th) + 5
+				table.insert(out, { H = h, G = gi, Draw = function(parent, x, y)
+					if s.O then
+						local d = U.Frame({ Parent = parent, BackgroundColor3 = PL.COLORS[plan.Players[s.O].C][2], Position = UDim2.fromOffset(x, y + int((h - 5) / 2) - 4), Size = UDim2.fromOffset(8, 8) })
+						d:SetAttribute("WsprFixed", true)
+						U.Corner(UDim.new(1, 0)).Parent = d
+					end
+					for i = 1, n do App.TowerIcon(parent, pics[i], ic, { Position = UDim2.fromOffset(x + x0 + (i - 1) * (ic + 4), y + int((h - 5 - ic) / 2)) }, past) end
+					U.Text({ Parent = parent, Text = s.T, Font = T.Regular, TextSize = size, TextColor3 = past and soft or ink, TextWrapped = true, Position = UDim2.fromOffset(x + tx, y), Size = UDim2.fromOffset(width - tx, h - 5 + 1) })
+				end })
+			end
+		end
+	end
+	return out
+end
+-- spread over columns of a height; a wave's title never stays alone at the bottom. nil when they don't fit
+function PL.Flow(blocks, cols, height)
+	local at, c, y = {}, 1, 0
+	for i, b in ipairs(blocks) do
+		local need = b.H + (b.Head and blocks[i + 1] and not blocks[i + 1].Head and blocks[i + 1].H or 0)
+		if y > 0 and y + need > height then c, y = c + 1, 0 end
+		if c > cols or b.H > height then return nil end
+		at[i] = { c, y }
+		y += b.H
+	end
+	return at, c
+end
+function PL.DrawFlow(parent, blocks, at, width, gap)
+	for i, b in ipairs(blocks) do b.Draw(parent, (at[i][1] - 1) * (width + gap), at[i][2]) end
+end
+PL.WRITE_HINT = "One step per line. Start a line with Wave 5 (or Wave 5-8) and what follows belongs to that wave. Towers you name get their picture."
+PL.WRITE_EXAMPLE = "Place 2 Scouts at the first corner\n\nWave 3: Farm in the back\nUpgrade it to 2-0\n\nWave 8-10: 3 Snipers on the left side"
+function PL.CloseWrite()
+	PL.EndEdit()
+	if PL.WriteF then PL.WriteF:Destroy() PL.WriteF, PL.WriteBox = nil, nil Theme.Prune() end
+end
+function PL.OpenWrite()
+	if PL.WriteF then return PL.CloseWrite() end
+	PL.SetTool("select")
+	local plan = PL.Plan
+	local wf = U.Frame({ Parent = PL.Full, BackgroundColor3 = T.Ink, BackgroundTransparency = 0, Position = UDim2.fromOffset(0, PL.BarY), Size = UDim2.new(1, 0, 1, -PL.BarY), ZIndex = 20, Active = true })
+	PL.WriteF = wf
+	local head = U.Frame({ Parent = wf, Position = UDim2.fromOffset(20, 14), Size = UDim2.new(1, -40, 0, 30) })
+	U.Text({ Parent = head, Text = "Write the strategy", Font = T.Black, TextSize = 17, Size = UDim2.new(1, -260, 1, 0) })
+	local right = U.Frame({ Parent = head, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0, 270, 1, 0) })
+	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+	local full = PL.Full.AbsoluteSize
+	local hint = PL.WRITE_HINT .. (PL.Team(plan) and (" Start a step with a name, like \"" .. plan.Players[1].N .. ":\", to give it to that player.") or "")
+	local hh = U.TextHeight(hint, 12, T.Regular, full.X - 44) + 4
+	U.Text({ Parent = wf, Text = hint, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(20, 50), Size = UDim2.new(1, -40, 0, hh) })
+	local y = 60 + hh
+	local function side(x, title)
+		local f = U.Frame({ Parent = wf, BackgroundColor3 = T.Card, BackgroundTransparency = 0, Position = UDim2.new(x, x == 0 and 20 or 6, 0, y), Size = UDim2.new(0.5, -26, 1, -y - 20), ClipsDescendants = true })
+		U.Corner(12).Parent = f
+		U.Stroke(0.9).Parent = f
+		U.Text({ Parent = f, Text = title, Font = T.Bold, TextSize = 11, TextColor3 = T.Muted, Position = UDim2.fromOffset(16, 8), Size = UDim2.new(1, -32, 0, 18) })
+		return U.Scroll(f, { Position = UDim2.fromOffset(0, 30), Size = UDim2.new(1, 0, 1, -34) })
+	end
+	local ws, ps = side(0, "YOUR TEXT"), side(0.5, "HOW IT READS")
+	local box = U.New("TextBox", {
+		Parent = ws, Text = plan.Text or "", PlaceholderText = PL.WRITE_EXAMPLE, PlaceholderColor3 = T.Muted, Font = T.Regular, TextSize = 14, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top, ClearTextOnFocus = false, MultiLine = true, TextWrapped = true, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 200),
+	}, { U.Pad(4, 16, 16, 16) })
+	PL.WriteBox = box
+	local tw = int(full.X / 2 - 26)
+	local before, quiet, token = plan.Text, false, 0
+	local function finish()
+		if plan.Text == before then return end
+		before = plan.Text
+		PL.Commit()
+	end
+	local function show()
+		-- the box is always as tall as its text, so nothing in it is ever cut off
+		local th = U.TextHeight(box.Text ~= "" and box.Text or PL.WRITE_EXAMPLE, 14, T.Regular, tw - 36) + 44
+		box.Size = UDim2.new(1, 0, 0, math.max(th, ws.AbsoluteSize.Y))
+		local cur = box.CursorPosition
+		if cur > #box.Text and box:IsFocused() then ws.CanvasPosition = Vector2.new(0, math.max(0, th - ws.AbsoluteSize.Y)) end
+	end
+	local function preview()
+		for _, c in ipairs(ps:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+		local blocks = PL.Blocks(plan, tw - 40, 14, nil)
+		if #blocks == 0 then U.Empty(ps, "Nothing written yet", "Click on the left and start typing.", 1, 100) return end
+		local at, h = PL.Flow(blocks, 1, math.huge), 0
+		for _, b in ipairs(blocks) do h += b.H end
+		local f = U.Frame({ Parent = ps, Position = UDim2.fromOffset(18, 0), Size = UDim2.fromOffset(tw - 40, h + 12) })
+		PL.DrawFlow(f, blocks, at, tw - 40, 0)
+	end
+	box:GetPropertyChangedSignal("Text"):Connect(function()
+		if quiet then return end
+		local clean, over = PL.CleanText(box.Text)
+		if over then
+			quiet = true box.Text = clean or "" quiet = false
+			App.Flash("That's as much text as a plan can hold (" .. PL.MAX_TEXT .. " letters, " .. PL.MAX_LINES .. " lines)", T.Warn)
+		end
+		plan.Text = clean
+		PL.Edit = finish
+		show()
+		-- the preview waits until you stop typing for a moment
+		token += 1
+		local mine = token
+		task.delay(0.2, function() if mine == token and box.Parent then U.Safe("plan text", preview) end end)
+	end)
+	box.FocusLost:Connect(function() if PL.Edit == finish then PL.Edit = nil end finish() end)
+	PL.WriteRefresh = function()
+		quiet = true box.Text = plan.Text or "" quiet = false
+		before = plan.Text
+		show() preview()
+	end
+	U.Button(right, "Add a wave", nil, function()
+		local last = 0
+		for _, g in ipairs(PL.Steps(plan)) do last = math.max(last, g.To or 0) end
+		local t = string.gsub(box.Text, "%s+$", "")
+		box.Text = t .. (t ~= "" and "\n\n" or "") .. "Wave " .. (last + 1) .. ": "
+		box:CaptureFocus()
+		box.CursorPosition = #box.Text + 1
+		show()
+	end, 96, 1)
+	U.Button(right, PL.Return and "Back to the match" or "Back to the map", "primary", function() if PL.Return then PL.Close() else PL.CloseWrite() end end, PL.Return and 136 or 124, 2)
+	show() preview()
+	if not plan.Text then task.defer(function() if box.Parent then box:CaptureFocus() end end) end
+end
+
+-- ---------- drawing on the real map, in a match. Only you see it: friends get it with the plan's code ----------
+-- Spots are places in the game world. The drawings are adornments (Roblox's own way to draw on top of a place), so
+-- nothing is added that towers, enemies or the game's clicks could run into
+PL.W = { Plan = nil, Edit = false, Tool = "area", Undo = {}, MAX = 150, Reach = 2000, S = { C = 1, O = 0 } }
+local W = PL.W
+W.TOOLS = {
+	{ "select", "Select", "Click one of your drawings to select it. Anywhere else, your clicks go to the game as usual." },
+	{ "area", "Area", "Click one corner of the area, then the opposite corner." },
+	{ "points", "Points", "Click as many spots as you like, in any order: the area stretches around all of them. Click a spot again to take it away. Enter finishes, Backspace takes the last one back." },
+	{ "circle", "Circle", "Click the middle of the circle, then click how far it reaches." },
+	{ "shape", "Shape", "Click each corner on the ground. Click the first corner again, or press Enter, to finish. Backspace takes the last corner back." },
+	{ "arrow", "Arrow", "Click where the arrow starts, then what it points at." },
+	{ "text", "Text", "Click where the text goes, then type it in the box above." },
+	{ "tower", "Tower", "Pick a tower, then click where it goes. This only marks the spot: nothing is placed." },
+}
+local function v3(p, i) return Vector3.new(p[i], p[i + 1], p[i + 2]) end
+local function put(p, v) for _, n in ipairs({ v.X, v.Y, v.Z }) do table.insert(p, math.floor(n * 10 + 0.5) / 10) end return p end
+function W.Up() return W.Gui ~= nil end
+-- a guide's drawings (GD, further down) use the same tools: then the plan has Guide = true and its own Step, Shows and Saved
+function W.Shown(it) if W.Plan.Guide then return W.Plan.Shows(it) end return PL.Shown(W.Plan, it, W.Only()) end
+function W.Only() return W.Plan and PL.Team(W.Plan) and W.Who or nil end
+
+-- what's drawn. All of it lies just above the ground and shows through things, so it's never hidden
+function W.Adorn(parent, class, props)
+	props.Parent, props.Adornee, props.AlwaysOnTop = parent, workspace.Terrain, true
+	return U.New(class, props)
+end
+function W.Line(parent, a, b, th, col, tr, z)
+	local d = (b - a).Magnitude
+	if d < 0.05 then return end
+	W.Adorn(parent, "BoxHandleAdornment", { Size = Vector3.new(th, 0.1, d), CFrame = CFrame.lookAt((a + b) / 2, b), Color3 = col, Transparency = tr, ZIndex = z or 2 })
+end
+function W.Disc(parent, p, r, inner, col, tr, z)
+	W.Adorn(parent, "CylinderHandleAdornment", { Radius = r, InnerRadius = inner, Height = 0.1, CFrame = CFrame.new(p) * CFrame.Angles(math.pi / 2, 0, 0), Color3 = col, Transparency = tr, ZIndex = z or 1 })
+end
+-- a shape's inside: strips from edge to edge, each as high as the edges are there
+function W.Fill(parent, p, col, tr)
+	local lo, hi = math.huge, -math.huge
+	for i = 3, #p, 3 do lo, hi = math.min(lo, p[i]), math.max(hi, p[i]) end
+	if hi - lo < 0.2 then return end
+	local step, strips = math.max(0.5, (hi - lo) / 48), {}
+	for n = 0, math.ceil((hi - lo) / step - 0.001) - 1 do
+		local z0 = lo + n * step
+		local z1 = math.min(hi, z0 + step)
+		local mid, xs = (z0 + z1) / 2, {}
+		for i = 1, #p, 3 do
+			local a, b = v3(p, i), v3(p, i + 3 > #p and 1 or i + 3)
+			if (a.Z <= mid) ~= (b.Z <= mid) then
+				local t = (mid - a.Z) / (b.Z - a.Z)
+				table.insert(xs, { a.X + t * (b.X - a.X), a.Y + t * (b.Y - a.Y) })
+			end
+		end
+		table.sort(xs, function(a, b) return a[1] < b[1] end)
+		for i = 1, #xs - 1, 2 do
+			local a, b = xs[i], xs[i + 1]
+			local up = strips[#strips]
+			-- straight sides on level ground: one big strip instead of many
+			if up and #xs == 2 and math.abs(up[1][1] - a[1]) + math.abs(up[2][1] - b[1]) + math.abs(up[1][2] - a[2]) + math.abs(up[2][2] - b[2]) < 0.05 then up[4] = z1
+			else table.insert(strips, { a, b, z0, z1 }) end
+		end
+	end
+	for _, s in ipairs(strips) do
+		local z = (s[3] + s[4]) / 2
+		W.Line(parent, Vector3.new(s[1][1], s[1][2] + 0.15, z), Vector3.new(s[2][1], s[2][2] + 0.15, z), s[4] - s[3], col, tr, 0)
+	end
+end
+-- something flat on the screen (a label, a tower's picture) at a place in the world
+function W.Board(parent, p, w, h, up)
+	local at = U.New("Attachment", { Name = "WsprSpot", Parent = workspace.Terrain, WorldPosition = p })
+	table.insert(W.To or W.Spots, at)
+	return U.New("BillboardGui", { Parent = parent, Adornee = at, AlwaysOnTop = true, Size = UDim2.fromOffset(w, h), StudsOffsetWorldSpace = Vector3.new(0, up or 0, 0), LightInfluence = 0, ResetOnSpawn = false })
+end
+-- an area's label goes round it with the camera: on the nearest edge you can see, so neither the towers inside nor
+-- the guide's marker in the middle cover it. list: { A = attachment, P = the middles of its edges } or { A, M, R } (a circle)
+function W.Face(list)
+	local cam = workspace.CurrentCamera
+	if not cam then return end
+	local c = cam.CFrame.Position
+	for _, t in ipairs(list) do
+		local best, bd
+		if t.R then
+			local d = Vector3.new(c.X - t.M.X, 0, c.Z - t.M.Z)
+			best = d.Magnitude > 0.1 and t.M + d.Unit * t.R or t.M
+		else
+			for _, p in ipairs(t.P) do
+				local _, seen = cam:WorldToViewportPoint(p)
+				local d = (p - c).Magnitude + (seen and 0 or 1e5) - (p == t.At and 2 or 0)
+				if not bd or d < bd then best, bd = p, d end
+			end
+		end
+		if best ~= t.At then t.At = best t.A.WorldPosition = best end
+	end
+end
+function W.Label(parent, text, p, col, size)
+	size = size or 14
+	local g = W.Board(parent, p, U.TextWidth(text, size, T.Bold) + 24, size + 14, 1.5)
+	local l = PL.Tag(g, text, 0, 0, size)
+	l.Position = UDim2.fromScale(0.5, 0.5)
+	if col then l.TextColor3 = col end
+	return g.Adornee
+end
+function W.Middle(it)
+	local x, y, z, n = 0, 0, 0, #it.P / 3
+	for i = 1, #it.P, 3 do x, y, z = x + it.P[i], y + it.P[i + 1], z + it.P[i + 2] end
+	return Vector3.new(x / n, y / n, z / n)
+end
+function W.Draw(parent, plan, it, picked)
+	local f = U.New("Folder", { Name = it.K, Parent = parent })
+	local col, up = PL.ColorOf(plan, it), Vector3.new(0, 0.25, 0)
+	local edge, a = picked and T.White or col, v3(it.P, 1) + up
+	if it.K == "shape" then
+		W.Fill(f, it.P, col, 0.72)
+		for i = 1, #it.P, 3 do W.Line(f, v3(it.P, i) + up, v3(it.P, i + 3 > #it.P and 1 or i + 3) + up, 0.35, edge, 0.1) end
+		if it.L then
+			local t = { P = {} }
+			for i = 1, #it.P, 3 do table.insert(t.P, (v3(it.P, i) + v3(it.P, i + 3 > #it.P and 1 or i + 3)) / 2) end
+			t.A = W.Label(f, it.L, t.P[1])
+			table.insert(W.ToFaces or W.Faces, t)
+		end
+	elseif it.K == "circle" then
+		W.Disc(f, a, it.R, 0, col, 0.72, 0)
+		W.Disc(f, a, it.R + 0.18, math.max(0, it.R - 0.18), edge, 0.1)
+		if it.L then table.insert(W.ToFaces or W.Faces, { M = a, R = it.R, A = W.Label(f, it.L, a) }) end
+	elseif it.K == "arrow" then
+		local b = v3(it.P, 4) + up
+		local d = b - a
+		local ang, len = math.atan2(d.Z, d.X), math.clamp(d.Magnitude * 0.3, 1, 4)
+		W.Line(f, a, b, 0.5, edge, 0.1)
+		for _, t in ipairs({ 2.55, -2.55 }) do W.Line(f, b, b + Vector3.new(math.cos(ang + t) * len, 0, math.sin(ang + t) * len), 0.5, edge, 0.1) end
+		if it.L then W.Label(f, it.L, a) end
+	elseif it.K == "text" then
+		W.Label(f, it.L, a, picked and T.White or col, 18)
+	else
+		W.Disc(f, a, 1.2, 0.9, edge, 0.1)
+		local lw = it.L and U.TextWidth(it.L, 12, T.Bold) + 24 or 0
+		local g = W.Board(f, a, math.max(56, lw), it.L and 96 or 56, 3)
+		local ic = App.TowerIcon(g, it.N, 46, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 5) })
+		ic.BackgroundColor3, ic.BackgroundTransparency = PL.DARK, 0.3
+		local st = ic:FindFirstChildOfClass("UIStroke")
+		st.Color, st.Transparency, st.Thickness = edge, 0, 2.5
+		if it.L then PL.Tag(g, it.L, 0, 0, 12, Vector2.new(0.5, 0)).Position = UDim2.new(0.5, 0, 0, 58) end
+	end
+	return f
+end
+function W.Repaint()
+	if not W.Folder then return end
+	for _, a in ipairs(W.Spots or {}) do a:Destroy() end
+	W.Spots, W.Faces = {}, {}
+	W.Folder:ClearAllChildren()
+	W.Ghost = nil
+	for _, it in ipairs(W.Plan.World or {}) do if W.Shown(it) then W.Draw(W.Folder, W.Plan, it, it == W.Sel) end end
+	W.Face(W.Faces)
+	W.Moved = true
+end
+-- what the next click would make: follows the mouse
+function W.Preview(p)
+	if W.Ghost then W.Ghost:Destroy() W.Ghost = nil end
+	if not W.Edit or W.Tool == "select" and not W.Moving then return end
+	local pts = W.Pts
+	local g = U.New("Folder", { Name = "Next", Parent = W.Folder })
+	W.Ghost = g
+	local col, up = PL.ColorOf(W.Plan, W.Look({})), Vector3.new(0, 0.25, 0)
+	if p then W.Disc(g, p + up, 0.55, 0, col, 0.2, 3) end
+	if not pts then return end
+	for i = 1, #pts, 3 do W.Disc(g, v3(pts, i) + up, i == 1 and 0.8 or 0.5, 0, i == 1 and T.AccentHi or T.White, 0.1, 3) end
+	if W.Tool == "points" then
+		local all = table.clone(pts)
+		if p then put(all, p) end
+		local h = PL.Hull(all, 3) or all
+		if #h >= 6 then for i = 1, #h, 3 do W.Line(g, v3(h, i) + up, v3(h, i + 3 > #h and 1 or i + 3) + up, 0.35, col, 0.15) end end
+	elseif W.Tool == "shape" then
+		for i = 1, #pts - 3, 3 do W.Line(g, v3(pts, i) + up, v3(pts, i + 3) + up, 0.35, col, 0.1) end
+		if p then W.Line(g, v3(pts, #pts - 2) + up, p + up, 0.25, col, 0.45) end
+	elseif p then
+		local a = v3(pts, 1)
+		if W.Tool == "area" then
+			local c = W.Corners(a, p)
+			for i = 1, 12, 3 do W.Line(g, v3(c, i) + up, v3(c, i + 3 > 12 and 1 or i + 3) + up, 0.35, col, 0.2) end
+		elseif W.Tool == "circle" then
+			local r = Vector3.new(p.X - a.X, 0, p.Z - a.Z).Magnitude
+			W.Disc(g, a + up, r + 0.18, math.max(0, r - 0.18), col, 0.2)
+		else W.Line(g, a + up, p + up, 0.5, col, 0.3) end
+	end
+end
+
+-- ---------- where the mouse is on the ground ----------
+-- the first thing under a ray that's part of the map: not a player, an enemy, a tower or something you can't see
+function W.Cast(from, dir)
+	local cam = workspace.CurrentCamera
+	local skip, unseen = { cam }, nil
+	for _, p in ipairs(S.Players:GetPlayers()) do if p.Character then table.insert(skip, p.Character) end end
+	for _, e in ipairs(Reg.List) do if e.M then table.insert(skip, e.M) end end
+	for _ = 1, 25 do
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = skip
+		local r = workspace:Raycast(from, dir, params)
+		if not r then break end
+		local i = r.Instance
+		if i:IsA("Terrain") then return r.Position end
+		local alive, m = nil, i
+		while m and m ~= workspace do
+			if m:FindFirstChildOfClass("Humanoid") or m:FindFirstChildOfClass("AnimationController") then alive = m end
+			m = m.Parent
+		end
+		if alive then table.insert(skip, alive)
+		elseif i.Transparency > 0.9 then unseen = unseen or r.Position table.insert(skip, i)
+		else return r.Position end
+	end
+	return unseen
+end
+function W.Spot(x, y)
+	local cam = workspace.CurrentCamera
+	if not cam then return nil end
+	local ray = cam:ViewportPointToRay(x, y)
+	return W.Cast(ray.Origin, ray.Direction * W.Reach)
+end
+-- an area's four corners from two opposite ones; the other two are put on the ground where they are
+function W.Corners(a, b, ground)
+	local function y(x, z)
+		local p = ground and W.Cast(Vector3.new(x, math.max(a.Y, b.Y) + 12, z), Vector3.new(0, -60, 0))
+		return p and p.Y or (a.Y + b.Y) / 2
+	end
+	local out = put({}, a)
+	put(out, Vector3.new(b.X, y(b.X, a.Z), a.Z)) put(out, b)
+	return put(out, Vector3.new(a.X, y(a.X, b.Z), b.Z))
+end
+function W.OnScreen(p)
+	local v, on = workspace.CurrentCamera:WorldToViewportPoint(p)
+	return on and Vector2.new(v.X, v.Y) or nil
+end
+-- the drawing under the mouse: signs and arrows by how close they look, areas by the ground
+function W.At(x, y)
+	local m, list = Vector2.new(x, y), W.Plan.World or {}
+	for i = #list, 1, -1 do
+		local it = list[i]
+		if W.Shown(it) and (it.K == "tower" or it.K == "text" or it.K == "arrow") then
+			local a = W.OnScreen(v3(it.P, 1) + Vector3.new(0, it.K == "arrow" and 0 or 2, 0))
+			local b = it.K == "arrow" and W.OnScreen(v3(it.P, 4)) or a
+			if a and b then
+				local d = b - a
+				local t = math.clamp(((m.X - a.X) * d.X + (m.Y - a.Y) * d.Y) / math.max(1, d.X ^ 2 + d.Y ^ 2), 0, 1)
+				if (m - (a + d * t)).Magnitude < (it.K == "arrow" and 12 or 32) then return it end
+			end
+		end
+	end
+	local p = W.Spot(x, y)
+	if not p then return nil end
+	for i = #list, 1, -1 do
+		local it = list[i]
+		if W.Shown(it) then
+			if it.K == "circle" and (p.X - it.P[1]) ^ 2 + (p.Z - it.P[3]) ^ 2 <= it.R ^ 2 then return it end
+			if it.K == "shape" then
+				local flat = {}
+				for j = 1, #it.P, 3 do table.insert(flat, it.P[j]) table.insert(flat, it.P[j + 2]) end
+				if PL.Inside(flat, p.X, p.Z) then return it end
+			end
+		end
+	end
+	return nil
+end
+
+-- ---------- changing it ----------
+-- before every change, so Undo can go back
+function W.Keep()
+	table.insert(W.Undo, PL.Copy(W.Plan.World or {}))
+	if #W.Undo > PL.MAX_UNDO then table.remove(W.Undo, 1) end
+end
+function W.Changed()
+	if W.Plan.World and #W.Plan.World == 0 then W.Plan.World = nil end
+	if W.Plan.Saved then W.Plan.Saved() else PL.Touch(W.Plan) end
+	W.Repaint()
+end
+function W.Look(it)
+	it.C = W.S.C
+	if W.Plan.Guide then if not W.S.Whole then it.S = W.Plan.Step() end return it end
+	local p = PL.Team(W.Plan) and W.Plan.Players[W.S.O]
+	if p then it.O, it.C = W.S.O, p.C end
+	return it
+end
+function W.Add(it)
+	W.Pts = nil
+	W.Plan.World = W.Plan.World or {}
+	if #W.Plan.World >= W.MAX then W.Say((W.Plan.Guide and "This guide is full (" or "This plan is full (") .. W.MAX .. " drawings in the match). Delete some first.") return end
+	W.Keep()
+	table.insert(W.Plan.World, W.Look(it))
+	if W.Who and it.O and it.O ~= W.Who then W.Who = nil end
+	W.Changed()
+	return it
+end
+function W.Select(it)
+	W.EndLabel()
+	W.Sel, W.Moving = it, false
+	W.Repaint()
+	W.Bar()
+end
+function W.SetTool(name)
+	W.EndLabel()
+	W.Tool, W.Pts, W.Sel, W.Moving = name, nil, nil, false
+	W.Repaint()
+	W.Bar()
+end
+-- just drawn: it's selected, so you can name it or change its colour straight away
+function W.Made(it)
+	W.Tool = "select"
+	W.Select(it)
+end
+function W.EndLabel()
+	local f = W.LabelEnd
+	W.LabelEnd = nil
+	if f then f() end
+end
+function W.Finish()
+	local p = W.Pts
+	if W.Tool == "points" and p then
+		p = PL.Hull(p, 3)
+		if not p then W.Say("Click at least 3 spots that aren't all in one line.") return end
+		W.Made(W.Add({ K = "shape", P = p }))
+		return
+	end
+	if W.Tool ~= "shape" or not p then return end
+	if #p < 9 then W.Say("A shape needs at least 3 corners.") return end
+	W.Made(W.Add({ K = "shape", P = p }))
+end
+function W.Back()
+	if W.Pts then
+		for _ = 1, 3 do table.remove(W.Pts) end
+		if #W.Pts == 0 then W.Pts = nil end
+		W.Moved = true
+		W.Bar()
+		return
+	end
+	W.EndLabel()
+	local was = table.remove(W.Undo)
+	if not was then W.Say("Nothing to undo.") return end
+	W.Plan.World, W.Sel = was, nil
+	for _, it in ipairs(was) do if it.O and not (PL.Team(W.Plan) and W.Plan.Players[it.O]) then it.O = nil end end
+	W.Changed()
+	W.Bar()
+end
+function W.Remove()
+	local i = W.Sel and table.find(W.Plan.World or {}, W.Sel)
+	if not i then return end
+	W.LabelEnd = nil
+	W.Keep()
+	table.remove(W.Plan.World, i)
+	W.Sel = nil
+	W.Changed()
+	W.Bar()
+end
+-- a click on the map. true: it was for the plan, so the game doesn't get it
+function W.Click(x, y)
+	local tool = W.Tool
+	if tool == "select" and not W.Moving then
+		local it = W.At(x, y)
+		if it or W.Sel then W.Select(it) end
+		return it ~= nil
+	end
+	if tool == "tower" and not W.S.Tower then W.Say("Pick a tower first.") return true end
+	local p = W.Spot(x, y)
+	if not p then W.Say("There's no ground there. Click on the map itself.") return true end
+	if W.Moving then
+		local it, m = W.Sel, W.Middle(W.Sel)
+		W.Keep()
+		for i = 1, #it.P, 3 do
+			local q = put({}, v3(it.P, i) + p - m)
+			it.P[i], it.P[i + 1], it.P[i + 2] = q[1], q[2], q[3]
+		end
+		W.Moving = false
+		W.Changed()
+		W.Bar()
+	elseif tool == "tower" then W.Add({ K = "tower", P = put({}, p), N = W.S.Tower })
+	elseif tool == "text" then
+		W.Made(W.Add({ K = "text", P = put({}, p), L = "Text" }))
+		if W.Sel then task.defer(function() if W.LabelBox and W.LabelBox.Parent then W.LabelBox:CaptureFocus() end end) end
+	elseif not W.Pts then
+		W.Pts = put({}, p)
+		W.Moved = true
+		W.Bar()
+	else
+		if tool == "points" then
+			for i = 1, #W.Pts, 3 do
+				local q = v3(W.Pts, i)
+				local s = W.OnScreen(q)
+				if Vector3.new(q.X - p.X, 0, q.Z - p.Z).Magnitude < 0.5 or (s and (s - Vector2.new(x, y)).Magnitude < 12) then
+					for _ = 1, 3 do table.remove(W.Pts, i) end
+					if #W.Pts == 0 then W.Pts = nil end
+					W.Moved = true
+					W.Bar()
+					return true
+				end
+			end
+			if #W.Pts >= PL.MAX_POINTS * 3 then W.Say("That's as many spots as an area can have. Press Finish.") return true end
+			put(W.Pts, p)
+			W.Moved = true
+			W.Bar()
+			return true
+		end
+		local a = v3(W.Pts, 1)
+		local flat = Vector3.new(p.X - a.X, 0, p.Z - a.Z).Magnitude
+		if tool == "shape" then
+			local first = W.OnScreen(a)
+			if #W.Pts >= 9 and (flat < 0.8 or (first and (first - Vector2.new(x, y)).Magnitude < 14)) then W.Finish() return true end
+			if #W.Pts >= PL.MAX_POINTS * 3 then W.Say("That's as many corners as a shape can have. Press Finish.") return true end
+			if (v3(W.Pts, #W.Pts - 2) - p).Magnitude < 0.3 then return true end
+			put(W.Pts, p)
+			W.Moved = true
+			W.Bar()
+		elseif flat < 0.5 then W.Say("That's the same spot. Click a little further away.")
+		elseif tool == "area" then
+			if math.abs(p.X - a.X) < 0.5 or math.abs(p.Z - a.Z) < 0.5 then W.Say("That would be a line. Click the opposite corner.") return true end
+			W.Made(W.Add({ K = "shape", P = W.Corners(a, p, true) }))
+		elseif tool == "circle" then W.Made(W.Add({ K = "circle", P = put({}, a), R = math.clamp(math.floor(flat * 10 + 0.5) / 10, 0.5, 500) }))
+		else W.Made(W.Add({ K = "arrow", P = put(put({}, a), p) })) end
+	end
+	return true
+end
+
+-- ---------- the toolbar ----------
+W.BAR_W = 660
+-- something to tell you: on the toolbar's own line, for a few seconds
+function W.Say(text)
+	W.Told = os.clock()
+	if W.Hint and W.Hint.Parent then W.SetHint(text, T.Warn) end
+	local mine = W.Told
+	task.delay(4, function() if W.Told == mine and W.Up() and W.Edit then W.SetHint(W.HintNow) end end)
+end
+function W.SetHint(text, col)
+	local h = U.TextHeight(text, 12, T.Regular, W.BAR_W - 32) + 2
+	W.Hint.Text, W.Hint.TextColor3, W.Hint.Size = text, col or T.Sub, UDim2.new(1, -32, 0, h)
+	W.BarF.Size = UDim2.fromOffset(W.BAR_W, W.HintY + h + 10)
+	W.Fit(W.BarF)
+end
+-- kept on the screen, whatever its size
+function W.Fit(f)
+	local g, s = W.Gui.AbsoluteSize, f.Size
+	if g.X < 10 then return end
+	f.Position = UDim2.fromOffset(math.clamp(f.Position.X.Offset, 4, math.max(4, g.X - s.X.Offset - 4)), math.clamp(f.Position.Y.Offset, 4, math.max(4, g.Y - s.Y.Offset - 4)))
+end
+function W.Handle(h, f, key)
+	h.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			W.Drag = { F = f, Key = key, X = input.Position.X - f.Position.X.Offset, Y = input.Position.Y - f.Position.Y.Offset }
+		end
+	end)
+end
+function W.Bar()
+	local f = W.BarF
+	if not f then return end
+	f.Visible = W.Edit
+	for _, c in ipairs(f:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+	Theme.Prune()
+	W.LabelBox, W.LabelEnd = nil, nil
+	if not W.Edit then return end
+	local plan, it, st = W.Plan, W.Sel, W.S
+	local grip = U.Frame({ Parent = f, Active = true, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(0, 26, 0, 62) })
+	for i = 0, 5 do
+		local d = U.Frame({ Parent = grip, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, Position = UDim2.fromOffset(10 + (i % 2) * 6, 22 + (i // 2) * 7), Size = UDim2.fromOffset(3, 3) })
+		U.Corner(UDim.new(1, 0)).Parent = d
+	end
+	W.Handle(grip, f, "Bar")
+	local row = U.Frame({ Parent = f, Position = UDim2.fromOffset(28, 6), Size = UDim2.new(1, -36, 0, 50) })
+	U.List(Enum.FillDirection.Horizontal, 3, nil, Enum.VerticalAlignment.Center).Parent = row
+	for i, t in ipairs(W.TOOLS) do
+		local on = W.Tool == t[1]
+		local b = U.Text({ Class = "TextButton", Parent = row, Name = "Tool" .. t[2], Text = "", BackgroundColor3 = T.Accent, BackgroundTransparency = on and 0.7 or 1, Size = UDim2.fromOffset(55, 50), LayoutOrder = i })
+		U.Corner(8).Parent = b
+		PL.ToolIcon(t[1] == "area" and "box" or t[1], b)(on and T.AccentHi or T.Sub)
+		U.Text({ Parent = b, Text = t[2], Font = T.Font, TextSize = 11, TextColor3 = on and T.Text or T.Sub, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 31), Size = UDim2.new(1, 0, 0, 14) })
+		b.MouseEnter:Connect(function() if not on then b.BackgroundTransparency = 0.88 end end)
+		b.MouseLeave:Connect(function() if not on then b.BackgroundTransparency = 1 end end)
+		b.MouseButton1Click:Connect(function() U.Safe("plan tool", W.SetTool, t[1]) end)
+	end
+	U.Button(row, "Undo", nil, W.Back, 62, 20)
+	U.Button(row, "Done", "primary", function() W.SetEdit(false) end, 62, 21)
+	local y = 62
+	local function line(h)
+		local r = U.Frame({ Parent = f, Position = UDim2.fromOffset(16, y), Size = UDim2.new(1, -32, 0, h or 28) })
+		U.List(Enum.FillDirection.Horizontal, 7, nil, Enum.VerticalAlignment.Center).Parent = r
+		y += (h or 28) + 7
+		return r
+	end
+	-- change the selected drawing, or how the next one looks
+	local function set(fn)
+		W.EndLabel()
+		if it then W.Keep() fn(it) W.Changed() end
+		W.Bar()
+	end
+	if it then
+		local r = line()
+		local box = U.Field(r, it.K == "text" and "What it says" or (it.K == "tower" and "Label, like 2-5 or wave 10" or "Label (optional)"), W.BAR_W - 32 - 72 - 66 - 14, 1)
+		box.Size = UDim2.fromOffset(W.BAR_W - 32 - 72 - 66 - 14, 28)
+		box.Text = it.L or ""
+		W.LabelBox = box
+		local was, done = PL.Copy(W.Plan.World), false
+		local function finish()
+			if done then return end
+			done = true
+			local v = plain(box.Text, 60)
+			if not v or not string.find(v, "%S") then v = nil end
+			if it.K == "text" then v = v or "Text" end
+			if v == it.L then done = false return end
+			table.insert(W.Undo, was)
+			it.L = v
+			W.Changed()
+			was, done = PL.Copy(W.Plan.World), false
+		end
+		box:GetPropertyChangedSignal("Text"):Connect(function() W.LabelEnd = finish end)
+		box.FocusLost:Connect(function() if W.LabelEnd == finish then W.LabelEnd = nil finish() end end)
+		U.Button(r, W.Moving and "Cancel" or "Move", nil, function() W.EndLabel() W.Moving = not W.Moving W.Moved = true W.Bar() end, 66, 2)
+		U.Button(r, "Delete", "danger", W.Remove, 72, 3)
+	end
+	if W.Tool ~= "select" or it then
+		local team = PL.Team(plan)
+		local own = it and (it.O or 0) or st.O
+		if team then
+			local r = line()
+			local cw = int((W.BAR_W - 32 - 7 * #plan.Players) / (#plan.Players + 1))
+			for i = 0, #plan.Players do
+				local n = i == 0 and "Everyone" or plan.Players[i].N
+				local b = U.Button(r, n, own == i and "primary" or nil, function() set(function(x) x.O = i > 0 and i or nil if i > 0 then x.C = plan.Players[i].C end end) st.O = i W.Moved = true W.Bar() end, cw, i)
+				PL.Chip(b, n, cw, i > 0 and plan.Players[i].C or nil)
+			end
+		end
+		local r = line()
+		if own == 0 or not team then
+			for i, c in ipairs(PL.COLORS) do
+				local cur = i == (it and it.C or st.C)
+				local b = U.Text({ Class = "TextButton", Parent = r, Name = c[1], Text = "", BackgroundColor3 = c[2], BackgroundTransparency = 0, Size = UDim2.fromOffset(22, 22), LayoutOrder = i })
+				b:SetAttribute("WsprFixed", true)
+				U.Corner(UDim.new(1, 0)).Parent = b
+				U.Stroke(cur and 0 or 0.8, T.White, cur and 3 or 1).Parent = b
+				b.MouseButton1Click:Connect(function() st.C = i set(function(x) x.C = i end) W.Moved = true end)
+			end
+		end
+		if (W.Tool == "shape" or W.Tool == "points") and W.Pts then U.Button(r, W.Tool == "shape" and "Finish the shape" or "Finish the area", #W.Pts >= 9 and "primary" or nil, W.Finish, 130, 20) end
+		if W.Tool == "tower" then
+			U.Button(r, st.Tower and ("Tower: " .. st.Tower) or "Pick a tower", st.Tower and nil or "primary", function() W.Picking = not W.Picking W.Bar() end, nil, 20)
+		elseif own ~= 0 and team and #r:GetChildren() <= 1 then r:Destroy() y -= 35 end
+	end
+	if plan.Guide and (W.Tool ~= "select" or it) then
+		local r = line(30)
+		U.Text({ Parent = r, Text = "Show it", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(52, 30), LayoutOrder = 1 })
+		local here, whole = "On this step", "All through the guide"
+		local v = whole
+		if it and it.S or not it and not st.Whole then v = here end
+		U.Segmented(r, { here, whole }, v, function(o)
+			st.Whole = o == whole
+			set(function(x) x.S = o == here and plan.Step() or nil end)
+			W.Moved = true
+		end, 330, 2)
+	end
+	if W.Tool == "tower" and (W.Picking or not st.Tower) then
+		local s = U.Scroll(f, { Position = UDim2.fromOffset(16, y), Size = UDim2.new(1, -28, 0, 172) })
+		U.New("UIGridLayout", { Parent = s, CellSize = UDim2.fromOffset(74, 76), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder })
+		PL.TowerGrid(s, st.Tower, function(name) st.Tower, W.Picking = name, false W.Moved = true W.Bar() end)
+		y += 180
+	end
+	W.HintY = y + 1
+	W.Hint = U.Text({ Parent = f, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(16, y + 1), Size = UDim2.new(1, -32, 0, 16) })
+	local say
+	for _, t in ipairs(W.TOOLS) do if t[1] == W.Tool then say = t[3] end end
+	if W.Moving then say = "Click where it should go." elseif it then say = "Change it here, or click another drawing. Your clicks elsewhere go to the game." end
+	W.HintNow = say
+	W.SetHint(say)
+end
+
+-- ---------- the card: the plan's name and its written steps, following the wave ----------
+W.CARD_W = 292
+function W.Card()
+	local f, plan = W.CardF, W.Plan
+	if not f then return end
+	f.Visible = not plan.Guide   -- a guide has its own card
+	if plan.Guide then return end
+	for _, c in ipairs(f:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+	Theme.Prune()
+	local width = W.CARD_W - 32
+	local head = U.Frame({ Parent = f, Active = true, Size = UDim2.new(1, 0, 0, 36) })
+	W.Handle(head, f, "Card")
+	local nh = U.TextHeight(plan.Name, 13, T.Bold, width - 62)
+	U.Text({ Parent = head, Text = plan.Name, Font = T.Bold, TextSize = 13, TextWrapped = true, Position = UDim2.fromOffset(16, 10), Size = UDim2.fromOffset(width - 62, nh + 1) })
+	local function small(text, x, cb)
+		local b = U.Button(head, text, "ghost", cb, 28)
+		b.Position = UDim2.new(1, x, 0, 4)
+	end
+	small(W.Small and "+" or "–", -66, function() W.Small = not W.Small W.Card() end)
+	small("×", -36, function() W.Close() end)
+	local y = 16 + nh + 8
+	head.Size = UDim2.new(1, 0, 0, y)
+	if not W.Small then
+		local r = U.Frame({ Parent = f, Position = UDim2.fromOffset(16, y), Size = UDim2.new(1, -32, 0, 30) })
+		U.List(Enum.FillDirection.Horizontal, 7).Parent = r
+		U.Button(r, W.Edit and "Stop drawing" or "Draw", W.Edit and nil or "primary", function() W.SetEdit(not W.Edit) end, W.Edit and 110 or 70, 1)
+		U.Button(r, "Write", nil, function()
+			local edit = W.Edit
+			PL.Open(plan)
+			PL.Return = { Plan = plan, Edit = edit }   -- closing the editor brings the match's toolbar back
+			PL.OpenWrite()
+		end, 66, 2)
+		if PL.Team(plan) then
+			y += 36
+			local n = W.Who and plan.Players[W.Who].N or "Everyone"
+			local text = "Show: " .. n
+			local b = U.Button(f, text, nil, function()
+				W.Who = (W.Who or 0) + 1
+				if W.Who > #plan.Players then W.Who = nil end
+				W.Sel = nil
+				W.Repaint() W.Card() W.Bar()
+			end, width)
+			b.Position = UDim2.fromOffset(16, y)
+		end
+		y += 38
+		local groups = PL.Steps(plan)
+		local now = W.Wave and PL.GroupAt(groups, W.Wave) or nil
+		local blocks = PL.Blocks(plan, width - 6, 13, W.Only(), now)
+		if #blocks > 0 then
+			local at, h, to = PL.Flow(blocks, 1, math.huge), 0, 0
+			for i, b in ipairs(blocks) do h += b.H if b.G == now and to == 0 then to = at[i][2] end end
+			local max = math.max(90, math.min(320, W.Gui.AbsoluteSize.Y - y - 40))
+			local s = U.Scroll(f, { Position = UDim2.fromOffset(16, y), Size = UDim2.new(1, -20, 0, math.min(h + 4, max)) })
+			local inner = U.Frame({ Parent = s, Size = UDim2.fromOffset(width - 6, h + 4) })
+			PL.DrawFlow(inner, blocks, at, width - 6, 0)
+			if h > max then s.CanvasPosition = Vector2.new(0, to) end   -- the wave you're on is at the top
+			y += math.min(h + 4, max) + 8
+		else
+			local t = "Nothing written in this plan yet. Press Write to add steps: they show here, wave by wave."
+			local h = U.TextHeight(t, 12, T.Regular, width)
+			U.Text({ Parent = f, Text = t, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(16, y), Size = UDim2.fromOffset(width, h + 2) })
+			y += h + 12
+		end
+	end
+	f.Size = UDim2.fromOffset(W.CARD_W, y)
+	W.Fit(f)
+end
+
+-- ---------- opening and closing ----------
+function W.SetEdit(on)
+	W.EndLabel()
+	if not on and W.Plan.Guide then GD.SetEdit(false) return end
+	W.Edit, W.Pts, W.Sel, W.Moving, W.Picking = on, nil, nil, false, false
+	W.Repaint()
+	W.Bar()
+	W.Card()
+	if not on then PL.Flush() end
+end
+-- the plan on the map you're on: its drawings, its card, and (edit) the toolbar
+function W.Open(plan, edit)
+	if Live.Lobby then App.Flash("Join a match first: the plan is drawn on the map itself", T.Warn) return end
+	local now = App.Maps.Canon(SR.MapName())
+	if not plan.Guide and now and App.Maps.Norm(now) ~= App.Maps.Norm(plan.Map) then App.Flash("This plan is for " .. plan.Map .. ", and you're on " .. now .. ". Its drawings would be in the wrong places.", T.Warn) return end
+	if PL.Gui then PL.Close(true) end
+	if W.Up() then W.Close(true) end
+	W.Plan, W.Undo, W.Spots, W.Faces, W.Who, W.Small, W.Wave = plan, {}, {}, {}, nil, false, tonumber((App.Data or {}).Wave)
+	if not PL.Team(plan) or W.S.O > #plan.Players then W.S.O = 0 end
+	W.Gui = U.New("ScreenGui", { Name = "WsprPlanMap", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = plan.Guide and 62 or 57 })   -- drawing on a guide: over its markers
+	table.insert(App.Guis, W.Gui)
+	W.Folder = U.New("Folder", { Name = "Plan", Parent = App.World })
+	local function box(key, x, y)
+		local f = U.Frame({ Parent = W.Gui, BackgroundColor3 = T.Card, BackgroundTransparency = 0.06, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(100, 60), Active = true })
+		U.Corner(12).Parent = f
+		U.Stroke(0.88).Parent = f
+		local p = type(Cfg.PlanPos) == "table" and Cfg.PlanPos[key]
+		if type(p) == "table" and type(p[1]) == "number" and type(p[2]) == "number" then f.Position = UDim2.fromOffset(p[1], p[2]) end
+		return f
+	end
+	local cam = workspace.CurrentCamera
+	local vw = cam and cam.ViewportSize.X or 1280
+	W.BAR_W = math.clamp(vw - 40, 632, 660)
+	-- in the middle, but not under the status card
+	local x, hud = int((vw - W.BAR_W) / 2), App.HudCard
+	if Cfg.StatusHud and hud.Position.X.Offset < vw / 2 and hud.Position.X.Scale == 0 then x = math.max(x, math.min(vw - W.BAR_W - 4, hud.Position.X.Offset + hud.Size.X.Offset + 10)) end
+	W.BarF, W.CardF = box("Bar", x, 84), box("Card", vw - W.CARD_W - 16, 230)
+	W.Gui.Parent = App.Host
+	local uis = S.UserInputService
+	W.Conns = {
+		On(uis.InputChanged, function(input)
+			local d = W.Drag
+			if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+			if d then
+				d.F.Position = UDim2.fromOffset(input.Position.X - d.X, input.Position.Y - d.Y)
+				W.Fit(d.F)
+			end
+		end),
+		On(uis.InputEnded, function(input)
+			local d = W.Drag
+			if d and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+				W.Drag = nil
+				Cfg.PlanPos = type(Cfg.PlanPos) == "table" and Cfg.PlanPos or {}
+				Cfg.PlanPos[d.Key] = { d.F.Position.X.Offset, d.F.Position.Y.Offset }
+				Store.Save()
+			end
+		end),
+		On(S.RunService.Heartbeat, function() U.Safe("plan drawing", W.Step) end),
+	}
+	-- on a phone a tap is a click; dragging still turns the camera
+	pcall(function()
+		if not uis.TouchEnabled then return end
+		table.insert(W.Conns, On(uis.TouchTapInWorld, function(p, gui)
+			if W.Edit and not gui then U.Safe("plan drawing", W.Click, p.X, p.Y + S.GuiService:GetGuiInset().Y) end
+		end))
+	end)
+	-- clicks on the map go to the plan first, and only on to the game when the plan has no use for them
+	pcall(function()
+		S.ContextActionService:BindActionAtPriority("WsprPlanDraw", function(_, state, input)
+			if not W.Edit or uis:GetFocusedTextBox() and input.UserInputType == Enum.UserInputType.Keyboard then return Enum.ContextActionResult.Pass end
+			local begin, used = state == Enum.UserInputState.Begin, false
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				if begin then
+					local m = uis:GetMouseLocation()
+					local ok, r = pcall(W.Click, m.X, m.Y)
+					if not ok then Con.Log("WARN", "plan drawing: " .. tostring(r)) end
+					W.Took = not ok or r
+				end
+				used = W.Took
+			elseif input.KeyCode == Enum.KeyCode.Return then used = W.Pts ~= nil if begin then U.Safe("plan drawing", W.Finish) end
+			elseif input.KeyCode == Enum.KeyCode.Backspace then used = W.Pts ~= nil if begin and W.Pts then U.Safe("plan drawing", W.Back) end
+			elseif input.KeyCode == Enum.KeyCode.Delete then used = W.Sel ~= nil if begin then U.Safe("plan drawing", W.Remove) end end
+			return used and Enum.ContextActionResult.Sink or Enum.ContextActionResult.Pass
+		end, false, 5000, Enum.UserInputType.MouseButton1, Enum.KeyCode.Return, Enum.KeyCode.Backspace, Enum.KeyCode.Delete)
+	end)
+	W.Tool = "area"
+	W.SetEdit(edit and true or false)
+	App.SetVisible(false)   -- out of the way, so you see the map
+end
+-- every frame: the preview follows the mouse, and the card follows the wave
+function W.Step()
+	if not W.Up() then return end
+	if os.clock() - (W.FacedAt or 0) > 0.25 then W.FacedAt = os.clock() W.Face(W.Faces) end
+	local wave = tonumber((App.Data or {}).Wave)
+	if wave and wave ~= W.Wave then W.Wave = wave W.Card() end
+	if not W.Edit then return end
+	local m, cam = S.UserInputService:GetMouseLocation(), workspace.CurrentCamera
+	local c = cam and cam.CFrame.Position
+	if not c or os.clock() - (W.PrevAt or 0) < 0.03 then return end
+	if W.Moved or m.X ~= W.MX or m.Y ~= W.MY or not W.CP or (c - W.CP).Magnitude > 0.05 then
+		W.Moved, W.MX, W.MY, W.CP, W.PrevAt = false, m.X, m.Y, c, os.clock()
+		W.Preview((W.Tool ~= "select" or W.Moving) and W.Spot(m.X, m.Y) or nil)
+	end
+end
+function W.Close(again)
+	if not W.Up() then return end
+	W.EndLabel()
+	local guide = W.Plan.Guide
+	for _, c in ipairs(W.Conns or {}) do Live.Drop(c) end
+	pcall(function() S.ContextActionService:UnbindAction("WsprPlanDraw") end)
+	for _, a in ipairs(W.Spots or {}) do a:Destroy() end
+	W.Folder:Destroy()
+	local i = table.find(App.Guis, W.Gui)
+	if i then table.remove(App.Guis, i) end
+	W.Gui:Destroy()
+	W.Gui, W.Folder, W.Ghost, W.BarF, W.CardF, W.Hint, W.Conns, W.Drag, W.Spots, W.Edit = nil, nil, nil, nil, nil, nil, nil, nil, nil, false
+	Theme.Prune()
+	PL.Flush()
+	if not again then PL.Sig = nil end
+	if guide and GD.Edit then GD.SetEdit(false, true) end   -- closed by something else
+end
+-- "Start drawing" on the page: the newest plan for this map, or a new one
+function W.Start()
+	PL.Load()
+	local now = App.Maps.Canon(SR.MapName())
+	local map = now or PL.PickMap
+	if not map then App.Flash("Couldn't read which map this is: pick it below first", T.Warn) return end
+	for _, p in ipairs(PL.Plans) do if App.Maps.Norm(p.Map) == App.Maps.Norm(map) then W.Open(p, true) return end end
+	if #PL.Plans >= PL.MAX_PLANS then App.Flash("You have " .. PL.MAX_PLANS .. " plans already: delete one first", T.Warn) return end
+	W.Open(PL.New(map, table.find(PL.TEAMS, PL.PickTeam) or 1, ""), true)
+end
+
+-- ---------- the page: a new plan, and the ones you have ----------
+App.PPlan = App.ScrollPage("Planner", "Planner", "Draw and write a strategy, alone or for your team.")
+App.TagPill(App.PPlan.Bar, "BETA", 22 + U.TextWidth("Planner", 19, T.Black) + 8, 24, 2)
+App.PageHelp(App.PPlan, "Pick a map and who plays, then draw on the map's picture: areas, towers, arrows, text and icons. Write adds the strategy as text, wave by wave. In a match you can also draw on the real map. Plans save by themselves. Share code gives a friend a plan they can change too; Picture view shows just the plan, ready for a screenshot. Nothing here is sent to the game.",
+	22 + U.TextWidth("Planner", 19, T.Black) + 8 + U.TextWidth("BETA", 9, T.Bold) + 10 + 6)
+PL.TEAMS = { "Solo", "Team of 2", "Team of 3", "Team of 4" }
+PL.PickMap, PL.PickTeam = nil, "Solo"
+do
+	local sc = App.PPlan.Scroll
+	if not Live.Lobby then
+		local here = U.Panel(sc, 0, 10)
+		U.Section(here, "In this match", 0, nil, "A toolbar opens over the match: click corners on the ground to mark an area or draw a shape, and add circles, arrows, text and towers. Your drawings stay on the map while you play, with the plan's written steps beside them. Only you see them; a friend gets them with the plan's code. Nothing is placed or sent to the game.")
+		local _, slot = U.OptionRow(here, "Draw on the real map", "Uses your newest plan for this map.", 1, 130)
+		U.Button(slot, "Start drawing", "primary", function() PL.W.Start() end, 120)
+	end
+	local new = U.Panel(sc, 1, 10)
+	U.Section(new, "New plan", 0)
+	local top = U.Frame({ Parent = new, Size = UDim2.new(1, 0, 0, 196), LayoutOrder = 1 })
+	local find = U.Field(top, "Search maps", 200)
+	find.Size = UDim2.new(1, -318, 0, 30)
+	local list = U.Scroll(top, { Position = UDim2.fromOffset(0, 38), Size = UDim2.new(1, -318, 1, -38) })
+	U.List(Enum.FillDirection.Vertical, 3).Parent = list
+	U.Pad(0, 8, 0, 0).Parent = list
+	local shot = U.Frame({ Parent = top, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0, 304, 1, 0), BackgroundColor3 = T.Raised, BackgroundTransparency = 0.4, ClipsDescendants = true })
+	U.Corner(10).Parent = shot
+	local img = U.New("ImageLabel", { Parent = shot, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, -26), Image = "", ScaleType = Enum.ScaleType.Fit })
+	local say = U.Text({ Parent = shot, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(20, 0), Size = UDim2.new(1, -40, 1, -26) })
+	local cap = U.Text({ Parent = shot, Text = "", Font = T.Bold, TextSize = 13, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 26) })
+	local names = table.clone(App.Maps.LIST)
+	table.sort(names)
+	local rows = {}
+	function PL.ChooseMap(name)
+		PL.PickMap = name
+		for n, b in pairs(rows) do
+			b.BackgroundTransparency = n == name and 0.72 or 1
+			b.TextColor3 = n == name and T.Text or T.Sub
+		end
+		cap.Text = name
+		img.Image = ""
+		say.Text = PL.HasPic(name) and "Loading the picture..." or "No picture of this map yet. You can plan it on a grid."
+		local id = PL.MapImage(name, function(got)
+			if PL.PickMap ~= name or not img.Parent then return end
+			img.Image = got or ""
+			say.Text = got and "" or (PL.HasPic(name) and "The picture couldn't be loaded. You can plan on a grid; Wspr tries again later." or say.Text)
+		end)
+		if id then img.Image, say.Text = id, "" end
+	end
+	for i, n in ipairs(names) do
+		local b = U.Text({ Class = "TextButton", Parent = list, Text = "  " .. n, Font = T.Font, TextSize = 13, TextColor3 = T.Sub, BackgroundColor3 = T.Accent, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 26), LayoutOrder = i })
+		U.Corner(8).Parent = b
+		rows[n] = b
+		b.MouseButton1Click:Connect(function() PL.ChooseMap(n) end)
+	end
+	Theme.Paint(list, function() for n, b in pairs(rows) do b.BackgroundColor3 = T.Accent b.TextColor3 = n == PL.PickMap and T.Text or T.Sub end end)
+	find:GetPropertyChangedSignal("Text"):Connect(function()
+		local q = App.Maps.Norm(find.Text)
+		for n, b in pairs(rows) do b.Visible = q == "" or string.find(App.Maps.Norm(n), q, 1, true) ~= nil end
+		list.CanvasPosition = Vector2.new(0, 0)
+	end)
+	local _, tslot = U.OptionRow(new, "Who plays", "You can change this later too.", 2, 330)
+	U.Segmented(tslot, PL.TEAMS, "Solo", function(v) PL.PickTeam = v end, 330)
+	local _, nslot = U.OptionRow(new, "Name", nil, 3, 330)
+	local name = U.Field(nslot, "Name (optional)", 212, 1)
+	U.Glow(U.Button(nslot, "Create plan", "primary", function()
+		if not PL.PickMap then App.Flash("Pick a map first", T.Warn) return end
+		PL.Load()
+		if #PL.Plans >= PL.MAX_PLANS then App.Flash("You have " .. PL.MAX_PLANS .. " plans already: delete one first", T.Warn) return end
+		local plan = PL.New(PL.PickMap, table.find(PL.TEAMS, PL.PickTeam) or 1, name.Text)
+		name.Text = ""
+		PL.Open(plan)
+	end, 110, 2), function() return T.Accent end, 12, 0.68)
+
+	local mine = U.Panel(sc, 2, 6)
+	U.Section(mine, "Your plans", 0, nil, "Open a plan to change it. Share copies a code: a friend pastes it in the box below, on their Planner page, and gets their own copy to change.")
+	PL.ListF = U.Frame({ Parent = mine, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
+	U.List(Enum.FillDirection.Vertical, 5).Parent = PL.ListF
+	local imp = U.Frame({ Parent = mine, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 2 })
+	PL.CodeBox = U.Field(imp, "Paste a plan code from a friend", 200)
+	PL.CodeBox.Size = UDim2.new(1, -100, 0, 30)
+	local b = U.Button(imp, "Import", "primary", function()
+		if not string.find(PL.CodeBox.Text, "%S") then App.Flash("Paste a plan code first", T.Warn) return end
+		local plan, why = PL.Import(PL.CodeBox.Text)
+		if not plan then App.Flash("Couldn't import: " .. tostring(why), T.Warn) return end
+		PL.CodeBox.Text = ""
+		App.Flash("Imported " .. plan.Name, T.Good)
+		App.PageUpdate.Planner()
+	end, 90)
+	b.AnchorPoint, b.Position = Vector2.new(1, 0), UDim2.fromScale(1, 0)
+end
+App.PageUpdate.Planner = function()
+	PL.Load()
+	if not PL.PickMap then
+		-- the map you're on, else the last one you planned
+		local now = not Live.Lobby and App.Maps.Canon(SR.MapName())
+		PL.ChooseMap(now or (PL.Plans[1] and App.Maps.Canon(PL.Plans[1].Map)) or "Oil Rig")
+	end
+	local keys = {}
+	local W = PL.ListF.AbsoluteSize.X
+	for i, p in ipairs(PL.Plans) do keys[i] = p.Id .. p.Name .. p.Updated .. #p.Items .. PL.ModeText(p) .. #(p.World or {}) .. (p.Text and "t" or "") end
+	local sig = table.concat(keys, "|") .. "|" .. W
+	if sig == PL.Sig then return end
+	PL.Sig = sig
+	for _, c in ipairs(PL.ListF:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+	if #PL.Plans == 0 then U.Empty(PL.ListF, "No plans yet", "Pick a map above and press Create plan.", 1, 90) end
+	for i, p in ipairs(PL.Plans) do
+		-- as tall as its words need: a long name or a lot of details go on a second line
+		local more = Live.Lobby and 0 or 80
+		local tw = math.max(150, (W > 50 and W or 620) - 340 - more)
+		local name = p.Name .. (p.Imported and "  ·  imported" or "")
+		local bits = { p.Map, PL.ModeText(p), U.Plural(PL.Count(p, "tower"), "tower") }
+		if p.Text then table.insert(bits, "written") end
+		if p.World then table.insert(bits, U.Plural(#p.World, "drawing") .. " in the match") end
+		local meta = table.concat(bits, "  ·  ")
+		local nh, mh = U.TextHeight(name, 13, T.Bold, tw) + 1, U.TextHeight(meta, 12, T.Regular, tw) + 1
+		local H = math.max(58, nh + mh + 24)
+		local row = U.Frame({ Parent = PL.ListF, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, H), LayoutOrder = i })
+		U.Corner(10).Parent = row
+		U.HoverBorder(row)
+		local pic = U.New("ImageLabel", { Parent = row, BackgroundColor3 = T.Card, BackgroundTransparency = 0, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0), Size = UDim2.fromOffset(78, 44), Image = "", ScaleType = Enum.ScaleType.Crop })
+		U.Corner(6).Parent = pic
+		local function show(id) if id and pic.Parent then pic.Image = id end end
+		show(PL.MapImage(p.Map, show))
+		local y = int((H - nh - mh - 3) / 2)
+		U.Text({ Parent = row, Text = name, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, TextWrapped = true, Position = UDim2.fromOffset(96, y), Size = UDim2.fromOffset(tw, nh) })
+		U.Text({ Parent = row, Text = meta, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, Position = UDim2.fromOffset(96, y + nh + 3), Size = UDim2.fromOffset(tw, mh) })
+		if more > 0 then U.Button(row, "In match", nil, function() PL.W.Open(p, false) end, 76).Position = UDim2.new(1, -316, 0.5, -15) end
+		U.Button(row, "Open", "primary", function() PL.Open(p) end, 64).Position = UDim2.new(1, -232, 0.5, -15)
+		U.Button(row, "Share", nil, function() PL.Share(p) end, 64).Position = UDim2.new(1, -160, 0.5, -15)
+		local armed = 0
+		U.Button(row, "Delete", "danger", function()
+			if os.clock() - armed > 3 then armed = os.clock() App.Flash("Click Delete again to delete " .. p.Name, T.Warn) return end
+			if PL.W.Plan == p then PL.W.Close(true) end
+			PL.Delete(p)
+			App.Flash("Deleted " .. p.Name, T.Sub)
+			App.PageUpdate.Planner()
+		end, 76).Position = UDim2.new(1, -88, 0.5, -15)
+	end
+end
 end
 
 --// ==========================================================
@@ -11987,7 +13329,7 @@ do
 		App.BLSig = nil
 	end, 200)
 	local list = U.Panel(sc, 2, 4)
-	U.Section(list, "Battles", 0, nil, "Each battle keeps the map, mode, time, game speed, waves, cash and base health, and every place, upgrade, sell and skip vote. Open shows it all in order. Guide walks you through it step by step in a new match. Save as strategy puts it on the Strategy page to replay. Share copies a code a friend pastes on their Strategy page.")
+	U.Section(list, "Battles", 0, nil, "Each battle keeps the map, mode, time, game speed, waves, cash and base health, and every place, upgrade, sell and skip vote. Open shows it all in order. Guide walks you through it step by step in a new match. Save as strategy keeps it on the Strategy page. Share copies a code a friend pastes on their Strategy page.")
 	App.BLList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.BLList
 	App.BLDetPanel = U.Panel(sc, 3, 4)
@@ -12107,14 +13449,14 @@ function App.BLRenderList(all)
 			local rec, why = BL.ToStrategy(b)
 			if not rec then App.Flash("Can't save it: " .. tostring(why), T.Warn) return end
 			App.SRSavedSig = nil
-			App.Flash("Saved as " .. rec.Name .. ". Play it from the Strategy page.", T.Good)
+			App.Flash("Saved as " .. rec.Name .. ". Its Guide is on the Strategy page.", T.Good)
 		end, 124, 2)
 		U.Button(right, "Share", nil, function()
 			local ok, code = pcall(BL.Export, b)
 			if not ok then App.Flash("Couldn't make a code: " .. tostring(code), T.Warn) return end
 			local f = (typeof(setclipboard) == "function" and setclipboard) or (typeof(toclipboard) == "function" and toclipboard)
 			if f and pcall(f, code) then
-				App.Flash("Code copied. A friend pastes it on their Strategy page to play this battle.", T.Good)
+				App.Flash("Code copied. A friend pastes it on their Strategy page to follow this battle.", T.Good)
 			else
 				print("[Wspr] battle code: " .. code)
 				App.Flash("Your executor can't copy: the code is printed in the console (F9)", T.Warn)
@@ -12193,7 +13535,7 @@ if Live.Lobby then
 			return
 		end
 		if AJ.Cancelled then AJ.Reset() end   -- after a cancel, Join now starts over (and auto join carries on from it)
-		local pickNow = AJ.Target()
+		local pickNow = Cfg.JoinPick
 		local ok, why = AJ.Join(pickNow)
 		App.Flash(ok and ("Joining " .. pickNow) or ("Can't join: " .. tostring(why)), ok and T.Good or T.Warn)
 		pcall(App.PageUpdate["Auto join"])
@@ -12204,17 +13546,9 @@ if Live.Lobby then
 	App.OptionSwitch(hero, "Join automatically", "In the lobby, Wspr joins what you picked below after the countdown. Switching it off stops a join under way (the game's Cancel too).", "AutoJoin", 3,
 		function()
 			if not Cfg.AutoJoin and Live.Lobby and (AJ.Sent or AJ.Doing) then App.StopJoin() end   -- the window comes back if joining folded it
-			-- the farm stopped at a limit: switching auto join on again starts a new farm run
-			if Cfg.AutoJoin and Live.Lobby and Cfg.AutoPlay and not Cfg.FarmOn and type(Cfg.FarmRun) == "table" and Cfg.FarmRun.Stopped then
-				Cfg.FarmOn = true
-				App.FarmNewRun()
-				App.Flash("Farm started again: the counts start from 0", T.Good)
-			end
 			AJ.Reset()
 			pcall(App.PageUpdate["Auto join"])
 		end)
-	App.OptionSwitch(hero, "Follow the Auto-play strategy", "Joins the mode the Auto-play strategy was recorded in (the way you picked above). In the voting room Wspr votes for its map (Strategy page).", "JoinFollowAuto", 6,
-		function() AJ.Reset() pcall(App.PageUpdate["Auto join"]) end)
 	App.OptionSwitch(hero, "Minimise while joining", "Wspr folds into its small bar so you can watch it press the game's menus. The bar shows each step and has Cancel.", "JoinMinimize", 5)
 	local _, dslot = U.OptionRow(hero, "Countdown", "Time to cancel before it joins.", 4, 180)
 	local cur = tostring(tonumber(Cfg.JoinDelay) or 10) .. "s"
@@ -12322,151 +13656,6 @@ function App.AJStartTeach(label, opts)
 	pcall(App.PageUpdate["Auto join"])
 	return true
 end
--- the towers a strategy places that aren't in your loadout. nil: your loadout can't be read here (can't tell)
-function App.MissingTowers(r)
-	if AR.LoadoutFrom == "not scanned yet" then pcall(AR.ScanLoadout) end   -- after that the lobby / match loops keep it fresh
-	if #AR.Loadout == 0 or AR.LoadoutFrom == "not found yet" or AR.LoadoutFrom == "towers you've placed" then return nil end
-	local out, seen = {}, {}
-	for _, st in ipairs(type(r) == "table" and type(r.Steps) == "table" and r.Steps or {}) do
-		if st.K == "place" and type(st.Tower) == "string" and not seen[AR.Key(st.Tower)] then
-			seen[AR.Key(st.Tower)] = true
-			if not SR.InLoadout(st.Tower) then table.insert(out, st.Tower) end
-		end
-	end
-	return out
-end
--- Auto pressed in the lobby: follow this strategy. Auto join joins its mode (the way it was played: Matchmaking,
--- Party or Solo), the map vote votes for its map, then it plays. Says what it will do, and which towers are missing
-function App.AutoFarm(r)
-	App.SetOption("JoinFollowAuto", true)
-	App.SetOption("AutoLobby", true)
-	local mapKnown = type(r.Map) == "string" and r.Map ~= "" and r.Map ~= "unknown map"
-	if mapKnown then App.SetOption("MapVote", true) end
-	local label = AJ.Target()
-	local ok, why = AJ.Get(label)
-	if ok then
-		Cfg.FarmOn = true   -- saved: Auto off stops auto join even after the teleports
-		App.FarmNewRun()
-		App.SetOption("AutoJoin", true)
-		AJ.Reset()
-		App.Flash("Auto: " .. r.Name .. ". Joins " .. label .. (mapKnown and (", votes for " .. r.Map) or "") .. ", plays it, then comes back to the lobby. Joining in "
-			.. (tonumber(Cfg.JoinDelay) or 10) .. "s (Cancel on the Auto join page).", T.Good)
-	else
-		App.Flash("Auto: " .. r.Name .. " is set, but Wspr can't join " .. tostring(label) .. " yet (" .. tostring(why) .. "). Teach it first (Teach, Game modes).", T.Warn)
-	end
-	if r.Join == nil and (type(r.Mode) ~= "string" or r.Mode == "") then
-		Con.Event("info", "Auto: " .. r.Name .. " doesn't say which mode it was played in, so auto join uses your pick (" .. Cfg.JoinPick .. ")")
-	end
-	local miss = App.MissingTowers(r)
-	if App.EQ.WillFix(App.EQ.AutoRecs()) then
-		task.delay(0.4, function() App.Flash((miss and #miss > 0) and ("Equipping " .. table.concat(miss, ", ") .. " before it joins") or "Checking the strategy's towers in your inventory before it joins", T.Accent) end)
-		task.spawn(function() App.EQ.Report(App.EQ.Fix(App.EQ.AutoRecs())) end)
-	elseif miss and #miss > 0 then
-		local text = "Not equipped: " .. table.concat(miss, ", ") .. ". Equip " .. (#miss == 1 and "it" or "them") .. " before the match, or the replay skips " .. (#miss == 1 and "it" or "them") .. "."
-		task.delay(0.4, function() App.Flash(text, T.Warn) end)
-		Con.Event("warn", "Auto: " .. r.Name .. ": " .. text)
-	elseif miss == nil then
-		Con.Log("INFO", "auto: couldn't read your loadout here, so the towers weren't checked")
-	end
-	pcall(App.PageUpdate["Auto join"])
-end
--- Auto switched off (in the lobby or in a match, also after teleports): what Auto in the lobby switched on goes
--- off with it, so no next match is joined and none is left by itself. Says whether there was anything to stop
-function App.FarmOff()
-	if not (Cfg.FarmOn or (Cfg.JoinFollowAuto and Cfg.AutoJoin)) then return false end   -- following Auto: nothing left to follow
-	Cfg.FarmOn = false
-	-- auto join off stops a join under way (its switch does: App.StopJoin); a join started by Join now stops too
-	if Cfg.AutoJoin then App.SetOption("AutoJoin", false)
-	elseif Live.Lobby and (AJ.Sent or AJ.Doing) then App.StopJoin() end
-	if Cfg.AutoLobby then App.SetOption("AutoLobby", false) end
-	Store.Save()
-	Store.Flush()   -- now: a teleport straight after mustn't bring Auto back
-	pcall(App.PageUpdate["Auto join"])
-	return true
-end
--- FARM STOP RULES: a farm run (Auto pressed in the lobby) counts its matches, wins and losses across the
--- teleports (saved in Cfg.FarmRun). It stops by itself after so many matches, so many hours, or so many losses in
--- a row: auto join goes off, Back to lobby still brings you to the lobby, and Wspr waits there
-function App.FarmNewRun()
-	Cfg.FarmRun = { Started = os.time(), Matches = 0, Wins = 0, Losses = 0, Streak = 0 }
-	Store.Save()
-	return Cfg.FarmRun
-end
-function App.FarmRunNow()
-	local run = Cfg.FarmRun
-	if type(run) ~= "table" or not tonumber(run.Started) then run = App.FarmNewRun() end
-	for _, k in ipairs({ "Matches", "Wins", "Losses", "Streak" }) do run[k] = tonumber(run[k]) or 0 end
-	return run
-end
-function App.FarmClock(secs)
-	secs = math.max(0, math.floor(secs))
-	local h, m = secs // 3600, secs % 3600 // 60
-	return h > 0 and (h .. "h " .. m .. "m") or (m .. "m")
-end
--- a limit the run has reached, as a reason ("played 10 matches"), or nil
-function App.FarmLimit(run)
-	local maxM, maxH, maxL = tonumber(Cfg.FarmMaxMatches) or 0, tonumber(Cfg.FarmMaxHours) or 0, tonumber(Cfg.FarmMaxLosses) or 0
-	if maxM > 0 and run.Matches >= maxM then return "played " .. U.Plural(run.Matches, "match", "matches") end
-	if maxL > 0 and run.Streak >= maxL then return "lost " .. (run.Streak == 1 and "a match" or (run.Streak .. " in a row")) end
-	if maxH > 0 and os.time() - run.Started >= maxH * 3600 then return "ran for " .. App.FarmClock(os.time() - run.Started) end
-	return nil
-end
-function App.FarmStop(why)
-	if not Cfg.FarmOn then return end
-	local run = App.FarmRunNow()
-	Cfg.FarmOn = false
-	run.Stopped, run.StoppedAt = why, os.time()
-	if Cfg.AutoJoin then App.SetOption("AutoJoin", false) end
-	Store.Save()
-	Store.Flush()
-	Con.Event("warn", "Farm stopped: " .. why)
-	App.Flash("Farm stopped: " .. why .. (Live.Lobby and "." or (Cfg.AutoLobby and ". Wspr goes back to the lobby and waits there." or "."))
-		.. " Switch Join automatically on to farm again.", T.Warn)
-	pcall(App.PageUpdate["Auto join"])
-end
--- the match is over (App.End): count it, then check the limits
-function App.FarmMatchOver(res)
-	if not Cfg.FarmOn then return end
-	local run = App.FarmRunNow()
-	run.Matches += 1
-	if res == "won" then run.Wins += 1 run.Streak = 0 elseif res == "lost" then run.Losses += 1 run.Streak += 1 end
-	Store.Save()
-	Con.Log("INFO", "farm: match " .. run.Matches .. " over (" .. tostring(res or "result not seen") .. ")")
-	local why = App.FarmLimit(run)
-	if why then App.FarmStop(why) end
-end
--- twice a second in the lobby, before auto join: the hours may have run out while you were in a match
-function App.FarmCheck()
-	if not Cfg.FarmOn or type(Cfg.FarmRun) ~= "table" then return end
-	local why = App.FarmLimit(App.FarmRunNow())
-	if why then App.FarmStop(why) end
-end
--- the map that loaded isn't one any Auto strategy is for: stay (and let the match run), leave it, or stop the farm
-function App.FarmWrongMap(map)
-	local w = Cfg.FarmWrongMap
-	if w == "Leave" then
-		App.Flash("No strategy for " .. map .. ": leaving to join again", T.Warn)
-		task.delay(3, function()
-			if Live.Alive and not Live.Lobby and Cfg.FarmOn then App.GoLobby("no Auto strategy is for " .. map) end
-		end)
-	elseif w == "Stop" then
-		App.FarmStop("got " .. map .. ", which none of its strategies is for")
-	end
-end
--- the run so far, for the Strategy page: "4 matches (3 won, 1 lost) in 1h 12m · stops after 10 matches"
-function App.FarmSay()
-	local run = Cfg.FarmRun
-	local lim = {}
-	if (tonumber(Cfg.FarmMaxMatches) or 0) > 0 then table.insert(lim, Cfg.FarmMaxMatches .. " matches") end
-	if (tonumber(Cfg.FarmMaxHours) or 0) > 0 then table.insert(lim, Cfg.FarmMaxHours .. "h") end
-	if (tonumber(Cfg.FarmMaxLosses) or 0) > 0 then table.insert(lim, Cfg.FarmMaxLosses == 1 and "a loss" or (Cfg.FarmMaxLosses .. " losses in a row")) end
-	local limits = #lim > 0 and ("Stops after " .. table.concat(lim, ", or ") .. ".") or "No limits: it farms until you stop it."
-	if type(run) ~= "table" or not tonumber(run.Started) then return "Farm: not started (press Auto on a strategy in the lobby). " .. limits end
-	local secs = (Cfg.FarmOn and os.time() or (tonumber(run.StoppedAt) or os.time())) - run.Started
-	local head = (Cfg.FarmOn and "Farm: " or (run.Stopped and ("Farm stopped (" .. run.Stopped .. "): ") or "Last farm: "))
-		.. U.Plural(tonumber(run.Matches) or 0, "match", "matches") .. " (" .. (tonumber(run.Wins) or 0) .. " won, " .. (tonumber(run.Losses) or 0) .. " lost) in " .. App.FarmClock(secs) .. "."
-	return head .. " " .. limits
-end
 -- leave this match for the lobby (Settings' Go to lobby, without asking twice)
 function App.GoLobby(why)
 	Con.Event("info", "Back to the lobby: " .. tostring(why))
@@ -12515,57 +13704,8 @@ end
 -- stop a join: Wspr stops pressing the menus, and one already sent is cancelled in the game too
 function App.StopJoin()
 	local sent = AJ.Sent ~= nil and not AJ.Cancelled
-	if Cfg.PlayOnce then Cfg.PlayOnce = false Store.Save() end   -- a Play from the lobby is off too
 	pcall(AJ.Cancel)
 	if sent and Live.Lobby then task.spawn(App.LeaveQueue) end
-end
--- Play pressed in the lobby: join the strategy's mode now (Matchmaking, Party or Solo, as it was played), vote
--- for its map in the voting room, then replay it in that match. Once: Auto isn't switched on
-function App.PlayFromLobby(r)
-	if AJ.Teaching then App.Flash("Finish teaching first", T.Warn) return end
-	if App.Joining() then App.Flash("A join is already under way (Cancel is on the Auto join page)", T.Warn) return end
-	Cfg.PlayOnce = { Name = r.Name, At = os.time() }
-	local label = AJ.Target()
-	local ok, why = AJ.Get(label)
-	if not ok then
-		Cfg.PlayOnce = false
-		Store.Save()
-		App.Flash("Can't join " .. tostring(label) .. " for " .. r.Name .. " yet (" .. tostring(why) .. "). Teach it first (Teach, Game modes).", T.Warn)
-		return
-	end
-	Store.Save()
-	Store.Flush()   -- the teleport mustn't come before the save
-	if App.EQ.WillFix({ r }) then
-		App.Flash("Play: " .. r.Name .. ". Checking its towers in your inventory first...", T.Accent)
-		task.spawn(function()
-			App.EQ.Report(App.EQ.Fix({ r }))
-			if SR.OnceName() == r.Name and Live.Alive and Live.Lobby and not App.Joining() then App.PlayJoin(r, label) end
-		end)
-		return
-	end
-	App.PlayJoin(r, label)
-end
-function App.PlayJoin(r, label)
-	AJ.Reset()
-	local okJ, whyJ = AJ.Join(label)
-	if not okJ then
-		Cfg.PlayOnce = false
-		Store.Save()
-		App.Flash("Can't join: " .. tostring(whyJ), T.Warn)
-		return
-	end
-	local mapKnown = type(r.Map) == "string" and r.Map ~= "" and r.Map ~= "unknown map"
-	App.Flash("Play: " .. r.Name .. ". Joining " .. label .. (mapKnown and (", votes for " .. r.Map) or "") .. ", then plays it once.", T.Good)
-	if r.Join == nil and (type(r.Mode) ~= "string" or r.Mode == "") then
-		Con.Event("info", "Play: " .. r.Name .. " doesn't say which mode it was played in, so it joins your pick (" .. Cfg.JoinPick .. ")")
-	end
-	local miss = App.MissingTowers(r)
-	if miss and #miss > 0 then
-		local text = "Not equipped: " .. table.concat(miss, ", ") .. ". The replay skips " .. (#miss == 1 and "it." or "them.")
-		task.delay(0.4, function() App.Flash(text, T.Warn) end)
-		Con.Event("warn", "Play: " .. r.Name .. ": " .. text)
-	end
-	pcall(App.PageUpdate["Auto join"])
 end
 -- stop a join (the page's Cancel and the bar's): the window comes back if joining folded it
 function App.AJCancelJoin()
@@ -13680,6 +14820,7 @@ do
 		U.Section(mt, "This match", 0)
 		local _, lslot = U.OptionRow(mt, "Back to the lobby", "Leave this match and go to the TDX lobby. Wspr starts again there.", 1, 140)
 		App.LobbyBtn = U.Button(lslot, "Go to lobby", "danger", function(btn) App.BackToLobby(btn) end, 130)
+		App.OptionSwitch(mt, "Back to lobby after the match", "When the match ends (Victory, Defeat or Game over on screen), saves the battle log and presses RETURN TO LOBBY 5s later. With auto join on, the next match is joined from there.", "AutoLobby", 2)
 	end
 
 	local det = U.Panel(sc, 4, 10)
@@ -13961,12 +15102,10 @@ do
 	end
 	App.HudTeach = {
 		action("SKIP STEP", "ghost", 1, 76, function()
-			if App.MV.Teaching then App.MV.SkipStage() pcall(App.UpdateMiniHud) return end
 			if AJ.Teaching and AJ.Teaching.Guided then AJ.SkipStage() pcall(App.UpdateMiniHud) end
 		end),
 		action("CANCEL", "danger", 2, 66, function()
 			if App.EQ.OpenTeaching then App.EQ.EndOpenTeach("Teaching cancelled") return end
-			if App.MV.Teaching then App.MV.CancelTeach() return end
 			if AJ.Teaching then App.AJCancelTeach() else App.AJCancelJoin() end
 		end),
 	}
@@ -14113,7 +15252,7 @@ On(S.UserInputService.InputChanged, function(input)
 	d.Target = UDim2.fromOffset(d.Pos.X.Offset + delta.X, d.Pos.Y.Offset + delta.Y)
 	U.Tween(App.HudBar, 0.08, { Position = d.Target }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 end)
--- the bar's readout: wave and cash, then what's running (recording, a replay, auto join in the lobby).
+-- the bar's readout: wave and cash, then what's running (recording, auto join in the lobby).
 -- While auto join is being taught it's wider and shows the step to do
 function App.UpdateMiniHud(force)
 	if not (force or App.HudBar.Visible) then return end
@@ -14127,19 +15266,11 @@ function App.UpdateMiniHud(force)
 		table.insert(parts, mute .. "W</font> <b>" .. (d.Wave ~= nil and tostring(d.Wave) or "–") .. "</b>")
 		table.insert(parts, mute .. "$</font><b>" .. (d.Cash ~= nil and U.Short(d.Cash) or "–") .. "</b>")
 	end
-	local P = SR.Play
 	local state
-	if not Live.Lobby and App.MV.Teaching then
-		state = col(T.Accent) .. U.Esc(App.MV.Why or "") .. "</font>"
-	elseif not Live.Lobby and App.MV.Up and not App.MV.Done and App.MV.Why then
-		state = col(T.Accent) .. "<b>MAP</b> " .. U.Esc(App.MV.Why) .. "</font>"
-	elseif not Live.Lobby and App.End.SeenAt and App.End.Why then
+	if not Live.Lobby and App.End.SeenAt and App.End.Why then
 		state = col(T.Accent) .. "<b>OVER</b> " .. U.Esc(App.End.Why) .. "</font>"
 	elseif SR.Recording and SR.Rec then
 		state = col(T.Bad) .. "● REC " .. #SR.Rec.Steps .. "</font>"
-	elseif SR.Playing() and P and P.Rec then
-		local n = #P.Rec.Steps
-		state = col(P.State == "paused" and T.Warn or T.Good) .. (P.State == "paused" and "PAUSED " or "PLAY ") .. math.min(P.I or 0, n) .. "/" .. n .. "</font>"
 	elseif Live.Lobby then
 		if App.EQ.OpenTeaching then
 			local t = App.EQ.OpenTeaching
@@ -14155,19 +15286,16 @@ function App.UpdateMiniHud(force)
 		else
 			state = Cfg.AutoJoin and (col(T.Good) .. "JOIN ON</font>") or (mute .. "JOIN OFF</font>")
 		end
-	elseif Cfg.AutoPlay then
-		state = mute .. "AUTO-PLAY</font>"
 	end
 	if state then table.insert(parts, state) end
 	App.HudBarText.Text = table.concat(parts, mute .. "  ·  </font>")
 	-- teaching: Skip step and Cancel instead of the two switches. Joining: Cancel
-	local mvTeach = App.MV.Teaching ~= nil
 	local eqTeach = App.EQ.OpenTeaching ~= nil
-	local teaching = AJ.Teaching ~= nil or mvTeach or eqTeach
+	local teaching = AJ.Teaching ~= nil or eqTeach
 	local joining = not teaching and App.Joining()
 	if App.HudPills then for _, b in ipairs(App.HudPills) do b.Visible = not (teaching or joining) end end
 	if App.HudTeach then
-		App.HudTeach[1].Visible = mvTeach or (AJ.Teaching and AJ.Teaching.Guided and true) or false
+		App.HudTeach[1].Visible = (AJ.Teaching and AJ.Teaching.Guided and true) or false
 		App.HudTeach[2].Visible = teaching or joining
 	end
 	-- always as big as its text needs, so nothing is cut off: wider (in 40px steps, so a ticking countdown
@@ -14176,7 +15304,7 @@ function App.UpdateMiniHud(force)
 	local plain = string.gsub(App.HudBarText.Text, "<[^>]+>", "")
 	local side = 40 + (App.HudRight or 196) + 16
 	local need = side + U.TextWidth(plain, 12, T.Mono)
-	local busy = (Live.Lobby and (teaching or joining)) or mvTeach or eqTeach or (App.MV.Up and not App.MV.Done) or App.EQ.Busy
+	local busy = (Live.Lobby and (teaching or joining)) or eqTeach or App.EQ.Busy
 	local w = math.max(busy and 620 or App.MINI_W, math.ceil(need / 40) * 40)
 	local vp = App.Root.AbsoluteSize.X
 	local maxW = vp > 0 and math.min(900, math.floor(vp - 16)) or 900
@@ -14241,9 +15369,9 @@ function App.HudRow(order, title, key)
 end
 App.HudAR = App.HudRow(2, "Auto-replace", "AutoReplace")
 App.HudAB = App.HudRow(3, "Auto-ability", "AutoAbility")
--- strategy: shown only while recording or replaying. Clicking it pauses or resumes a replay
+-- strategy: shown only while recording
 do
-	local row = U.Text({ Class = "TextButton", Parent = App.HudCard, Text = "", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 4, Visible = false })
+	local row = U.Frame({ Parent = App.HudCard, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 4, Visible = false })
 	U.List(Enum.FillDirection.Vertical, 3).Parent = row
 	local top = U.Frame({ Parent = row, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = 1 })
 	local dot = U.Frame({ Parent = top, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, Position = UDim2.new(0, 0, 0.5, -3.5), Size = UDim2.fromOffset(7, 7) })
@@ -14251,12 +15379,6 @@ do
 	local title = U.Text({ Parent = top, Text = "Strategy", Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(15, 0), Size = UDim2.new(1, -15, 1, 0) })
 	local value = U.Text({ Parent = row, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, Size = UDim2.new(1, -15, 0, 15), Position = UDim2.fromOffset(15, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.Pad(0, 0, 0, 15).Parent = value
-	row.MouseButton1Click:Connect(function()
-		local P = SR.Play
-		if not SR.Playing() then return end
-		if P.State == "paused" then SR.Resume() else SR.Pause() end
-		pcall(App.UpdateHud)
-	end)
 	App.HudSR = { Row = row, Dot = dot, Title = title, Value = value }
 end
 App.HudVS = App.HudRow(5, "Auto skip", "AutoSkip")
@@ -14332,18 +15454,12 @@ function App.UpdateHud()
 			App.HudAR.Dot.BackgroundColor3 = T.Good
 		end
 	end
-	-- strategy recorder / replay
-	local P = SR.Play
+	-- strategy recorder
 	if SR.Recording and SR.Rec then
 		App.HudSR.Row.Visible = true
 		App.HudSR.Title.Text = "Recording"
 		App.HudSR.Dot.BackgroundColor3 = T.Bad
 		App.HudSR.Value.Text = U.Plural(#SR.Rec.Steps, "step") .. " so far"
-	elseif SR.Playing() then
-		App.HudSR.Row.Visible = true
-		App.HudSR.Title.Text = P.State == "paused" and "Replay paused" or "Replaying"
-		App.HudSR.Dot.BackgroundColor3 = P.State == "paused" and T.Warn or T.Good
-		App.HudSR.Value.Text = string.format("Step %d of %d  ·  %s", math.min(P.I, #P.Rec.Steps), #P.Rec.Steps, tostring(P.Why or ""))
 	else
 		App.HudSR.Row.Visible = false
 	end
@@ -14701,21 +15817,41 @@ function App.Report()
 		table.insert(out, string.format("  %d. %s #%s  %s -> %s  (%s)%s", i, q.Name, tostring(q.Hash), cur and tostring(cur.Level) or "?", UQ.Text(q.Target), tostring(q.Why), q.Group and "  [by type]" or ""))
 	end
 	table.insert(out, "")
-	local P = SR.Play
 	table.insert(out, string.format("PICTURES  on=%s  can=%s  downloaded=%d  failed=%d", tostring(Cfg.TowerPics), tostring(App.ImgCan()), App.Img.Got, App.Img.Failed))
-	table.insert(out, string.format("STRATEGY  recording=%s  saved=%d  follow-waves=%s  place-call=%s  sell-call=%s", tostring(SR.Recording), #SR.Saved, tostring(Cfg.ReplayWaves),
-		AR.Tpl and "learned" or (AR.DefaultTpl() and "default" or "none"), AR.SellTpl and "learned" or (AR.SellCall() and "default" or "none")))
+	do
+		local ok, miss, total = pcall(App.ImgMissing)
+		if ok then table.insert(out, string.format("  %d names known, no picture for: %s", total, #miss > 0 and table.concat(miss, ", ") or "none")) end
+	end
+	table.insert(out, string.format("STRATEGY  recording=%s  saved=%d  place-call=%s  sell-call=%s", tostring(SR.Recording), #SR.Saved,
+		AR.Tpl and "learned" or "none", AR.SellTpl and "learned" or (AR.SellCall() and "default" or "none")))
 	if SR.Rec then table.insert(out, string.format("  recording %s: %d steps, %d waiting to match", tostring(SR.Rec.Map), #SR.Rec.Steps, #SR.Pending)) end
-	table.insert(out, string.format("  replay: acts=%s  skips=%s  skip-timing=%s  speed=%s  skip-missing=%s  catch-up=%s  give-up=%ss  gap=%ss  auto-play=%s  own-map=%s", tostring(Cfg.ReplayActs), tostring(Cfg.ReplaySkips), tostring(Cfg.ReplaySkipTiming), tostring(Cfg.ReplaySpeed),
-		tostring(Cfg.ReplaySkipMissing), tostring(Cfg.ReplayCatchUp), tostring(Cfg.ReplayGiveUp), tostring(Cfg.ReplayGap), tostring(Cfg.AutoPlay), tostring(Cfg.AutoPlayMap)))
 	table.insert(out, "  speed: " .. SR.SpeedStatus())
+	do
+		local names = {}
+		for v, name in pairs(SR.AimNames()) do table.insert(names, tostring(v) .. "=" .. tostring(name)) end
+		table.sort(names)
+		table.insert(out, "TARGETING  names=" .. (#names > 0 and (table.concat(names, " ") .. "  (Enums." .. tostring(SR.AimFrom) .. ")") or "not found"))
+		for _, line in ipairs(SR.AimLog) do table.insert(out, "  " .. line) end
+		if #SR.AimLog == 0 then table.insert(out, "  no targeting change seen yet") end
+		-- what one of your towers says about its targeting, by name
+		for _, e in ipairs(Reg.List) do
+			if e.Mine and type(e.Obj) == "table" then
+				local f = {}
+				pcall(function()
+					for k, v in pairs(e.Obj) do
+						local l = string.lower(tostring(k))
+						if (string.find(l, "target", 1, true) or string.find(l, "query", 1, true)) and #f < 12 then table.insert(f, tostring(k) .. "=" .. U.Fmt(v)) end
+					end
+				end)
+				table.insert(out, "  " .. tostring(e.Name) .. ": " .. (#f > 0 and table.concat(f, ", ") or "no targeting field"))
+				break
+			end
+		end
+	end
 	local blr = BL.R and BL.R.Rec
 	table.insert(out, string.format("BATTLE LOG  on=%s  saved=%d  keep=%s%s", tostring(Cfg.BattleLog), #BL.List, tostring(Cfg.BattleKeep),
 		blr and string.format("  now: %s, mode %s, wave %s, %d steps, %d speed changes", tostring(blr.Map), tostring(blr.Mode), tostring(blr.Waves), #blr.Steps, #blr.SpeedLog) or ""))
-	if P then
-		table.insert(out, string.format("  replay %s: %s, step %d of %d, %d done, %d skipped  (%s)", P.Rec.Name, P.State, P.I, #P.Rec.Steps, P.Done, P.SkipCount, tostring(P.Why)))
-		for i, why in pairs(P.Skipped) do table.insert(out, string.format("    skipped %d: %s", i, why)) end
-	end
+	table.insert(out, string.format("PLANNER  plans=%d  map pictures: %d loaded, %d failed  can-load=%s  on the map=%s", #App.Planner.Plans, App.Planner.Pic.Got, App.Planner.Pic.Failed, tostring(App.AssetFn() ~= nil), App.Planner.W.Up() and (#(App.Planner.W.Plan.World or {}) .. " drawings") or "off"))
 	local _, vsFrom = VS.Call()
 	table.insert(out, string.format("AUTO SKIP  on=%s  mode=%s  waves=%s  votes=%d  vote=%s  (%s)", tostring(Cfg.AutoSkip), tostring(Cfg.SkipMode), Cfg.SkipWaves ~= "" and Cfg.SkipWaves or "-", VS.Votes, vsFrom, tostring(VS.Why)))
 	table.insert(out, "")
@@ -14741,6 +15877,7 @@ end
 function App.SetVisible(v)
 	App.Visible = v
 	App.Root.Enabled = v
+	if App.Planner.Gui then App.Planner.Gui.Enabled = v end
 	pcall(App.UpdateHud)
 	for _, t in pairs(App.Tags) do t.Gui.Enabled = Cfg.Tags and v end
 	for _, h in pairs(App.Lights) do h.Enabled = Cfg.Glow and v end
@@ -14809,6 +15946,7 @@ On(S.UserInputService.InputBegan, function(input, gp)
 		App.SetVisible(not App.Visible)
 		return
 	end
+	if App.Planner.Up() then return end   -- the planner's editor is open: its keys are its own
 	if input.KeyCode.Name == Cfg.GuideKey and not gp and GD.On then
 		GD.Next()
 		return
@@ -14898,13 +16036,11 @@ function App.Tick()
 	App.NavDot("Auto-replace", Cfg.AutoReplace and T.Good or T.Muted)
 	App.NavDot("Abilities", Cfg.AutoAbility and T.Good or T.Muted)
 	App.NavBadge("Upgrades", #UQ.List > 0 and tostring(#UQ.List) or nil, (#UQ.List > 0 and Cfg.UpgradeQueue) and T.Accent or nil)
-	App.NavDot("Strategy", SR.Recording and T.Bad or (SR.Playing() and (SR.Play.State == "paused" and T.Warn or T.Good)) or nil)
+	App.NavDot("Strategy", SR.Recording and T.Bad or nil)
 	App.NavDot("Battle log", BL.R and T.Bad or nil)   -- red: this match is being recorded
 	pcall(SR.Autosave)
 	pcall(BL.Tick)
 	pcall(SR.TeachTick)
-	local okMV, errMV = pcall(App.MV.Step)
-	if not okMV then Con.Log("WARN", "map vote: " .. tostring(errMV)) end
 	local okE, errE = pcall(App.End.Step)
 	if not okE then Con.Log("WARN", "match end: " .. tostring(errE)) end
 	local okVS, errVS = pcall(VS.Step)
@@ -14924,13 +16060,11 @@ function App.Tick()
 end
 function App.LobbyTick()
 	App.Data = {}
-	pcall(App.FarmCheck)   -- a limit reached: no next join
 	if App.EQ.Teaching then U.Safe("equip learning", App.EQ.TeachTick) end
 	if App.EQ.OpenTeaching then U.Safe("inventory teaching", App.EQ.OpenTick) end
 	local okJ, errJ = pcall(AJ.Step)
 	if not okJ then Con.Log("WARN", "auto join: " .. tostring(errJ)) end
 	pcall(App.JoinCheck)
-	if Cfg.AutoPlay and os.clock() - (AR.LoadoutScanAt or -math.huge) > 15 then task.spawn(AR.ScanLoadout) end
 	pcall(App.UpdateHud)
 	local sep = '<font color="' .. T.Hex(T.Muted) .. '">   ·   </font>'
 	App.StatusL.Text = "Lobby" .. sep .. U.Esc(AJ.Why or "")
@@ -15015,27 +16149,59 @@ end)
 --// ==========================================================
 GD.On, GD.Rev = false, 0
 GD.LIMIT_WAIT = 4   -- seconds a place step waits at the game's limit before it's skipped
+GD.GONE_WAIT = 3    -- seconds a tower has to be missing before its steps are skipped
+GD.NEAR = 6         -- studs: a tower this close to a step's spot is on it
 GD.NICE = { "Nice!", "Done!", "Clean!", "Perfect!", "Smooth!", "Got it!", "Easy!" }
 function GD.Kind(k)
 	if k == "place" then return "PLACE", T.Good end
 	if k == "upgrade" then return "UPGRADE", T.Accent end
 	if k == "sell" then return "SELL", T.Bad end
 	if k == "act" then return "ABILITY", T.Violet end
+	if k == "aim" then return "TARGETING", T.Info end
 	if k == "skip" then return "SKIP", T.Warn end
 	if k == "speed" then return "SPEED", T.Info end
 	return "STEP", T.Sub
 end
--- a strategy's steps, ready to guide: upgrades in a row on the same tower become one goal ("Refractor to 2 · 4")
-function GD.Build(rec)
-	local out, cum = {}, {}
+-- placements in a recording that never became a tower: the recorder saw none appear, or (older recordings) you
+-- clicked the same spot twice and nothing was ever done with one of the two
+function GD.Ghosts(rec)
+	local ghost, used, places = {}, {}, {}
+	for _, s in ipairs(rec.Steps) do if type(s.Ref) == "number" then used[s.Ref] = true end end
 	for i, s in ipairs(rec.Steps) do
-		local base = type(s.Ref) == "number" and rec.Steps[s.Ref]
-		local tower = base and base.Tower
 		if s.K == "place" then
 			local p = type(s.Pos) == "table" and AR.Dec(s.Pos)
 			local pos = typeof(p) == "CFrame" and p.Position or p
+			if s.Failed and not used[i] then
+				ghost[i] = true
+			elseif typeof(pos) == "Vector3" then
+				for _, o in ipairs(places) do
+					if not ghost[o.I] and not o.Sold and o.Key == AR.Key(s.Tower) and Vector2.new(o.Pos.X - pos.X, o.Pos.Z - pos.Z).Magnitude < 1 then
+						if not used[o.I] then ghost[o.I] = true elseif not used[i] then ghost[i] = true end
+					end
+				end
+				table.insert(places, { I = i, Key = AR.Key(s.Tower), Pos = pos })
+			end
+		elseif s.K == "sell" then
+			for _, o in ipairs(places) do if o.I == s.Ref then o.Sold = true end end
+		end
+	end
+	return ghost
+end
+-- a strategy's steps, ready to guide: upgrades in a row on the same tower become one goal ("Refractor to 2 · 4")
+function GD.Build(rec)
+	local out, cum = {}, {}
+	local ghost = GD.Ghosts(rec)
+	for i, s in ipairs(rec.Steps) do
+		local n = #out
+		local base = type(s.Ref) == "number" and rec.Steps[s.Ref]
+		local tower = base and base.Tower
+		if ghost[i] then
+			-- a click the game refused: there was never a tower to place here
+		elseif s.K == "place" then
+			local p = type(s.Pos) == "table" and AR.Dec(s.Pos)
+			local pos = typeof(p) == "CFrame" and p.Position or p
 			if typeof(pos) == "Vector3" then
-				table.insert(out, { K = "place", Ref = i, Tower = s.Tower, Pos = pos, Wave = s.Wave, Start = s.Start })
+				table.insert(out, { K = "place", Ref = i, Tower = s.Tower, Key = AR.Key(s.Tower), Pos = pos, Wave = s.Wave, Start = s.Start })
 			end
 		elseif s.K == "upgrade" and type(s.Ref) == "number" and type(s.Path) == "number" then
 			cum[s.Ref] = cum[s.Ref] or {}
@@ -15046,11 +16212,18 @@ function GD.Build(rec)
 				table.insert(out, last)
 			end
 			last.Count += 1
+			last.To = i
 			last.Want = table.clone(cum[s.Ref])
 		elseif s.K == "sell" and type(s.Ref) == "number" then
 			table.insert(out, { K = "sell", Ref = s.Ref, Tower = tower, Wave = s.Wave })
 		elseif s.K == "act" and type(s.Ref) == "number" then
-			table.insert(out, { K = "act", Ref = s.Ref, Tower = tower, Remote = s.Remote, Label = s.Label, Wave = s.Wave })
+			local aim, last = SR.AimOfStep(s), out[#out]
+			if aim ~= nil and last and last.K == "act" and last.Aim ~= nil and last.Ref == s.Ref and last.Wave == s.Wave
+				and not (s.T and last.T and s.T - last.T >= 4) then
+				last.Aim, last.T, last.To = aim, s.T, i   -- clicked through a few to get there: only the last one is the step
+			else
+				table.insert(out, { K = "act", Ref = s.Ref, Tower = tower, Remote = s.Remote, Label = s.Label, Aim = aim, T = s.T, Wave = s.Wave })
+			end
 		elseif s.K == "skip" then
 			table.insert(out, { K = "skip", Wave = s.Wave })
 		elseif s.K == "speed" then
@@ -15061,7 +16234,9 @@ function GD.Build(rec)
 			end
 			table.insert(out, { K = "speed", Speed = SR.SpeedText(SR.SpeedValue(args, s.Remote)), Wave = s.Wave })
 		end
+		if #out > n then out[#out].From, out[#out].To = i, i end   -- which recorded steps it is: notes and drawings are kept on those
 	end
+	for _, st in ipairs(out) do st.Wave = tonumber(st.Wave) end
 	return out
 end
 -- the levels an upgrade goal means, as a full list ({ 2, 4 }), for this many paths
@@ -15108,30 +16283,114 @@ function GD.Cost(st)
 	end
 	return nil
 end
-function GD.LinkTower(ref, e)
+function GD.LinkTower(ref, e, loose)
 	local h = tostring(e.Hash)
+	local old = GD.Link[ref]
+	if old then GD.Linked[old] = nil end
 	GD.Link[ref] = h
 	GD.Linked[h] = ref
+	GD.Loose[ref] = loose or nil
 end
--- true: done; "drop": can't happen any more (its tower was skipped or is gone); false: not yet
-function GD.IsDone(st)
-	local w = tonumber((App.Data or {}).Wave)
-	if st.K == "place" then
-		if GD.Link[st.Ref] then return true end
-		local key, best, bd, fresh = AR.Key(st.Tower), nil, 6, nil
-		for _, e in ipairs(Reg.List) do
-			if e.Mine and e.Hash ~= nil and e.Name and AR.Key(e.Name) == key and not GD.Linked[tostring(e.Hash)] then
-				local p = D.Pivot(e.M)
-				if p then
-					local d = Vector2.new(p.X - st.Pos.X, p.Z - st.Pos.Z).Magnitude
-					if d < bd then best, bd = e, d end
-					if not fresh and not GD.Known[tostring(e.Hash)] then fresh = e end
+-- mark a step: "done" (you did it, whenever that was) or "skipped"
+function GD.Settle(i, how)
+	if GD.Settled[i] == how then return end
+	if GD.Settled[i] == nil then GD.SettledN += 1 end
+	if how == "done" then GD.DoneN += 1 end
+	GD.Settled[i] = how
+end
+-- your towers right now, and since when a tower of the strategy is missing. An upgrade swaps a tower's model and
+-- the game's list can blink, so one missing look never counts as "gone"
+function GD.Look()
+	local now = os.clock()
+	GD.ByHash = {}
+	for _, e in ipairs(Reg.List) do
+		if e.Hash ~= nil then
+			local h = tostring(e.Hash)
+			GD.ByHash[h] = e
+			GD.SeenAt[h] = GD.SeenAt[h] or now
+		end
+	end
+	for _, h in pairs(GD.Link) do
+		if GD.ByHash[h] or SR.BeingReplaced(h) then GD.GoneAt[h] = nil else GD.GoneAt[h] = GD.GoneAt[h] or now end
+	end
+end
+function GD.IsGone(h) return GD.GoneAt[h] ~= nil and os.clock() - GD.GoneAt[h] >= GD.GONE_WAIT end
+-- tie your towers to the strategy's place steps, in any order: a tower on a step's spot is that step's, however
+-- far ahead it is. One you put somewhere else counts as the next step of its kind, until one lands on that spot
+function GD.LinkTowers()
+	local free, any = {}, false
+	for _, e in ipairs(Reg.List) do
+		if e.Mine and e.Hash ~= nil and e.Name and not GD.Linked[tostring(e.Hash)] then
+			local p = D.Pivot(e.M)
+			if p then
+				local k = AR.Key(e.Name)
+				free[k] = free[k] or {}
+				table.insert(free[k], { E = e, P = p, H = tostring(e.Hash) })
+				any = true
+			end
+		end
+	end
+	if not any then return end
+	local found, waiting = {}, {}
+	for i, st in ipairs(GD.Steps) do
+		if st.K == "place" and free[st.Key] then
+			local h = GD.Link[st.Ref]
+			if not h or (GD.Loose[st.Ref] and GD.ByHash[h]) then
+				-- the same spot used twice (placed, sold, placed again): the earlier one comes first
+				local blocked = false
+				waiting[st.Key] = waiting[st.Key] or {}
+				for _, o in ipairs(waiting[st.Key]) do
+					if Vector2.new(o.Pos.X - st.Pos.X, o.Pos.Z - st.Pos.Z).Magnitude < 1.5 then blocked = true break end
+				end
+				if not blocked then
+					for _, f in ipairs(free[st.Key]) do
+						local d = Vector2.new(f.P.X - st.Pos.X, f.P.Z - st.Pos.Z).Magnitude
+						if d < GD.NEAR then table.insert(found, { I = i, St = st, F = f, D = d, Skipped = GD.Settled[i] == "skipped" }) end
+					end
+				end
+				if GD.Settled[i] ~= "skipped" then table.insert(waiting[st.Key], st) end
+			end
+		end
+	end
+	-- nearest pair first
+	table.sort(found, function(a, b)
+		if a.Skipped ~= b.Skipped then return b.Skipped end
+		if a.D ~= b.D then return a.D < b.D end
+		if a.I ~= b.I then return a.I < b.I end
+		return a.F.H < b.F.H
+	end)
+	local taken = {}
+	for _, c in ipairs(found) do
+		if not taken[c.I] and not GD.Linked[c.F.H] then
+			taken[c.I] = true
+			GD.LinkTower(c.St.Ref, c.F.E)
+		end
+	end
+	-- the rest: only towers you placed since the guide started, once they've stood there for a moment
+	local now = os.clock()
+	for k, list in pairs(free) do
+		for _, f in ipairs(list) do
+			if not GD.Linked[f.H] and not GD.Known[f.H] and now - (GD.SeenAt[f.H] or now) >= 0.6 then
+				for i, st in ipairs(GD.Steps) do
+					if st.K == "place" and st.Key == k and GD.Settled[i] == nil and not GD.Link[st.Ref] then
+						GD.LinkTower(st.Ref, f.E, true)
+						break
+					end
 				end
 			end
 		end
-		-- on the spot, or a new one of that tower anywhere (you put it somewhere else: the guide follows it)
-		best = best or fresh
-		if best then GD.LinkTower(st.Ref, best) st.Limit = nil return true end
+	end
+end
+-- a click of yours counts for a step of its wave or the one before, not for one much later (an ability you use
+-- every wave would tick off the whole match). A setting like targeting stays set, so it counts whenever you did it
+function GD.InTime(st, wave) return st.Wave == nil or wave == nil or wave >= st.Wave - 1 end
+-- true: done; "drop": can't happen any more (its tower was skipped or is gone); false: not yet.
+-- front: this is the step on the card. Only that one can be dropped: a later step just waits for its turn
+function GD.IsDone(st, front)
+	local w = tonumber((App.Data or {}).Wave)
+	if st.K == "place" then
+		if GD.Link[st.Ref] then st.Limit = nil return true end
+		if not front then return false end
 		-- a tower you didn't bring can't be placed: skipped at once, with its upgrades, sells and abilities
 		if not App.IsEquipped(st.Tower) then
 			GD.Unequipped += 1
@@ -15140,6 +16399,7 @@ function GD.IsDone(st)
 		end
 		-- the game won't let you place it (your team already has the most of it, or the tower limit): after a few
 		-- seconds of that the step is skipped, with the steps for that tower. The next ones of that kind go at once
+		local key = st.Key
 		local ok, why = AR.CanPlace(st.Tower)
 		if ok == false and why and string.find(why, "limit", 1, true) then
 			st.Limit = why
@@ -15161,20 +16421,41 @@ function GD.IsDone(st)
 		return (w and w > st.Wave) and true or false
 	end
 	if st.K == "speed" then
-		if GD.SpeedSeen > 0 then GD.SpeedSeen -= 1 return true end
+		for i, at in ipairs(GD.SpeedSeen) do
+			if GD.InTime(st, at.W) then table.remove(GD.SpeedSeen, i) return true end
+		end
 		return (st.Wave and w and w > st.Wave) and true or false
 	end
 	-- the rest are about one of the strategy's towers
-	if not GD.Link[st.Ref] then return "drop", "its tower wasn't placed" end
-	local e, h = GD.Tower(st)
+	local h = GD.Link[st.Ref]
+	if not h then
+		if front then return "drop", "its tower wasn't placed" end
+		return false
+	end
+	local e = GD.ByHash[h]
 	if st.K == "sell" then
-		if e then return false end
-		if SR.BeingReplaced(h) then return false end
-		return true
+		if e or SR.BeingReplaced(h) then return false end
+		return AR.Sold[h] ~= nil or GD.IsGone(h)
+	end
+	if st.K == "act" and st.Aim ~= nil then
+		-- targeting stays set: it's done when the tower is on that choice (for a moment: you may be clicking through
+		-- them), whenever you did it. One tower's targeting steps go in order
+		local a = GD.AimNow[h]
+		if a and a.V == st.Aim and os.clock() - a.At >= 0.7 then
+			for i, o in ipairs(GD.Steps) do
+				if o == st then return true end
+				if o.Aim ~= nil and o.Ref == st.Ref and GD.Settled[i] == nil then break end
+			end
+		end
+	elseif st.K == "act" then
+		local ability = string.find(string.lower(tostring(st.Remote)), "ability", 1, true) ~= nil
+		for i, a in ipairs(GD.ActSeen[h] or {}) do
+			if a.R == st.Remote and (not ability or GD.InTime(st, a.W)) then table.remove(GD.ActSeen[h], i) return true end
+		end
 	end
 	if not e then
-		if SR.BeingReplaced(h) then return false end
-		return "drop", "its tower is gone"
+		if front and GD.IsGone(h) then return "drop", "its tower is gone" end
+		return false
 	end
 	if st.K == "upgrade" then
 		local lv = AR.ParseLevel(e.Level)
@@ -15182,45 +16463,44 @@ function GD.IsDone(st)
 		for p, n in pairs(st.Want or {}) do if (lv[p] or 0) < n then return false end end
 		return true
 	end
-	if st.K == "act" then
-		local seen = GD.ActSeen[h]
-		if seen then
-			for i, r in ipairs(seen) do
-				if r == st.Remote then table.remove(seen, i) return true end
-			end
-		end
-		return false
-	end
 	return false
 end
 -- your own clicks the guide waits for (an ability, a speed change), from the remote hook
-function GD.OnAct(h, remote)
+function GD.OnAct(h, remote, aim)
+	h = tostring(h)
+	if aim ~= nil then GD.AimNow[h] = { V = aim, At = os.clock() } return end
 	GD.ActSeen[h] = GD.ActSeen[h] or {}
-	table.insert(GD.ActSeen[h], remote)
+	table.insert(GD.ActSeen[h], { R = remote, W = tonumber((App.Data or {}).Wave) })
 	if #GD.ActSeen[h] > 20 then table.remove(GD.ActSeen[h], 1) end
 end
-function GD.OnSpeed() GD.SpeedSeen = math.min(GD.SpeedSeen + 1, 5) end
+function GD.OnSpeed()
+	table.insert(GD.SpeedSeen, { W = tonumber((App.Data or {}).Wave) })
+	if #GD.SpeedSeen > 5 then table.remove(GD.SpeedSeen, 1) end
+end
 function GD.OnRemap(old, new)
-	GD.Known[tostring(new)] = true   -- a tower auto-replace put back is never "one you just placed"
-	for ref, h in pairs(GD.Link) do
-		if h == tostring(old) then
-			GD.Link[ref] = tostring(new)
-			GD.Linked[tostring(old)] = nil
-			GD.Linked[tostring(new)] = ref
-		end
-	end
+	old, new = tostring(old), tostring(new)
+	GD.Known[new] = true   -- a tower auto-replace put back is never "one you just placed"
+	local ref = GD.Linked[old]
+	if not ref then return end
+	-- the guide may have taken the new tower for another step's already: it belongs to this one
+	local other = GD.Linked[new]
+	if other and other ~= ref then GD.Link[other], GD.Loose[other] = nil, nil end
+	GD.Link[ref], GD.Linked[old], GD.Linked[new] = new, nil, ref
+	GD.ActSeen[new], GD.ActSeen[old] = GD.ActSeen[old], nil
+	GD.AimNow[new], GD.AimNow[old] = GD.AimNow[old], nil   -- auto-replace sets its targeting back too
+	GD.GoneAt[old] = nil
 end
 function GD.Start(rec, title)
 	if Live.Lobby then return false, "join a match first" end
-	if SR.Playing() then return false, "stop the replay first" end
 	local steps = GD.Build(rec)
 	if #steps == 0 then return false, "this one has no steps to guide" end
 	if GD.On then GD.Stop(true) end
-	GD.Rec, GD.Title, GD.Steps = rec, title or rec.Name or "Strategy", steps
-	GD.I, GD.DoneN, GD.DoneSet, GD.Paused, GD.Hold, GD.Finished = 1, 0, {}, false, false, false
-	GD.Link, GD.Linked, GD.Known, GD.ActSeen, GD.SpeedSeen = {}, {}, {}, {}, 0
+	GD.Rec, GD.Title, GD.Steps, GD.Edit = rec, title or rec.Name or "Strategy", steps, false
+	GD.I, GD.DoneN, GD.Settled, GD.SettledN, GD.Paused, GD.Hold, GD.Finished = 1, 0, {}, 0, false, false, false
+	GD.Link, GD.Linked, GD.Loose, GD.Known, GD.ActSeen, GD.SpeedSeen = {}, {}, {}, {}, {}, {}
+	GD.ByHash, GD.SeenAt, GD.GoneAt, GD.AimNow = {}, {}, {}, {}
 	GD.LimitHit, GD.LimitN, GD.Unequipped, GD.UnequippedNames = {}, 0, 0, {}
-	GD.Since, GD.NextCheck = os.clock(), 0
+	GD.NextCheck = 0
 	pcall(Reg.Rebuild)
 	for _, e in ipairs(Reg.List) do if e.Mine and e.Hash ~= nil then GD.Known[tostring(e.Hash)] = true end end
 	GD.On = true
@@ -15230,8 +16510,8 @@ function GD.Start(rec, title)
 	local linked = GD.CatchUp()
 	GD.Check(true)
 	GD.Show(false)
-	if GD.I > 1 then
-		App.Flash("Caught up: " .. U.Plural(GD.I - 1, "step") .. " passed" .. (linked > 0 and (" (" .. U.Plural(linked, "tower") .. " found)") or ""), T.Good)
+	if GD.SettledN > 0 then
+		App.Flash("Caught up: " .. U.Plural(GD.SettledN, "step") .. " passed" .. (linked > 0 and (" (" .. U.Plural(linked, "tower") .. " found)") or ""), T.Good)
 	end
 	-- towers the strategy uses that you didn't bring: say so now, their steps are skipped when they come up
 	local missing, seen = {}, {}
@@ -15246,13 +16526,16 @@ function GD.Start(rec, title)
 			if GD.On then App.Flash("Not equipped: " .. table.concat(missing, ", ") .. ". Their steps will be skipped.", T.Warn) end
 		end)
 	end
-	Con.Event("info", "Guide started: " .. GD.Title .. (GD.I > 1 and (" at step " .. GD.I) or ""))
+	Con.Event("info", "Guide started: " .. GD.Title .. (GD.SettledN > 0 and ("  ·  " .. U.Plural(GD.SettledN, "step") .. " passed already") or ""))
 	return true
 end
--- pair the towers you already have with the strategy's place steps of the same kind: the first steps of that
--- kind, each with the nearest of your towers (they don't have to be on the exact spot). How many it linked
+-- pair the towers you already have with the strategy's place steps: first the ones on a step's spot, then the rest
+-- with the first steps left of their kind, each with the nearest tower. How many it linked
 function GD.CatchUp()
+	GD.Look()
+	GD.LinkTowers()
 	local byType, n = {}, 0
+	for _ in pairs(GD.Link) do n += 1 end
 	for _, e in ipairs(Reg.List) do
 		if e.Mine and e.Hash ~= nil and e.Name and e.M and not GD.Linked[tostring(e.Hash)] then
 			local k = AR.Key(e.Name)
@@ -15279,7 +16562,7 @@ function GD.CatchUp()
 				end
 			end
 			if not bi then break end
-			GD.LinkTower(open[bi].Ref, free[bj].E)
+			GD.LinkTower(open[bi].Ref, free[bj].E, true)
 			open[bi], free[bj] = nil, nil
 			n += 1
 		end
@@ -15287,7 +16570,9 @@ function GD.CatchUp()
 	return n
 end
 function GD.Stop(quiet)
+	if GD.Edit then GD.SetEdit(false, true) end
 	GD.On = false
+	if GD.ClearMarks then GD.ClearMarks() end
 	if GD.Conn then Live.Drop(GD.Conn) GD.Conn = nil end
 	if GD.Glow then pcall(function() GD.Glow:Destroy() end) GD.Glow = nil end
 	if GD.C and GD.C.DragConn then Live.Drop(GD.C.DragConn) GD.C.DragConn = nil end
@@ -15306,33 +16591,47 @@ function GD.Stop(quiet)
 	end
 	GD.C = nil
 end
--- move on: done (with a little party), or skipped
-function GD.Advance(done, why)
-	local st = GD.Steps[GD.I]
-	if done and not GD.DoneSet[GD.I] then
-		GD.DoneSet[GD.I] = true
-		GD.DoneN += 1
+-- the step to show: the first one you haven't done. A vote or speed change whose wave hasn't come doesn't hold you
+-- up: until then the card shows the next tower to place or upgrade (nil: nothing left)
+function GD.Pick()
+	local w = tonumber((App.Data or {}).Wave)
+	local wait
+	for i, st in ipairs(GD.Steps) do
+		if GD.Settled[i] == nil then
+			if (st.K == "skip" or st.K == "speed") and st.Wave and w and w < st.Wave then
+				wait = wait or i
+			elseif wait and st.K ~= "place" and st.K ~= "upgrade" then
+				return wait   -- a sell or an ability is about its moment: never early
+			else
+				return i
+			end
+		end
 	end
-	if why then Con.Log("INFO", "guide: skipped step " .. GD.I .. " (" .. why .. ")") end
-	GD.I += 1
-	GD.Since = os.clock()
-	GD.Hold = false
-	if GD.I > #GD.Steps then
-		GD.Finished = true
-		GD.Show(true, "finish")
-	else
-		GD.Show(true, done and "done" or "skip")
-	end
+	return wait
 end
 function GD.Next()
 	if not GD.On then return end
+	if GD.Edit then GD.Turn(1) return end
 	if GD.Finished then GD.Stop() return end
-	local st = GD.Steps[GD.I]
-	local ok = st and GD.IsDone(st)
-	GD.Advance(ok == true, ok ~= true and "you skipped it" or nil)
+	if GD.Hold then
+		GD.Hold = false
+		GD.I = 0   -- back to where you are
+	else
+		local st = GD.Steps[GD.I]
+		if st and GD.Settled[GD.I] == nil then
+			if GD.IsDone(st) == true then
+				GD.Settle(GD.I, "done")
+			else
+				GD.Settle(GD.I, "skipped")
+				Con.Log("INFO", "guide: skipped step " .. GD.I .. " (you skipped it)")
+			end
+		end
+	end
+	GD.Check(false, true)
 end
 function GD.Back()
 	if not GD.On then return end
+	if GD.Edit then GD.Turn(-1) return end
 	if GD.Finished then GD.Finished = false GD.I = #GD.Steps + 1 end
 	if GD.I > 1 then
 		GD.I -= 1
@@ -15340,23 +16639,45 @@ function GD.Back()
 		GD.Show(true, "back")
 	end
 end
-function GD.Check(quiet)
-	if not GD.On or GD.Paused or GD.Hold or GD.Finished then return end
+-- look at every step that's left, not just the one on the card: what you did early counts the moment you do it.
+-- While paused or looking back it keeps counting, only the card stays put (force: move it anyway)
+function GD.Check(quiet, force)
+	if not GD.On or GD.Finished then return end
 	if os.clock() - (Reg.Last or 0) > 1 then pcall(Reg.Rebuild) end
-	local moved = 0
-	while GD.On and not GD.Finished and moved < (quiet and 5000 or 30) do
-		local st = GD.Steps[GD.I]
-		if not st then break end
-		local ok, why = GD.IsDone(st)
-		if ok == "drop" then
-			moved += 1
-			GD.Advance(false, why)
-		elseif ok then
-			moved += 1
-			GD.Advance(true)
-		else
-			break
+	local was, had = GD.I, GD.SettledN
+	GD.Look()
+	GD.LinkTowers()
+	for i, st in ipairs(GD.Steps) do
+		-- (a placement you skipped and then did after all counts too)
+		if GD.Settled[i] == nil or (GD.Settled[i] == "skipped" and st.K == "place") then
+			if GD.IsDone(st) == true then GD.Settle(i, "done") end
 		end
+	end
+	if force or not (GD.Paused or GD.Hold or GD.Edit) then
+		local i = GD.Pick()
+		while i do
+			local ok, why = GD.IsDone(GD.Steps[i], true)
+			if ok == "drop" then
+				GD.Settle(i, "skipped")
+				Con.Log("INFO", "guide: skipped step " .. i .. " (" .. tostring(why) .. ")")
+			elseif ok then
+				GD.Settle(i, "done")
+			else
+				break
+			end
+			i = GD.Pick()
+		end
+		GD.I = i or #GD.Steps + 1
+		GD.Finished = i == nil
+	end
+	if quiet then return end
+	if GD.Finished then
+		GD.Show(true, "finish")
+	elseif GD.I ~= was then
+		GD.Show(true, GD.Settled[was] == "done" and "done" or "skip")
+	elseif GD.SettledN > had then
+		GD.Show(false)   -- done ahead of the card: the count and "up next" change, the card stays
+		if GD.C then GD.Float(GD.C.Card, Vector2.new(46, 78), "+" .. (GD.SettledN - had) .. " ahead!", T.Good) end
 	end
 end
 
@@ -15409,36 +16730,31 @@ function GD.Oval(cam, pos, r)
 	return Vector2.new(w, h), c, v.Z
 end
 -- one marker: oval + ripple + beam + label, or an arrow at the screen's edge when it's off screen
-function GD.NewMarker(parent, big)
+function GD.NewMarker(parent)
 	local M = {}
 	M.Root = U.Frame({ Parent = parent, Size = UDim2.fromScale(1, 1), ZIndex = 2 })
 	M.Fill = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = T.Good, BackgroundTransparency = 0.82, ZIndex = 2 })
 	U.Corner(UDim.new(1, 0)).Parent = M.Fill
 	M.Ring = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 3 })
 	U.Corner(UDim.new(1, 0)).Parent = M.Ring
-	M.RingS = U.New("UIStroke", { Parent = M.Ring, Thickness = big and 3 or 2, Color = T.Good })
+	M.RingS = U.New("UIStroke", { Parent = M.Ring, Thickness = 3, Color = T.Good })
 	M.Ripple = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 2 })
 	U.Corner(UDim.new(1, 0)).Parent = M.Ripple
 	M.RipS = U.New("UIStroke", { Parent = M.Ripple, Thickness = 2, Color = T.Good })
-	if big then
-		M.Beam = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Good, BackgroundTransparency = 0, Size = UDim2.fromOffset(3, 70), ZIndex = 3 })
-		U.New("UIGradient", { Parent = M.Beam, Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.6, 0.35), NumberSequenceKeypoint.new(1, 0.1) }) })
-		M.Tag = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Card, BackgroundTransparency = 0.05, Size = UDim2.fromOffset(170, 34), ZIndex = 5 })
-		U.Corner(UDim.new(1, 0)).Parent = M.Tag
-		M.TagS = U.New("UIStroke", { Parent = M.Tag, Thickness = 1.5, Color = T.Good, Transparency = 0.1 })
-		M.TagIcon = U.Frame({ Parent = M.Tag, Position = UDim2.fromOffset(4, 4), Size = UDim2.fromOffset(26, 26), ZIndex = 6 })
-		M.TagText = U.Text({ Parent = M.Tag, Text = "", Font = T.Bold, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(36, 0), Size = UDim2.new(1, -46, 1, 0), ZIndex = 6 })
-		M.Arrow = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = T.Good, BackgroundTransparency = 0.1, Size = UDim2.fromOffset(38, 38), Visible = false, ZIndex = 6 })
-		U.Corner(UDim.new(1, 0)).Parent = M.Arrow
-		U.New("UIStroke", { Parent = M.Arrow, Thickness = 2, Color = T.White, Transparency = 0.5 })
-		M.Chev = U.Frame({ Parent = M.Arrow, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(14, 14), ZIndex = 7 })
-		for _, rot in ipairs({ 45, -45 }) do
-			U.Frame({ Parent = M.Chev, AnchorPoint = Vector2.new(1, 0.5), BackgroundColor3 = T.White, BackgroundTransparency = 0, Position = UDim2.new(1, -1, 0.5, rot > 0 and -3 or 3),
-				Size = UDim2.fromOffset(10, 3), Rotation = rot, ZIndex = 7 })
-		end
-	else
-		M.Num = U.Text({ Parent = M.Root, Text = "", Font = T.Black, TextSize = 12, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(24, 18), ZIndex = 4 })
-		U.New("UIStroke", { Parent = M.Num, Color = T.Ink, Thickness = 1.5, Transparency = 0.2 })
+	M.Beam = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Good, BackgroundTransparency = 0, Size = UDim2.fromOffset(3, 70), ZIndex = 3 })
+	U.New("UIGradient", { Parent = M.Beam, Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.6, 0.35), NumberSequenceKeypoint.new(1, 0.1) }) })
+	M.Tag = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Card, BackgroundTransparency = 0.05, Size = UDim2.fromOffset(170, 34), ZIndex = 5 })
+	U.Corner(UDim.new(1, 0)).Parent = M.Tag
+	M.TagS = U.New("UIStroke", { Parent = M.Tag, Thickness = 1.5, Color = T.Good, Transparency = 0.1 })
+	M.TagIcon = U.Frame({ Parent = M.Tag, Position = UDim2.fromOffset(4, 4), Size = UDim2.fromOffset(26, 26), ZIndex = 6 })
+	M.TagText = U.Text({ Parent = M.Tag, Text = "", Font = T.Bold, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(36, 0), Size = UDim2.new(1, -46, 1, 0), ZIndex = 6 })
+	M.Arrow = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = T.Good, BackgroundTransparency = 0.1, Size = UDim2.fromOffset(38, 38), Visible = false, ZIndex = 6 })
+	U.Corner(UDim.new(1, 0)).Parent = M.Arrow
+	U.New("UIStroke", { Parent = M.Arrow, Thickness = 2, Color = T.White, Transparency = 0.5 })
+	M.Chev = U.Frame({ Parent = M.Arrow, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(14, 14), ZIndex = 7 })
+	for _, rot in ipairs({ 45, -45 }) do
+		U.Frame({ Parent = M.Chev, AnchorPoint = Vector2.new(1, 0.5), BackgroundColor3 = T.White, BackgroundTransparency = 0, Position = UDim2.new(1, -1, 0.5, rot > 0 and -3 or 3),
+			Size = UDim2.fromOffset(10, 3), Rotation = rot, ZIndex = 7 })
 	end
 	return M
 end
@@ -15455,7 +16771,7 @@ function GD.PlaceMarker(M, cam, pos, r, t, up)
 	local size, c, z = GD.Oval(cam, pos, r)
 	local vp = cam.ViewportSize
 	local onScreen = size and c.X > -40 and c.X < vp.X + 40 and c.Y > -40 and c.Y < vp.Y + 40
-	for _, k in ipairs({ "Fill", "Ring", "Ripple", "Beam", "Tag", "Num" }) do if M[k] then M[k].Visible = onScreen and true or false end end
+	for _, k in ipairs({ "Fill", "Ring", "Ripple", "Beam", "Tag" }) do if M[k] then M[k].Visible = onScreen and true or false end end
 	if M.Arrow then M.Arrow.Visible = not onScreen end
 	if not onScreen then
 		if M.Arrow then
@@ -15488,7 +16804,6 @@ function GD.PlaceMarker(M, cam, pos, r, t, up)
 		M.Beam.Size = UDim2.fromOffset(3, math.max(0, c.Y - tipY + bob))
 		M.Tag.Position = UDim2.fromOffset(c.X, tipY - bob)
 	end
-	if M.Num then M.Num.Position = UDim2.fromOffset(c.X, c.Y) end
 end
 
 function GD.BuildUI()
@@ -15499,10 +16814,9 @@ function GD.BuildUI()
 	local C = {}
 	GD.C = C
 	C.Marks = U.Frame({ Parent = gui, Size = UDim2.fromScale(1, 1) })
-	C.Main = GD.NewMarker(C.Marks, true)
-	C.Ghosts = { GD.NewMarker(C.Marks, false), GD.NewMarker(C.Marks, false) }
+	C.Main = GD.NewMarker(C.Marks)
 	-- the card
-	local W, H = 344, 300
+	local W, H = 344, GD.CARD_H
 	local cam = workspace.CurrentCamera
 	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
 	local pos = type(Cfg.GuidePos) == "table" and Vector2.new(tonumber(Cfg.GuidePos[1]) or 0, tonumber(Cfg.GuidePos[2]) or 0) or Vector2.new(vp.X - W - 18, vp.Y * 0.5 - H / 2)
@@ -15513,6 +16827,7 @@ function GD.BuildUI()
 		ScaleType = Enum.ScaleType.Slice, SliceCenter = Rect.new(49, 49, 450, 450), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 70, 1, 70), ZIndex = 9 })
 	glow:SetAttribute("WsprFixed", true)
 	local card = U.Frame({ Parent = box, BackgroundColor3 = T.Card, BackgroundTransparency = 0.04, Size = UDim2.fromScale(1, 1), ZIndex = 10 })
+	card.Active = true   -- a click on the card is never a click on the map
 	C.Card, C.Home, C.Glow = box, pos, glow
 	U.Corner(16).Parent = card
 	C.Stroke = U.New("UIStroke", { Parent = card, Thickness = 1.6, Color = T.White, Transparency = 0 })
@@ -15562,18 +16877,36 @@ function GD.BuildUI()
 	C.Shine = U.New("UIGradient", { Parent = C.CashFill, Rotation = 0, Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(0.45, 0.6), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(0.55, 0.6), NumberSequenceKeypoint.new(1, 0.6) }) })
 	C.CashT = U.Text({ Parent = C.CashTrack, Text = "", Font = T.Bold, TextSize = 12, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 13 })
+	-- the step's note, when it has one (or the box to write it in): what's under it moves down
+	C.NoteF = U.Frame({ Parent = card, BackgroundColor3 = T.Warn, BackgroundTransparency = 0.88, Position = UDim2.fromOffset(14, 186), Size = UDim2.new(1, -28, 0, 30), Visible = false, ZIndex = 11 })
+	U.Corner(9).Parent = C.NoteF
+	local nb = U.Frame({ Parent = C.NoteF, BackgroundColor3 = T.Warn, BackgroundTransparency = 0, Position = UDim2.fromOffset(8, 8), Size = UDim2.new(0, 3, 1, -16), ZIndex = 12 })
+	U.Corner(UDim.new(1, 0)).Parent = nb
+	C.NoteT = U.Text({ Parent = C.NoteF, Text = "", Font = T.Font, TextSize = 13, TextColor3 = T.Text, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextTruncate = Enum.TextTruncate.None, Position = UDim2.fromOffset(20, 7), Size = UDim2.new(1, -30, 1, -14), ZIndex = 12 })
+	C.NoteB, C.NoteLoad, C.NoteKeep = GD.NoteField(card, W - 28, function() return GD.Edit and GD.Steps[GD.I] or nil end, function() GD.Lay() end)
+	C.NoteB.Position, C.NoteB.Visible, C.NoteB.ZIndex = UDim2.fromOffset(14, 186), false, 12
+	C.Low = U.Frame({ Parent = card, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, H), ZIndex = 11 })
 	-- up next
-	U.Text({ Parent = card, Text = "UP NEXT", Font = T.Black, TextSize = 10, TextColor3 = T.Muted, Position = UDim2.fromOffset(16, 188), Size = UDim2.fromOffset(100, 12), ZIndex = 11 })
+	U.Text({ Parent = C.Low, Text = "UP NEXT", Font = T.Black, TextSize = 10, TextColor3 = T.Muted, Position = UDim2.fromOffset(16, 188), Size = UDim2.fromOffset(100, 12), ZIndex = 11 })
 	C.Next = {}
 	for i = 1, 2 do
 		local y = 204 + (i - 1) * 22
-		local dot = U.Frame({ Parent = card, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, Position = UDim2.fromOffset(18, y + 6), Size = UDim2.fromOffset(7, 7), ZIndex = 11 })
+		local dot = U.Frame({ Parent = C.Low, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, Position = UDim2.fromOffset(18, y + 6), Size = UDim2.fromOffset(7, 7), ZIndex = 11 })
 		U.Corner(UDim.new(1, 0)).Parent = dot
-		local txt = U.Text({ Parent = card, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(32, y), Size = UDim2.new(1, -46, 0, 18), ZIndex = 11 })
+		local txt = U.Text({ Parent = C.Low, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(32, y), Size = UDim2.new(1, -46, 0, 18), ZIndex = 11 })
 		C.Next[i] = { Dot = dot, Text = txt }
 	end
 	-- buttons
-	local bar = U.Frame({ Parent = card, Position = UDim2.fromOffset(14, 256), Size = UDim2.new(1, -28, 0, 30), ZIndex = 11 })
+	local more = U.Frame({ Parent = C.Low, Position = UDim2.fromOffset(14, 254), Size = UDim2.new(1, -28, 0, 30), ZIndex = 11 })
+	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = more
+	C.EditB = U.Button(more, "Notes & drawings", nil, function() GD.SetEdit(not GD.Edit) end, 154, 1)
+	C.SpotsB = U.Button(more, "", nil, function()
+		Cfg.GuideSpots = not Cfg.GuideSpots
+		Store.Save()
+		GD.Buttons()
+		GD.PaintMarks()
+	end, 154, 2)
+	local bar = U.Frame({ Parent = C.Low, Position = UDim2.fromOffset(14, 292), Size = UDim2.new(1, -28, 0, 30), ZIndex = 11 })
 	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = bar
 	U.Button(bar, "Back", "ghost", function() GD.Back() end, 62, 1)
 	C.PauseB = U.Button(bar, "Pause", nil, function()
@@ -15593,6 +16926,7 @@ function GD.BuildUI()
 					drag = nil
 					c:Disconnect()
 					C.Home = Vector2.new(box.Position.X.Offset, box.Position.Y.Offset)
+					C.At = C.Home
 					Cfg.GuidePos = { C.Home.X, C.Home.Y }
 					Store.Save()
 				end
@@ -15607,6 +16941,8 @@ function GD.BuildUI()
 	end)
 	table.insert(Live.Conns, C.DragConn)
 	gui.Parent = App.Host
+	C.At = pos
+	GD.Buttons()
 	-- slide in
 	U.Tween(box, 0.45, { Position = UDim2.fromOffset(pos.X, pos.Y) })
 	-- per frame: the shine, the pulse and the markers; four times a second: what's done
@@ -15617,16 +16953,25 @@ function GD.BuildUI()
 		pcall(GD.Frame, C, t, dt)
 		if os.clock() >= (GD.NextCheck or 0) then
 			GD.NextCheck = os.clock() + 0.25
-			pcall(GD.Check)
+			local ok, err = pcall(GD.Check)
+			if not ok and GD.Err ~= err then
+				GD.Err = err
+				Con.Log("WARN", "guide: " .. tostring(err))
+			end
 			pcall(GD.Refresh)
 		end
 	end)
 	table.insert(Live.Conns, GD.Conn)
 end
--- the steps after the current one, for "up next"
+-- the steps still to do besides the one on the card, for "up next"
 function GD.Upcoming(n)
 	local out = {}
-	for i = GD.I + 1, math.min(#GD.Steps, GD.I + n) do table.insert(out, GD.Steps[i]) end
+	for i, st in ipairs(GD.Steps) do
+		if #out >= n then break end
+		if GD.Edit then
+			if i > GD.I then table.insert(out, st) end   -- writing: simply the ones after it
+		elseif i ~= GD.I and GD.Settled[i] == nil then table.insert(out, st) end
+	end
 	return out
 end
 function GD.StepText(st)
@@ -15634,6 +16979,7 @@ function GD.StepText(st)
 	if st.K == "place" then return "Place " .. tostring(st.Tower) .. wave end
 	if st.K == "upgrade" then return "Upgrade " .. tostring(st.Tower) .. " to " .. GD.LvText(GD.Target(st)) .. wave end
 	if st.K == "sell" then return "Sell " .. tostring(st.Tower) .. wave end
+	if st.Aim ~= nil then return tostring(st.Tower) .. ": targeting " .. SR.AimText(st.Aim) .. wave end
 	if st.K == "act" then return tostring(st.Tower) .. ": " .. tostring(st.Label or "ability") .. wave end
 	if st.K == "skip" then return "Vote to skip" .. wave end
 	if st.K == "speed" then return "Speed " .. tostring(st.Speed) .. wave end
@@ -15648,8 +16994,10 @@ function GD.Show(animate, how)
 	local function fill()
 		if GD.C ~= C then return end
 		local st = GD.Steps[GD.I]
-		C.Count.Text = math.min(GD.I, #GD.Steps) .. " / " .. #GD.Steps
-		U.Tween(C.Prog, 0.45, { Size = UDim2.fromScale(math.clamp((GD.I - 1) / math.max(1, #GD.Steps), 0, 1), 1) })
+		C.Count.Text = (GD.Edit and GD.I or GD.SettledN) .. " / " .. #GD.Steps
+		GD.ShowNote()
+		GD.PaintMarks()
+		U.Tween(C.Prog, 0.45, { Size = UDim2.fromScale(math.clamp(GD.SettledN / math.max(1, #GD.Steps), 0, 1), 1) })
 		for _, c in ipairs(C.IconBox:GetChildren()) do c:Destroy() end
 		if GD.Finished or not st then
 			C.Chip.Text, C.Chip.TextColor3, C.Chip.BackgroundColor3 = "DONE", T.Good, T.Good
@@ -15660,11 +17008,12 @@ function GD.Show(animate, how)
 			U.Logo(C.IconBox, 52, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
 			C.Kind = T.Good
 			C.NextB.Text = "Close"
+			GD.Buttons()
 			for _, row in ipairs(C.Next) do row.Dot.Visible, row.Text.Visible = false, false end
 			GD.Refresh()
 			return
 		end
-		local name, col = GD.Kind(st.K)
+		local name, col = GD.Kind(st.Aim ~= nil and "aim" or st.K)
 		C.Kind = col
 		C.Chip.Text, C.Chip.TextColor3, C.Chip.BackgroundColor3 = name, col, col
 		C.Chip.Size = UDim2.fromOffset(U.TextWidth(name, 10, T.Black) + 20, 18)
@@ -15692,7 +17041,7 @@ function GD.Show(animate, how)
 			C.Detail.Text = "Sell the outlined tower."
 		elseif st.K == "act" then
 			C.Title.Text = tostring(st.Tower)
-			C.Detail.Text = "Use: " .. tostring(st.Label or "its ability")
+			C.Detail.Text = st.Aim ~= nil and ("Set its targeting to " .. SR.AimText(st.Aim) .. ".") or ("Use: " .. tostring(st.Label or "its ability"))
 		elseif st.K == "skip" then
 			C.Title.Text = "Vote to skip"
 			C.Detail.Text = "Skip wave " .. tostring(st.Wave or "?") .. " when the vote comes up."
@@ -15701,13 +17050,14 @@ function GD.Show(animate, how)
 			C.Detail.Text = "Press >>>, pick " .. tostring(st.Speed) .. ", then vote."
 		end
 		if GD.Hold then C.Detail.Text = "An earlier step - press Next to go on." elseif GD.Paused then C.Detail.Text = "Paused - press Resume." end
-		C.NextB.Text = GD.Hold and "Next  ›" or "Skip  ›"
+		C.NextB.Text = (GD.Hold or GD.Edit) and "Next  ›" or "Skip  ›"
+		GD.Buttons()
 		local up = GD.Upcoming(2)
 		for i, row in ipairs(C.Next) do
 			local s = up[i]
 			row.Dot.Visible, row.Text.Visible = s ~= nil, s ~= nil
 			if s then
-				local _, c2 = GD.Kind(s.K)
+				local _, c2 = GD.Kind(s.Aim ~= nil and "aim" or s.K)
 				row.Dot.BackgroundColor3 = c2
 				row.Text.Text = GD.StepText(s) .. ((s.K == "place" and not App.IsEquipped(s.Tower)) and "  (not equipped, skipped)" or "")
 			end
@@ -15715,7 +17065,12 @@ function GD.Show(animate, how)
 		if #up == 0 then C.Next[1].Text.Visible = true C.Next[1].Text.Text = "That's the last one!" end
 		GD.Refresh()
 	end
-	if not animate then fill() return end
+	if not animate then
+		fill()
+		-- a slide it cut short would leave the step half faded out
+		U.Tween(C.MainG, 0.15, { GroupTransparency = 0, Position = UDim2.fromOffset(0, 58) })
+		return
+	end
 	local C0 = C
 	local at = Vector2.new(46, 98)
 	if how == "done" or how == "finish" then
@@ -15787,7 +17142,7 @@ function GD.Refresh()
 				if p then
 					C.Target, C.TargetUp, C.TargetR = p, 7, 3
 					C.TargetText = (st.K == "upgrade" and ("Upgrade to " .. GD.LvText(GD.Target(st, #(AR.ParseLevel(e.Level) or {})))))
-						or (st.K == "sell" and "Sell this") or tostring(st.Label or "Use ability")
+						or (st.K == "sell" and "Sell this") or (st.Aim ~= nil and ("Targeting: " .. SR.AimText(st.Aim))) or tostring(st.Label or "Use ability")
 					C.TargetTower = st.Tower
 					glowModel = e.M
 				end
@@ -15795,16 +17150,8 @@ function GD.Refresh()
 		end
 	end
 	GD.SetGlow(glowModel, C.Kind or T.Accent)
-	-- the next places, faint, with their number
-	C.GhostPos = {}
-	local n = 0
-	for i = GD.I + 1, math.min(#GD.Steps, GD.I + 6) do
-		local s = GD.Steps[i]
-		if s.K == "place" and n < #C.Ghosts then
-			n += 1
-			C.GhostPos[n] = { Pos = s.Pos, N = i - GD.I + 1 }
-		end
-	end
+	GD.PaintMarks()
+	App.Planner.W.Face(GD.MarkL or {})
 	-- the label on the marker
 	if C.TargetText ~= C.MarkText or C.TargetTower ~= C.MarkTower then
 		C.MarkText, C.MarkTower = C.TargetText, C.TargetTower
@@ -15833,17 +17180,229 @@ function GD.Frame(C, t, dt)
 	-- markers
 	GD.PaintMarker(C.Main, col)
 	GD.PlaceMarker(C.Main, cam, C.Target, C.TargetR or 2.6, t, C.TargetUp)
-	for i, M in ipairs(C.Ghosts) do
-		local g = C.GhostPos and C.GhostPos[i]
-		GD.PaintMarker(M, T.Sub)
-		GD.PlaceMarker(M, cam, g and g.Pos, 2, t + i, nil)
-		if g and M.Num then M.Num.Text = tostring(g.N) end
-		if g then M.RingS.Transparency, M.Fill.BackgroundTransparency, M.RipS.Transparency = 0.55, 0.94, 1 end
-	end
 	if GD.Glow and GD.Glow.Enabled then
 		GD.Glow.FillTransparency = 0.6 + p * 0.25
 		GD.Glow.OutlineTransparency = p * 0.3
 	end
+end
+-- ---------- notes and drawings: what you add to a guide's steps yourself ----------
+-- They're kept in the strategy: rec.Steps[i].Note, and rec.World, things drawn on the real map with the planner's
+-- tools (S = the recorded step it's shown on; without it, it's shown all through the guide). A shared code has both.
+GD.CARD_H, GD.MAX_NOTE, GD.MAX_SPOTS = 336, 300, 80
+function GD.CleanNote(v)
+	v = App.Planner.Text(v, GD.MAX_NOTE)
+	return v and string.find(v, "%S") and v or nil
+end
+-- the drawings of a strategy, only the good ones
+function GD.CleanWorld(rec)
+	if type(rec.World) ~= "table" then return nil end
+	local out = {}
+	for _, d in ipairs(rec.World) do
+		local it = #out < App.Planner.W.MAX and App.Planner.CleanSpot(d) or nil
+		if it then
+			it.O = nil
+			if type(d.S) == "number" and rec.Steps[d.S] then it.S = d.S end
+			table.insert(out, it)
+		end
+	end
+	return #out > 0 and out or nil
+end
+-- a guide step's note: from any of the recorded steps it stands for
+function GD.Note(rec, st)
+	local t = {}
+	for i = st.From, st.To do
+		local n = rec.Steps[i].Note
+		if type(n) == "string" and n ~= "" then table.insert(t, n) end
+	end
+	return table.concat(t, " ")
+end
+function GD.SetNote(rec, st, text)
+	for i = st.From, st.To do rec.Steps[i].Note = nil end
+	rec.Steps[st.From].Note = GD.CleanNote(text)
+end
+-- save it soon. A battle from the battle log becomes a strategy first: that's where they're kept
+function GD.Save()
+	local rec = GD.Rec
+	if rec and GD.On and not table.find(SR.Saved, rec) then
+		if table.find(BL.List, rec) then
+			local own = BL.ToStrategy(rec)
+			own.World, GD.Rec, GD.Title = rec.World, own, own.Name
+			for _, s in ipairs(rec.Steps) do s.Note = nil end
+			rec.World = nil
+			App.Flash("Saved this battle as a strategy: your notes and drawings are kept in it", T.Good)
+		else
+			table.insert(SR.Saved, 1, rec)
+			App.Flash("Put " .. tostring(rec.Name) .. " back in your saved strategies, because you changed it", T.Good)
+		end
+		App.SRSavedSig = nil
+	end
+	GD.Dirty = true
+	if GD.Saving then return end
+	GD.Saving = true
+	task.delay(1, function() GD.Saving = false GD.Flush() end)
+end
+function GD.Flush()
+	if not GD.Dirty then return end
+	GD.Dirty = false
+	SR.Write()
+end
+-- a box to write a step's note in, as tall as its words. step(): whose note it is; changed(): its height changed
+function GD.NoteField(parent, width, step, changed, rec)
+	local b = U.Field(parent, "Note for this step (optional)", width)
+	b.TextWrapped, b.TextYAlignment, b.TextTruncate = true, Enum.TextYAlignment.Center, Enum.TextTruncate.None
+	local st, was
+	local function fit()
+		b.Size = UDim2.fromOffset(width, math.max(30, U.TextHeight(b.Text == "" and "A" or b.Text, 13, T.Regular, width - 24) + 14))
+		changed()
+	end
+	local function keep()
+		local v = GD.CleanNote(b.Text) or ""
+		if not st or v == was then return end
+		was = v
+		GD.SetNote(rec or GD.Rec, st, v)
+		if rec then GD.Dirty = true GD.Flush() else GD.Save() end
+	end
+	local function load()
+		st = step()
+		was = st and GD.Note(rec or GD.Rec, st) or ""
+		b.Text = was
+		fit()
+	end
+	b:GetPropertyChangedSignal("Text"):Connect(fit)
+	b.FocusLost:Connect(function() keep() if b.Parent and #b.Text > GD.MAX_NOTE then b.Text = was end end)
+	return b, load, keep
+end
+-- the note on the card, and room for it
+function GD.ShowNote()
+	local C = GD.C
+	local st = not GD.Finished and GD.Steps[GD.I] or nil
+	local text = st and GD.Note(GD.Rec, st) or ""
+	C.NoteB.Visible = GD.Edit and st ~= nil
+	C.NoteF.Visible = not GD.Edit and text ~= ""
+	C.NoteT.Text = text
+	if GD.Edit and C.NoteOf ~= st then C.NoteOf = st C.NoteLoad() end
+	if not GD.Edit then C.NoteOf = nil end
+	GD.Lay()
+end
+function GD.Lay()
+	local C = GD.C
+	if not (C and C.Low) then return end
+	local h = 0
+	if C.NoteB.Visible then h = C.NoteB.Size.Y.Offset + 8
+	elseif C.NoteF.Visible then
+		h = U.TextHeight(C.NoteT.Text, 13, T.Font, 344 - 28 - 30) + 16
+		C.NoteF.Size = UDim2.new(1, -28, 0, h)
+		h += 8
+	end
+	if C.NoteH == h then return end
+	C.NoteH = h
+	C.Low.Position = UDim2.fromOffset(0, h)
+	C.Card.Size = UDim2.fromOffset(344, GD.CARD_H + h)
+	-- grown past the bottom of the screen: up a little, and back where you put it when it's smaller again
+	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
+	local at = vp and Vector2.new(C.Home.X, math.max(0, math.min(C.Home.Y, vp.Y - GD.CARD_H - h - 4))) or C.Home
+	if C.At ~= at then
+		C.At = at
+		U.Tween(C.Card, 0.2, { Position = UDim2.fromOffset(at.X, at.Y) })
+	end
+end
+function GD.Buttons()
+	local C = GD.C
+	if not (C and C.SpotsB) then return end
+	C.EditB.Text = GD.Edit and "Done" or "Notes & drawings"
+	C.SpotsB.Text = Cfg.GuideSpots and "Hide tower spots" or "Show all spots"
+	C.PauseB.Visible = not GD.Edit
+	C.NextB.Size = UDim2.fromOffset(344 - 28 - 62 - 8 - (GD.Edit and 0 or 92), 30)
+	C.Name.Text = GD.Edit and "Back and Next pick the step" or GD.Title
+end
+-- writing and drawing: the card stays on the step you pick, and the planner's toolbar draws on the map
+function GD.SetEdit(on, closing)
+	local C, W = GD.C, App.Planner.W
+	if not GD.On or not C or GD.Edit == on then return end
+	if on then
+		if GD.Finished or not GD.Steps[GD.I] then GD.I, GD.Finished = #GD.Steps, false end
+		GD.Edit, GD.WasPaused, GD.Paused, GD.Hold = true, GD.Paused, false, false
+		GD.Plan = { Guide = true, Name = GD.Title, Map = GD.Rec.Map, World = GD.CleanWorld(GD.Rec) }
+		local plan = GD.Plan
+		function plan.Step() return (GD.Steps[GD.I] or GD.Steps[1]).From end
+		function plan.Shows(it) local st = GD.Steps[GD.I] return not it.S or st ~= nil and it.S >= st.From and it.S <= st.To end
+		function plan.Saved() GD.Rec.World = plan.World GD.Save() end
+		GD.Behind = W.Up() and { W.Plan, W.Edit } or nil   -- a plan that was open comes back afterwards
+		W.Open(plan, true)
+		GD.PickTower()
+		GD.Show(false)
+		return
+	end
+	C.NoteKeep()
+	GD.Edit, GD.Paused = false, GD.WasPaused
+	if W.Up() and W.Plan == GD.Plan then W.Close() end
+	GD.Plan = nil
+	GD.Flush()
+	local b = GD.Behind
+	GD.Behind = nil
+	if closing then
+		if GD.On then GD.I = 0 GD.Check(true, true) GD.Show(false) end
+		return
+	end
+	if b then W.Open(b[1], b[2]) end
+	GD.I = 0
+	GD.Check(true, true)   -- back to where you are in the match
+	GD.Show(false)
+end
+-- the Tower tool starts with this step's tower
+function GD.PickTower()
+	local W, st = App.Planner.W, GD.Steps[GD.I]
+	if st and st.Tower then W.S.Tower = st.Tower end
+	W.Pts, W.Sel, W.Moving = nil, nil, false
+	W.Repaint()
+	W.Bar()
+end
+function GD.Turn(by)
+	local i = math.clamp(GD.I + by, 1, #GD.Steps)
+	if i == GD.I then return end
+	GD.C.NoteKeep()
+	App.Planner.W.EndLabel()
+	GD.I = i
+	GD.PickTower()
+	GD.Show(true, by < 0 and "back" or "skip")
+end
+function GD.ClearMarks()
+	if GD.MarkF then pcall(function() GD.MarkF:Destroy() end) end
+	for _, a in ipairs(GD.MarkA or {}) do pcall(function() a:Destroy() end) end
+	GD.MarkF, GD.MarkA, GD.MarkL, GD.MarkSig = nil, nil, nil, nil
+end
+-- the drawings of this step and of the whole guide, and the towers still to come as pictures on their spots (the
+-- next two, or all of them). While you're drawing, the toolbar shows the drawings itself
+function GD.PaintMarks()
+	if not GD.On then return end
+	local st = not GD.Finished and GD.Steps[GD.I] or nil
+	local sig = table.concat({ GD.I, GD.SettledN, tostring(GD.Edit), tostring(Cfg.GuideSpots), tostring(st ~= nil), #AR.Loadout }, "|")
+	if sig == GD.MarkSig then return end
+	GD.ClearMarks()
+	GD.MarkSig = sig
+	if not st then return end
+	local W = App.Planner.W
+	GD.MarkF, GD.MarkA = U.New("Folder", { Name = "Guide", Parent = App.World }), {}
+	GD.MarkL = {}
+	W.To, W.ToFaces = GD.MarkA, GD.MarkL
+	local ok, err = pcall(function()
+		if not GD.Edit then
+			for _, it in ipairs(GD.CleanWorld(GD.Rec) or {}) do
+				if not it.S or it.S >= st.From and it.S <= st.To then W.Draw(GD.MarkF, {}, it) end
+			end
+		end
+		local left = Cfg.GuideSpots and GD.MAX_SPOTS or (GD.Edit and 0 or 2)
+		for i, s in ipairs(GD.Steps) do
+			if left <= 0 then break end
+			if s.K == "place" and i ~= GD.I and GD.Settled[i] == nil and App.IsEquipped(s.Tower) then
+				left -= 1
+				W.Draw(GD.MarkF, {}, { K = "tower", P = { s.Pos.X, s.Pos.Y, s.Pos.Z }, C = 7, N = s.Tower, L = s.Wave and not s.Start and ("Wave " .. s.Wave) or nil })
+			end
+		end
+	end)
+	W.To, W.ToFaces = nil, nil
+	W.Face(GD.MarkL)
+	if not ok then Con.Log("WARN", "guide drawings: " .. tostring(err)) end
 end
 --// ==========================================================
 --// ABILITY KEYS: one key per ability ("EDJ · Encore" on F). The key uses it straight away, no tower to click
@@ -16442,6 +18001,11 @@ G.Wspr = {
 		pcall(AJ.Cancel)   -- a join still pressing the game's menus stops
 		pcall(GD.Stop, true)
 		pcall(App.Unfocus)
+		pcall(GD.Stop, true)
+		pcall(GD.Flush)
+		pcall(App.Planner.W.Close, true)
+		pcall(App.Planner.Close, true)
+		pcall(App.Planner.Flush)
 		pcall(Store.Flush)
 		for _, t in pairs(App.Tags) do pcall(function() t.Gui:Destroy() end) end
 		for _, g in ipairs({ App.Root, App.ToastGui, App.Hud, App.World, App.ABarGui }) do pcall(function() g:Destroy() end) end
@@ -16489,25 +18053,6 @@ On(S.UserInputService.InputBegan, function(input)
 		if not ok then Con.Log("WARN", "inventory teaching: " .. tostring(err)) end
 	end
 end)
-if not Live.Lobby then
-	-- teaching the map vote: which of the game's buttons you press
-	On(S.UserInputService.InputBegan, function(input)
-		if not App.MV.Teaching then return end
-		local ty = input.UserInputType
-		if ty == Enum.UserInputType.MouseButton1 or ty == Enum.UserInputType.Touch then
-			local ok, err = pcall(App.MV.OnClick, Vector2.new(input.Position.X, input.Position.Y))
-			if not ok then Con.Log("WARN", "map vote: " .. tostring(err)) end
-		end
-	end)
-	-- ...or the E you press at a map screen
-	pcall(function()
-		On(S.ProximityPromptService.PromptTriggered, function(prompt)
-			if not App.MV.Teaching then return end
-			local ok, err = pcall(App.MV.OnPrompt, prompt)
-			if not ok then Con.Log("WARN", "map vote: " .. tostring(err)) end
-		end)
-	end)
-end
 if Live.Lobby then
 	pcall(function() On(LP.OnTeleport, AJ.OnTeleport) end)
 	-- teaching Play Group step by step: which of the game's buttons you press
@@ -16521,11 +18066,6 @@ if Live.Lobby then
 	end)
 	AJ.Reset()
 	pcall(App.LobbyTick)
-	-- Auto was switched off (maybe in an older Wspr) but what it switched on is still on: off too, no join by itself
-	if not Cfg.AutoPlay and (Cfg.FarmOn or (Cfg.JoinFollowAuto and Cfg.AutoJoin)) and App.FarmOff() then
-		task.delay(1, function() App.Flash("Auto is off, so auto join is off too. Press Auto on a strategy to farm again.", T.Sub) end)
-	end
-	if Cfg.FarmOn and App.EQ.WillFix(App.EQ.AutoRecs()) and (App.EQ.Readable() or not App.EQ.RecentlyOK(App.EQ.AutoRecs())) then task.spawn(function() App.EQ.Report(App.EQ.Fix(App.EQ.AutoRecs())) end) end
 	if Cfg.AutoJoin and AJ.Get(Cfg.JoinPick) then
 		task.delay(1, function() App.Flash("Auto join: " .. Cfg.JoinPick .. " in " .. (tonumber(Cfg.JoinDelay) or 10) .. "s. Cancel is on the Auto join page.", T.Accent) end)
 	end
@@ -16542,8 +18082,10 @@ if not Live.Lobby then
 	task.delay(1.5, function() if Live.Alive then Hash.DeepScan(true) end end)
 	task.spawn(function() if Live.Alive then AR.ScanLoadout() end end)
 	task.spawn(UQ.Loop)
-	task.spawn(SR.PlayLoop)
-	task.spawn(SR.AutoPlayLoop)
+end
+if Store.WasFarming then
+	Store.Save()
+	task.delay(2, function() App.Flash("Wspr no longer plays strategies by itself, so auto join and back to lobby are off. Use Guide on a strategy instead.", T.Sub) end)
 end
 Live.Booted = true
 G.WsprBooting = nil
