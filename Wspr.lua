@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.21.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.21.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -11260,7 +11260,14 @@ function PL.Load()
 end
 -- something changed: saved a second later, and at once when the editor or Wspr closes
 function PL.Touch(plan)
-	if plan then plan.Updated = os.date("%Y-%m-%d %H:%M") end
+	if plan then
+		plan.Updated = os.date("%Y-%m-%d %H:%M")
+		-- a drawing started empty joins your plans with the first thing on it
+		if plan.Loose then
+			plan.Loose = nil
+			if not table.find(PL.Plans, plan) then table.insert(PL.Plans, 1, plan) end
+		end
+	end
 	PL.Dirty = true
 	if PL.Saving then return end
 	PL.Saving = true
@@ -14128,11 +14135,11 @@ function W.Close(again)
 	if not again then PL.Sig = nil end
 	if guide and GD.Edit then GD.SetEdit(false, true) end   -- closed by something else
 end
--- the plan to use on a map: a starred one first, else the newest (drawn: only one with drawings for the real map)
-function W.PlanFor(map, drawn)
+-- the plan to continue on a map: a starred one first, else the newest
+function W.PlanFor(map)
 	local first
 	for _, p in ipairs(PL.Plans) do
-		if App.Maps.Norm(p.Map) == App.Maps.Norm(map) and (not drawn or #(p.World or {}) > 0) then
+		if App.Maps.Norm(p.Map) == App.Maps.Norm(map) then
 			if p.Star then return p end
 			first = first or p
 		end
@@ -14164,22 +14171,32 @@ function W.KeyHide()
 		App.Flash("Drawings hidden. Press " .. tostring(Cfg.KeyHide) .. " again to show them.", T.Sub)
 		return
 	end
-	local map = App.Maps.Canon(SR.MapName())
-	local p = map and W.PlanFor(map, true)
-	if not p then App.Flash("No drawings for this map yet", T.Sub) return end
-	W.Open(p, false)
-	App.Flash("Showing the drawings of " .. p.Name, T.Good)
+	App.Flash("No drawings on the map. Press In match on a plan (Planner page) to put its drawings there.", T.Sub)
 end
--- "Start drawing" on the page: the starred or newest plan for this map, or a new one
+-- "Start drawing": always an empty map. What was on it is saved, and only comes back when it's picked
 function W.Start()
 	PL.Load()
-	local now = App.Maps.Canon(SR.MapName())
-	local map = now or PL.PickMap
+	local map = App.Maps.Canon(SR.MapName()) or PL.PickMap
 	if not map then App.Flash("Couldn't read which map this is: pick it below first", T.Warn) return end
-	local p = W.PlanFor(map)
-	if p then W.Open(p, true) return end
 	if #PL.Plans >= PL.MAX_PLANS then App.Flash("You have " .. PL.MAX_PLANS .. " plans already: delete one first", T.Warn) return end
-	W.Open(PL.New(map, table.find(PL.TEAMS, PL.PickTeam) or 1, ""), true)
+	local plan = PL.New(map, table.find(PL.TEAMS, PL.PickTeam) or 1, "")
+	-- not in your plans until something is on it, so looking around leaves no empty ones behind
+	table.remove(PL.Plans, table.find(PL.Plans, plan))
+	plan.Loose = true
+	W.Open(plan, true)
+end
+-- "Continue": the plan on the map now, else the starred or newest one for this map
+function W.Last()
+	if W.Up() and not W.Plan.Guide then return W.Plan end
+	local map = App.Maps.Canon(SR.MapName())
+	return map and W.PlanFor(map) or nil
+end
+function W.Continue()
+	PL.Load()
+	local p = W.Last()
+	if not p then App.Flash("No plan for this map yet", T.Sub) return end
+	W.Open(p, true)
+	App.Flash("Continuing " .. p.Name, T.Good)
 end
 
 -- ---------- the page: a new plan, and the ones you have ----------
@@ -14194,8 +14211,9 @@ do
 	if not Live.Lobby then
 		local here = U.Panel(sc, 0, 10)
 		U.Section(here, "In this match", 0, nil, "A toolbar opens over the match: click corners on the ground to mark an area or draw a shape, and add circles, arrows, text and towers. Your drawings stay on the map while you play, with the plan's written steps beside them. Only you see them; a friend gets them with the plan's code. Nothing is placed or sent to the game.")
-		local _, slot = U.OptionRow(here, "Draw on the real map", "Uses your starred plan for this map, else the newest one.", 1, 130)
-		U.Button(slot, "Start drawing", "primary", function() PL.W.Start() end, 120)
+		local _, slot = U.OptionRow(here, "Draw on the real map", "Start drawing begins with an empty map. Continue opens your starred or newest plan for this map.", 1, 220)
+		PL.ContB = U.Button(slot, "Continue", nil, function() PL.W.Continue() end, 90, 1)
+		U.Button(slot, "Start drawing", "primary", function() PL.W.Start() end, 120, 2)
 	end
 	local new = U.Panel(sc, 1, 10)
 	U.Section(new, "New plan", 0)
@@ -14279,6 +14297,7 @@ App.PageUpdate.Planner = function()
 		local now = not Live.Lobby and App.Maps.Canon(SR.MapName())
 		PL.ChooseMap(now or (PL.Plans[1] and App.Maps.Canon(PL.Plans[1].Map)) or "Oil Rig")
 	end
+	if PL.ContB then PL.ContB.Visible = PL.W.Last() ~= nil end
 	local keys = {}
 	for i, p in ipairs(PL.Plans) do keys[i] = p.Id .. p.Name .. p.Updated .. #p.Items .. PL.ModeText(p) .. #(p.World or {}) .. (p.Text and "t" or "") .. (p.Star and "*" or "") end
 	local sig = table.concat(keys, "|") .. "|" .. PL.ListF.AbsoluteSize.X .. "|" .. tostring((App.HereMap()))

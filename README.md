@@ -51,6 +51,15 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.21.1
+Old drawings only open when you pick them.
+
+**Changed**
+- **Start drawing** (and its shortcut key) always begins with an empty map. Before, it opened your last plan for that map, drawings and all.
+- **Continue**, next to it, opens your starred or newest plan for the map. **In match** on any plan still puts that one on the map.
+- The show / hide drawings key only hides and shows what's on the map now. It no longer opens a saved plan by itself.
+- A drawing joins your plans once something is on it, so starting and stopping leaves no empty plans behind.
+
 ### 1.21.0
 Everyday things made easier.
 
