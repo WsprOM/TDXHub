@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.22.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.22.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -526,6 +526,11 @@ U.ICONS = {
 	record = { { "r", 3, 3, 10, 10, 9 } },
 	close = { { "l", 3, 3, 10, 10, "\\", 1.7 }, { "l", 3, 3, 10, 10, "/", 1.7 } },
 	min = { { "r", 3, 7.2, 10, 1.6, 1 } },
+	-- the two halves of the signs on the corner buttons (U.CORNER)
+	fold = { { "l", 2.8, 2.4, 6, 6, "\\", 1.8 }, { "l", 7.2, 2.4, 6, 6, "/", 1.8 } }, floor = { { "r", 3.8, 11.3, 8.4, 1.8, 1 } },
+	tl = { { "r", 2.2, 2.2, 6.8, 1.9, 1 }, { "r", 2.2, 2.2, 1.9, 6.8, 1 } }, br = { { "r", 7, 11.9, 6.8, 1.9, 1 }, { "r", 11.9, 7, 1.9, 6.8, 1 } },
+	tlin = { { "r", 0.8, 4.6, 5.8, 1.9, 1 }, { "r", 4.7, 0.8, 1.9, 5.8, 1 } }, brin = { { "r", 9.4, 9.4, 5.8, 1.9, 1 }, { "r", 9.4, 9.4, 1.9, 5.8, 1 } },
+	blade = { { "l", 3, 3, 10, 10, "\\", 2 } }, blade2 = { { "l", 3, 3, 10, 10, "/", 2 } },
 	max = { { "o", 3.6, 3.6, 8.8, 8.8, 2.5, 1.5 } },
 	restore = { { "o", 2.8, 5.4, 7.8, 7.8, 2, 1.5 }, { "r", 5.6, 2.2, 7.6, 1.5, 1 }, { "r", 12, 2.2, 1.5, 7.8, 1 } },
 	plus = { { "r", 7.2, 3, 1.6, 10, 1 }, { "r", 3, 7.2, 10, 1.6, 1 } },
@@ -626,9 +631,9 @@ function U.Hint(b, text)
 		U.HintFor = nil
 		if U.HintF then U.HintF.Visible = false end
 	end
-	b.MouseEnter:Connect(function()
+	local function show(wait)
 		U.HintFor = b
-		task.delay(0.25, function()
+		task.delay(wait, function()
 			if U.HintFor ~= b or not (b.Parent and App.ToastGui and App.ToastTop) or b.AbsoluteSize.X <= 0 then return end
 			local f = U.HintF
 			if not (f and f.Parent) then
@@ -649,10 +654,12 @@ function U.Hint(b, text)
 			f.Visible = true
 			U.Tween(f, 0.16, { Position = UDim2.fromOffset(x, y) })
 		end)
-	end)
+	end
+	b.MouseEnter:Connect(function() show(0.25) end)
 	b.MouseLeave:Connect(away)
 	b.MouseButton1Down:Connect(away)
 	b.AncestryChanged:Connect(function() if not b.Parent then away() end end)
+	return function() show(0) end, away   -- to show it without the mouse
 end
 function U.Short(n)
 	n = tonumber(n)
@@ -8224,40 +8231,85 @@ function U.Button(parent, text, kind, cb, width, order, only)
 	if only then U.Hint(b, function() return b.Text end) end
 	return b
 end
--- the small round-cornered buttons in a corner: minimise, bigger, close (red under the mouse)
+-- the buttons in a corner: minimise, bigger, close. Each is a small round planet with a bright arc round it, like the
+-- rings on the loading screen, in its own colour. Under the mouse the arc flies a lap with a moon in front, the button
+-- fills with light and its sign moves: the arrow drops, the corners spread, the blades of the x spin.
+-- the signs are two parts on a 16 grid, each with where it goes under the mouse (x, y) and how far it turns
+U.CORNER = {
+	min = { { "fold", 0, 1.6, 0 }, { "floor", 0, 0.6, 0 } },
+	max = { { "tl", -1.3, -1.3, 0 }, { "br", 1.3, 1.3, 0 } },
+	restore = { { "tlin", 0.7, 0.7, 0 }, { "brin", -0.7, -0.7, 0 } },
+	close = { { "blade", 0, 0, 180 }, { "blade2", 0, 0, 180 } },
+}
 function U.CornerButton(parent, kind, w, h, cb, props)
 	props = props or {}
-	props.Class, props.Parent, props.Text = "TextButton", parent, ""
-	props.BackgroundColor3, props.BackgroundTransparency, props.Size = T.White, 0.95, UDim2.fromOffset(w, h)
-	props.ClipsDescendants = true
+	props.Class, props.Parent, props.Text, props.TextTransparency = "TextButton", parent, props.Text or "", 1
+	props.BackgroundColor3, props.BackgroundTransparency, props.Size = T.White, 1, UDim2.fromOffset(w, h)
 	local b = U.Text(props)
-	U.Corner(8).Parent = b
-	local st = U.Stroke(0.92)
-	st.Parent = b
-	local box, setIcon = nil, nil
-	local hover = false
+	local z, mid, full, round = b.ZIndex, Vector2.new(0.5, 0.5), UDim2.fromScale(1, 1), UDim.new(1, 0)
+	-- the planet; it dips when you press
+	local orb = U.Frame({ Parent = b, Name = "Orb", AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = full, BackgroundTransparency = 0.86, ZIndex = z })
+	U.New("UICorner", { Parent = orb, CornerRadius = round })
+	U.New("UIGradient", { Parent = orb, Rotation = 60, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(120, 120, 150)) })
+	local press = U.New("UIScale", { Parent = orb, Scale = 1 })
+	local ring = U.New("UIStroke", { Parent = orb, Thickness = 1.6, Transparency = 0 })
+	local base = kind == "close" and 330 or kind == "min" and 210 or 90
+	local arc = U.New("UIGradient", { Parent = ring, Rotation = base, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.34, 0.2), NumberSequenceKeypoint.new(0.66, 0.82), NumberSequenceKeypoint.new(1, 0.86) }) })
+	-- the moon sits on the edge of a square that turns round the planet
+	local path = U.Frame({ Parent = orb, Name = "Path", AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = full, SizeConstraint = Enum.SizeConstraint.RelativeYY, ZIndex = z + 1 })
+	local moon = U.Frame({ Parent = path, AnchorPoint = mid, Position = UDim2.new(0.5, 0, 0, -1), Size = UDim2.fromOffset(6, 6), BackgroundColor3 = T.White, BackgroundTransparency = 1, ZIndex = z + 1 })
+	U.New("UICorner", { Parent = moon, CornerRadius = round })
+	local sign = U.Frame({ Parent = orb, Name = "Sign", AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(14, 14), ZIndex = z + 1 })
+	local parts = {}
+	local hover, armed = false, 0
+	local function tone() return kind == "close" and T.Bad or kind == "min" and T.Info or T.AccentHi end
 	local function paint(animate)
-		local bad = kind == "close"
-		local c = hover and (bad and T.White or T.Text) or T.Sub
-		setIcon(c)
-		U.Look(b, { BackgroundColor3 = hover and (bad and Color3.fromRGB(232, 45, 64) or T.Accent) or T.White, BackgroundTransparency = hover and (bad and 0 or 0.72) or 0.95 }, animate)
-		U.Look(st, { Color = hover and (bad and Color3.fromRGB(255, 130, 140) or T.AccentHi) or T.White, Transparency = hover and 0.4 or 0.92 }, animate)
-		-- the x turns a quarter, the others grow a little
-		if animate then U.Tween(box, 0.3, { Rotation = (hover and bad) and 90 or 0 }, Enum.EasingStyle.Back) end
+		local c, hot = tone(), hover or armed > 0
+		U.Look(orb, { BackgroundColor3 = c, BackgroundTransparency = armed > 0 and 0 or hover and 0.35 or 0.86 }, animate)
+		U.Look(ring, { Color = hot and c:Lerp(T.White, 0.35) or c }, animate)
+		for i, p in ipairs(parts) do
+			-- one half in the button's colour, the other white
+			p.Set(hot and T.White or i == 1 and T.Text or c:Lerp(T.White, 0.25))
+			U.Tween(p.F, animate and 0.32 or 0, { Position = UDim2.fromScale(0.5 + (hot and p.D[2] or 0) / 16, 0.5 + (hot and p.D[3] or 0) / 16), Rotation = hot and p.D[4] or 0 }, Enum.EasingStyle.Back)
+		end
+	end
+	-- the arc and the moon fly one lap
+	local function lap(seconds)
+		if Cfg.Motion == false then return end
+		arc.Rotation, path.Rotation = base, base - 20
+		U.Tween(arc, seconds, { Rotation = base + 360 })
+		U.Tween(path, seconds, { Rotation = base + 340 })
+		if b.AbsoluteSize.X <= b.AbsoluteSize.Y * 1.3 then
+			moon.BackgroundTransparency = 0
+			U.Tween(moon, seconds, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		end
 	end
 	local function set(k)
 		kind = k
-		if box then box:Destroy() end
-		box, setIcon = U.Icon(b, k, 14, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = b.ZIndex })
+		for _, p in ipairs(parts) do p.F:Destroy() end
+		parts = {}
+		for i, d in ipairs(U.CORNER[k]) do
+			local f, c = U.Icon(sign, d[1], 14, { AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), ZIndex = z + 1 })
+			f.Size = full
+			parts[i] = { F = f, Set = c, D = d }
+		end
 		paint(false)
 	end
-	box, setIcon = U.Icon(b, kind, 14, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = b.ZIndex })
+	set(kind)
 	Theme.Paint(b, paint)
-	b.MouseEnter:Connect(function() hover = true paint(true) end)
-	b.MouseLeave:Connect(function() hover = false paint(true) end)
-	b.MouseButton1Down:Connect(function(x) U.Ripple(b, x, T.White) end)
+	b.MouseEnter:Connect(function() hover = true paint(true) lap(0.7) end)
+	b.MouseLeave:Connect(function() hover = false U.Tween(press, 0.2, { Scale = 1 }) paint(true) end)
+	b.MouseButton1Down:Connect(function() U.Tween(press, 0.1, { Scale = 0.84 }, Enum.EasingStyle.Quad) end)
+	b.MouseButton1Up:Connect(function() U.Tween(press, 0.35, { Scale = 1 }, Enum.EasingStyle.Back) end)
 	b.MouseButton1Click:Connect(function() U.Safe("window button " .. kind, cb) end)
-	return b, set, function() return box end
+	-- arm: it glows for as long as a second click counts
+	local function arm(seconds)
+		armed += 1
+		paint(true)
+		lap(0.6)
+		task.delay(seconds, function() armed -= 1 if b.Parent then paint(true) end end)
+	end
+	return b, set, function() return sign end, arm
 end
 -- a switch you slide: the knob leans the way it's going, with a small spring at the end
 function U.Switch(parent, on, cb, small)
@@ -8866,18 +8918,25 @@ App.DustBuild()
 --// WINDOW BUTTONS (minimise, maximise, close: top right) + BRAND
 --// ----------------------------------------------------------
 App.QuitArmed = 0
-App.WinBtns = U.Frame({ Parent = App.TitleBar, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 9), Size = UDim2.fromOffset(3 * 34 + 2 * 6, 26), ZIndex = 6 })
-U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = App.WinBtns
-App.MinBtn, App.SetMinIcon, App.MinBox = U.CornerButton(App.WinBtns, "min", 34, 26, function() App.Minimize() end, { LayoutOrder = 1, ZIndex = 7 })
-App.MaxBtn, App.SetMaxIcon = U.CornerButton(App.WinBtns, Cfg.Zoomed and "restore" or "max", 34, 26, function() App.SetZoom(not Cfg.Zoomed) end, { LayoutOrder = 2, ZIndex = 7 })
-App.CloseBtn = U.CornerButton(App.WinBtns, "close", 34, 26, function()
+App.WinBtns = U.Frame({ Parent = App.TitleBar, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -15, 0, 10), Size = UDim2.fromOffset(3 * 26 + 2 * 9, 26), ZIndex = 6 })
+-- the glass dock they sit in
+App.WinDock = U.Frame({ Parent = App.TitleBar, BackgroundColor3 = T.White, BackgroundTransparency = 0.955, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -9, 0, 5), Size = UDim2.fromOffset(108, 36), ZIndex = 5 })
+U.Corner(UDim.new(1, 0)).Parent = App.WinDock
+U.Stroke(0.92).Parent = App.WinDock
+U.List(Enum.FillDirection.Horizontal, 9, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = App.WinBtns
+App.MinBtn, App.SetMinIcon, App.MinBox = U.CornerButton(App.WinBtns, "min", 26, 26, function() App.Minimize() end, { LayoutOrder = 1, ZIndex = 7 })
+App.MaxBtn, App.SetMaxIcon = U.CornerButton(App.WinBtns, Cfg.Zoomed and "restore" or "max", 26, 26, function() App.SetZoom(not Cfg.Zoomed) end, { LayoutOrder = 2, ZIndex = 7 })
+local armClose
+App.CloseBtn, App.SetCloseIcon, App.CloseBox, armClose = U.CornerButton(App.WinBtns, "close", 26, 26, function()
 	if os.clock() - App.QuitArmed < 2.5 then G.Wspr.Unload() return end
 	App.QuitArmed = os.clock()
-	App.Flash("Click × again to quit Wspr (or press " .. Cfg.UnloadKey .. ")", T.Bad)
+	armClose(2.5)   -- it stays lit while a second click counts
+	App.CloseHint()
+	task.delay(2.5, App.CloseHintAway)
 end, { LayoutOrder = 3, ZIndex = 7 })
 U.Hint(App.MinBtn, "Minimise")
 U.Hint(App.MaxBtn, function() return Cfg.Zoomed and "Smaller" or "Bigger" end)
-U.Hint(App.CloseBtn, "Quit Wspr")
+App.CloseHint, App.CloseHintAway = U.Hint(App.CloseBtn, function() return os.clock() - App.QuitArmed < 2.5 and "Click again to quit, or press " .. Cfg.UnloadKey or "Quit Wspr" end)
 -- Larger minimise: a wider button with a thicker dash, and a handle in the middle of the top bar that
 -- lights up under the mouse ("Click to minimise")
 App.TopHandle = U.Frame({ Parent = App.TitleBar, BackgroundColor3 = T.White, BackgroundTransparency = 0.8, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(56, 5), Visible = false, ZIndex = 6 })
@@ -8895,10 +8954,11 @@ function App.ApplyBigMin(animate)
 	local big = Cfg.BigMinimize and true or false
 	local q, o = Enum.EasingStyle.Quint, Enum.EasingDirection.Out
 	local t = animate and 0.2 or 0
-	local bw = big and 64 or 34
-	App.WinBtns.Size = UDim2.fromOffset(bw + 34 + 34 + 2 * 6, 26)
+	local bw = big and 64 or 26
+	App.WinBtns.Size = UDim2.fromOffset(bw + 26 + 26 + 2 * 9, 26)
+	U.Tween(App.WinDock, t, { Size = UDim2.fromOffset(bw + 82, 36) }, q, o)
 	U.Tween(App.MinBtn, t, { Size = UDim2.fromOffset(bw, 26) }, q, o)
-	U.Tween(App.MinBox(), t, { Size = UDim2.fromOffset(big and 26 or 14, big and 20 or 14) }, q, o)
+	U.Tween(App.MinBox(), t, { Size = UDim2.fromOffset(big and 18 or 14, big and 18 or 14) }, q, o)
 	App.TopHandle.Visible, App.TopHint.Visible = big, big
 	if not big then App.TopHint.TextTransparency = 1 end
 end
@@ -9886,12 +9946,7 @@ U.Line(App.InspPane, true, { BackgroundTransparency = 0.92 })
 App.InspScroll = U.Scroll(App.InspPane, { Position = UDim2.fromOffset(1, 0), Size = UDim2.new(1, -1, 1, 0) })
 U.Pad(16, 16, 18, 16).Parent = App.InspScroll
 U.List(Enum.FillDirection.Vertical, 12).Parent = App.InspScroll
-App.InspX = U.Text({
-	Class = "TextButton", Parent = App.InspPane, Text = "×", Font = T.Bold, TextSize = 16, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center,
-	BackgroundColor3 = T.Raised, BackgroundTransparency = 0, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 12), Size = UDim2.fromOffset(24, 24), ZIndex = 3, TextTruncate = Enum.TextTruncate.None,
-})
-U.Corner(UDim.new(1, 0)).Parent = App.InspX
-App.InspX.MouseButton1Click:Connect(function() App.CloseInspector() end)
+App.InspX = U.CornerButton(App.InspPane, "close", 22, 22, function() App.CloseInspector() end, { Text = "×", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -13, 0, 13), ZIndex = 3 })
 
 function App.SetSplit(open)
 	local was = App.InspPane.Visible
@@ -14330,11 +14385,10 @@ function W.Card()
 	local nh = U.TextHeight(plan.Name, 13, T.Bold, width - 62)
 	U.Text({ Parent = head, Text = plan.Name, Font = T.Bold, TextSize = 13, TextWrapped = true, Position = UDim2.fromOffset(16, 10), Size = UDim2.fromOffset(width - 62, nh + 1) })
 	local function small(text, x, cb)
-		local b = U.Button(head, text, "ghost", cb, 28)
-		b.Position = UDim2.new(1, x, 0, 4)
+		U.CornerButton(head, text == "×" and "close" or text == "+" and "max" or "min", 22, 22, cb, { Text = text, Position = UDim2.new(1, x, 0, 8), ZIndex = 3 })
 	end
-	small(W.Small and "+" or "–", -66, function() W.Small = not W.Small W.Card() end)
-	small("×", -36, function()
+	small(W.Small and "+" or "–", -64, function() W.Small = not W.Small W.Card() end)
+	small("×", -34, function()
 		local edit = W.Edit
 		W.Close()
 		if edit then W.Window() end
@@ -18429,8 +18483,8 @@ function GD.BuildUI()
 	U.New("UIGradient", { Parent = ttl, Color = ColorSequence.new(T.AccentHi, T.Info) })
 	C.Name = U.Text({ Parent = card, Text = GD.Title, Font = T.Regular, TextSize = 11, TextColor3 = T.Sub, Position = UDim2.fromOffset(48, 25), Size = UDim2.new(1, -126, 0, 13), ZIndex = 12 })
 	C.Count = U.Text({ Parent = card, Text = "", Font = T.Bold, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(48 + U.TextWidth("GUIDE", 13, T.Black) + 9, 10), Size = UDim2.fromOffset(90, 14), ZIndex = 12 })
-	U.CornerButton(card, "close", 26, 24, function() GD.Stop() App.Flash("Guide closed", T.Sub) end, { Name = "Close", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 11), ZIndex = 12 })
-	C.Fold, C.SetFold = U.CornerButton(card, Cfg.GuideSmall and "max" or "min", 26, 24, function() GD.SetSmall(not Cfg.GuideSmall) end, { Name = "Fold", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -43, 0, 11), ZIndex = 12 })
+	U.CornerButton(card, "close", 24, 24, function() GD.Stop() App.Flash("Guide closed", T.Sub) end, { Name = "Close", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 11), ZIndex = 12 })
+	C.Fold, C.SetFold = U.CornerButton(card, Cfg.GuideSmall and "max" or "min", 24, 24, function() GD.SetSmall(not Cfg.GuideSmall) end, { Name = "Fold", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -44, 0, 11), ZIndex = 12 })
 	U.Hint(C.Fold, function() return Cfg.GuideSmall and "Show everything" or "Just the step" end)
 	-- progress
 	local track = U.Frame({ Parent = card, BackgroundColor3 = T.Raised, BackgroundTransparency = 0, Position = UDim2.fromOffset(14, 46), Size = UDim2.new(1, -28, 0, 5), ZIndex = 11 })

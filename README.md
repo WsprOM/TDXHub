@@ -53,6 +53,16 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.22.2
+New window buttons.
+
+**New**
+- **Minimise, bigger and close are little planets:** round, each with a glowing arc like the rings on the loading screen, and each in its own colour (blue, purple, red). Under the mouse the arc flies a lap with a small moon, the button lights up and its sign moves. They sit together in a glass dock.
+- The guide card, the plan card in a match and the tower details have the same buttons.
+
+**Changed**
+- **Quitting with the close button:** after the first click it stays lit red and "Click again to quit" shows right under it, for as long as the second click counts. Before, that message was a pop-up that could cover the button on small screens.
+
 ### 1.22.1
 Faster loading, a lighter background, and no more moving squares.
 
