@@ -53,6 +53,19 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.22.1
+Faster loading, a lighter background, and no more moving squares.
+
+**Fixed**
+- **Moving squares** behind the logo while loading and behind the window: they were meant to be soft round lights. They're gone.
+
+**Changed**
+- **Loading is quicker:** the loading screen no longer waits a moment when Wspr is already done, and nothing on it slows the loading down. The 5 seconds right after you join are still there, so the game can load first.
+- **The loading logo is round** and sits inside its rings.
+- **The moving background is much lighter:** fewer dots that only drift. They no longer follow your mouse or draw lines, and they stand still while the game runs slowly.
+- The light round the window's edge stays still.
+- The logo fills the whole minimised square.
+
 ### 1.22.0
 A new look.
 

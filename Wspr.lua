@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.22.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.22.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -899,157 +899,111 @@ end
 --// ==========================================================
 --// LOADING SCREEN: a small card while Wspr waits for the game and builds its window. It never blocks a click
 --// ==========================================================
-App.Boot = { P = 0, To = 0 }
+App.Boot = {}
 function App.Boot.Open()
 	if Cfg.Intro == false then return end
 	local B = App.Boot
 	local host = App.Parent()
 	for _, o in ipairs(host:GetChildren()) do if o.Name == "WsprLoad" then pcall(function() o:Destroy() end) end end
 	local gui = U.New("ScreenGui", { Name = "WsprLoad", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 65 })
-	B.Gui, B.At, B.Said = gui, os.clock(), os.clock()
-	local W, H = 320, 288
+	B.Gui, B.At, B.Said, B.Slept = gui, os.clock(), os.clock(), 0
+	local W, H = 300, 268
 	local mid = Vector2.new(0.5, 0.5)
 	local round = UDim.new(1, 0)
-	-- the card
+	-- it turns by itself: the engine does it, no script runs while Wspr is loading
+	local function spin(g, seconds, way)
+		if Cfg.Motion == false then return end
+		pcall(function() S.TweenService:Create(g, TweenInfo.new(seconds, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = g.Rotation + 360 * way }):Play() end)
+	end
 	local card = U.Frame({ Parent = gui, BackgroundColor3 = T.White, BackgroundTransparency = 0.05, AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(W, H) })
 	U.New("UICorner", { Parent = card, CornerRadius = UDim.new(0, 20) })
 	U.New("UIGradient", { Parent = card, Rotation = T.GlassAngle or 90, Color = T.GlassSeq() })
-	local edge = U.New("UIStroke", { Parent = card, Color = T.White, Thickness = 1.5, Transparency = 0 })
-	local edgeG = U.New("UIGradient", { Parent = edge, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, T.Accent), ColorSequenceKeypoint.new(0.5, T.Info), ColorSequenceKeypoint.new(1, T.Accent) }),
-		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.5, 0.85), NumberSequenceKeypoint.new(1, 0.95) }) })
-	local pop = U.New("UIScale", { Parent = card, Scale = 0.8 })
-	-- everything on it fades as one piece
-	local inner = U.New("CanvasGroup", { Parent = card, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), GroupTransparency = 1, ZIndex = 2 })
-	U.New("UICorner", { Parent = inner, CornerRadius = UDim.new(0, 20) })
-	-- sparks drifting up
-	local sparks = {}
-	for i = 1, 16 do
-		local z = 2 + i % 3
-		local f = U.Frame({ Parent = inner, BackgroundColor3 = i % 3 == 0 and T.Info or T.AccentHi, BackgroundTransparency = 1, AnchorPoint = mid, Size = UDim2.fromOffset(z, z), ZIndex = 1 })
-		U.New("UICorner", { Parent = f, CornerRadius = round })
-		sparks[i] = { F = f, X = math.random(), Y = math.random(), V = 0.06 + math.random() * 0.12, Ph = math.random() * 6 }
-	end
-	-- the logo, with light behind it and two arcs turning round it
-	local cy = 102
-	local halo = U.New("ImageLabel", { Parent = inner, BackgroundTransparency = 1, Image = "rbxassetid://6014261993", ImageColor3 = T.Accent, ImageTransparency = 0.55, AnchorPoint = mid, Position = UDim2.fromOffset(W / 2, cy), Size = UDim2.fromOffset(210, 210), ZIndex = 1 })
-	local rings = {}
-	for i, r in ipairs({ { 116, 3, T.AccentHi, 190 }, { 94, 2, T.Info, -250 } }) do
+	local edge = U.New("UIStroke", { Parent = card, Color = T.White, Thickness = 1.2, Transparency = 0.86 })
+	local pop = U.New("UIScale", { Parent = card, Scale = 0.92 })
+	local inner = U.Frame({ Parent = card, Size = UDim2.fromScale(1, 1), ZIndex = 2 })
+	-- the logo is round and fills the ring, so no square shows. Two arcs turn round it
+	local cy = 96
+	for i, r in ipairs({ { 118, 3, T.AccentHi, 1.7, 1 }, { 100, 2, T.Info, 2.6, -1 } }) do
 		local f = U.Frame({ Parent = inner, AnchorPoint = mid, Position = UDim2.fromOffset(W / 2, cy), Size = UDim2.fromOffset(r[1], r[1]), ZIndex = 2 })
 		U.New("UICorner", { Parent = f, CornerRadius = round })
-		U.New("UIStroke", { Parent = f, Color = r[3], Thickness = 1, Transparency = 0.85 })
-		local a = U.Frame({ Parent = f, Size = UDim2.fromScale(1, 1), ZIndex = 2 })
-		U.New("UICorner", { Parent = a, CornerRadius = round })
-		local st = U.New("UIStroke", { Parent = a, Color = r[3], Thickness = r[2], Transparency = 0 })
-		local g = U.New("UIGradient", { Parent = st, Rotation = i * 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.3, 0.15), NumberSequenceKeypoint.new(0.62, 1), NumberSequenceKeypoint.new(1, 1) }) })
-		rings[i] = { G = g, V = r[4], F = f }
+		local st = U.New("UIStroke", { Parent = f, Color = r[3], Thickness = r[2], Transparency = 0 })
+		local g = U.New("UIGradient", { Parent = st, Rotation = i * 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.3, 0.15), NumberSequenceKeypoint.new(0.62, 0.92), NumberSequenceKeypoint.new(1, 0.92) }) })
+		spin(g, r[4], r[5])
 	end
-	-- a comet on the outer ring
-	local comet = {}
-	for i = 1, 9 do
-		local z = math.max(2, 8 - i * 0.7)
-		local f = U.Frame({ Parent = inner, BackgroundColor3 = i < 3 and T.White or T.AccentHi, BackgroundTransparency = (i - 1) / 9.5, AnchorPoint = mid, Size = UDim2.fromOffset(z, z), ZIndex = 4 })
-		U.New("UICorner", { Parent = f, CornerRadius = round })
-		comet[i] = f
-	end
-	local spot = U.Frame({ Parent = inner, AnchorPoint = mid, Position = UDim2.fromOffset(W / 2, cy), Size = UDim2.fromOffset(64, 64), ZIndex = 3 })
-	local logoZ = U.New("UIScale", { Parent = spot, Scale = 0.3 })
-	U.Logo(spot, 64)
+	local logo = U.Logo(inner, 88, { AnchorPoint = mid, Position = UDim2.fromOffset(W / 2, cy), ZIndex = 3 })
+	for _, o in ipairs(logo:GetDescendants()) do if o:IsA("UICorner") then o.CornerRadius = round end end
 	-- W S P R, one letter after the other
-	local letters, gap = {}, 34
 	for i = 1, 4 do
-		local ch = string.sub("WSPR", i, i)
-		letters[i] = U.Text({ Parent = inner, Text = ch, Font = T.Black, TextSize = 24, TextColor3 = T.Text, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(W / 2 + (i - 2.5) * gap, 194), Size = UDim2.fromOffset(40, 28), TextTruncate = Enum.TextTruncate.None, ZIndex = 3 })
+		local x = W / 2 + (i - 2.5) * 34
+		local l = U.Text({ Parent = inner, Text = string.sub("WSPR", i, i), Font = T.Black, TextSize = 24, TextColor3 = T.Text, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(x, 180), Size = UDim2.fromOffset(40, 28), TextTruncate = Enum.TextTruncate.None, ZIndex = 3 })
+		task.delay(i * 0.05, function() if not B.Ending then U.Tween(l, 0.35, { TextTransparency = 0, Position = UDim2.fromOffset(x, 174) }) end end)
 	end
-	local say = U.Text({ Parent = inner, Text = "Starting", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(16, 222), Size = UDim2.new(1, -32, 0, 16), ZIndex = 3 })
+	local say = U.Text({ Parent = inner, Text = "Starting", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(16, 208), Size = UDim2.new(1, -32, 0, 16), ZIndex = 3 })
 	U.Text({ Parent = inner, Text = VERSION, Font = T.Mono, TextSize = 10, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 12), Size = UDim2.fromOffset(90, 12), ZIndex = 3 })
 	-- the bar
-	local track = U.Frame({ Parent = inner, BackgroundColor3 = T.White, BackgroundTransparency = 0.9, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 252), Size = UDim2.fromOffset(232, 5), ZIndex = 3 })
+	local track = U.Frame({ Parent = inner, BackgroundColor3 = T.White, BackgroundTransparency = 0.9, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 236), Size = UDim2.fromOffset(212, 5), ZIndex = 3 })
 	U.New("UICorner", { Parent = track, CornerRadius = round })
-	local fill = U.Frame({ Parent = track, BackgroundColor3 = T.White, BackgroundTransparency = 0, Size = UDim2.fromScale(0, 1), ZIndex = 4 })
+	local fill = U.Frame({ Parent = track, BackgroundColor3 = T.White, BackgroundTransparency = 0, Size = UDim2.fromScale(0.02, 1), ZIndex = 4 })
 	U.New("UICorner", { Parent = fill, CornerRadius = round })
-	local fillG = U.New("UIGradient", { Parent = fill, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, T.Accent), ColorSequenceKeypoint.new(0.45, T.AccentHi), ColorSequenceKeypoint.new(0.5, T.White), ColorSequenceKeypoint.new(0.55, T.AccentHi), ColorSequenceKeypoint.new(1, T.Info) }) })
+	U.New("UIGradient", { Parent = fill, Color = ColorSequence.new(T.Accent, T.Info) })
 	gui.Parent = host
-	B.Card, B.Inner, B.Say, B.Spot, B.Edge, B.Pop, B.Cy = card, inner, say, spot, edge, pop, cy
-	U.Tween(pop, 0.55, { Scale = 1 }, Enum.EasingStyle.Back)
-	U.Tween(inner, 0.35, { GroupTransparency = 0 }, Enum.EasingStyle.Quad)
-	task.delay(0.12, function() U.Tween(logoZ, 0.7, { Scale = 1 }, Enum.EasingStyle.Back) end)
-	for i, l in ipairs(letters) do
-		task.delay(0.3 + i * 0.09, function() U.Tween(l, 0.5, { TextTransparency = 0, Position = UDim2.fromOffset(W / 2 + (i - 2.5) * gap, 186) }) end)
-	end
-	local t0 = os.clock()
-	B.Conn = On(S.RunService.RenderStepped, function(dt)
-		local t = os.clock() - t0
-		dt = math.min(dt, 0.1)
-		if B.Wait then B.To = math.max(B.To, 0.5 * math.clamp((os.clock() - B.Wait[1]) / B.Wait[2], 0, 1)) end
-		B.P += (B.To - B.P) * math.min(1, dt * 7)
-		fill.Size = UDim2.fromScale(math.clamp(B.P, 0.02, 1), 1)
-		fillG.Offset = Vector2.new((t * 0.9) % 2 - 1, 0)
-		edgeG.Rotation = (t * 70) % 360
-		for _, r in ipairs(rings) do r.G.Rotation = (t * r.V) % 360 end
-		for i, f in ipairs(comet) do
-			local a = t * 3.1 - i * 0.12
-			f.Position = UDim2.fromScale((W / 2 + math.cos(a) * 58) / W, (cy + math.sin(a) * 58) / H)
+	B.Card, B.Inner, B.Say, B.Edge, B.Pop, B.Fill = card, inner, say, edge, pop, fill
+	U.Tween(pop, 0.3, { Scale = 1 }, Enum.EasingStyle.Quad)
+	-- something went wrong while it was loading: don't leave the card behind
+	task.spawn(function()
+		while B.Gui == gui do
+			task.wait(2)
+			if B.Gui == gui and not B.Ending and os.clock() - B.Said > 20 then B.Drop() end
 		end
-		halo.ImageTransparency = 0.55 + 0.15 * math.sin(t * 2.6)
-		for _, s in ipairs(sparks) do
-			s.Y -= s.V * dt
-			if s.Y < 0 then s.Y, s.X = 1, math.random() end
-			s.F.Position = UDim2.fromScale(s.X + 0.02 * math.sin(t * 1.4 + s.Ph), s.Y)
-			s.F.BackgroundTransparency = 1 - 0.7 * math.sin(math.pi * s.Y)
-		end
-		-- something went wrong while it was loading: don't leave the card behind
-		if not B.Ending and os.clock() - B.Said > 20 then B.Drop() end
 	end)
 end
 function App.Boot.Drop()
-	local B = App.Boot
-	if B.Conn then Live.Drop(B.Conn) B.Conn = nil end
-	local gui = B.Gui
-	B.Gui = nil
+	local gui = App.Boot.Gui
+	App.Boot.Gui = nil
 	if gui then pcall(function() gui:Destroy() end) end
 end
--- what it's doing now and how far it is (0 to 1), then a frame's pause so the card keeps moving
+-- the wait right after you join: the bar fills by itself meanwhile
+function App.Boot.Wait(text, seconds)
+	local B = App.Boot
+	if not B.Gui then return end
+	B.Say.Text = text
+	pcall(function() S.TweenService:Create(B.Fill, TweenInfo.new(seconds, Enum.EasingStyle.Linear), { Size = UDim2.fromScale(0.5, 1) }):Play() end)
+end
+-- what it's doing now and how far it is (0 to 1). It only pauses for a frame when the last pause is a while ago
 function App.Boot.Step(text, to)
 	local B = App.Boot
 	if not B.Gui then return end
-	B.Said, B.Wait, B.To = os.clock(), nil, math.max(B.To, to)
-	B.Say.Text = text
-	task.wait()
+	B.Said, B.Say.Text = os.clock(), text
+	U.Tween(B.Fill, 0.2, { Size = UDim2.fromScale(to, 1) }, Enum.EasingStyle.Quad)
+	if os.clock() - B.Slept > 0.1 then
+		task.wait()
+		B.Slept = os.clock()
+	end
 end
--- loaded: the bar fills, a ring bursts from the logo, the card grows into the window. open() shows the window
+-- loaded: the card grows into the window straight away. open() shows the window
 function App.Boot.Done(open)
 	local B = App.Boot
 	if not B.Gui then open(false) return end
-	B.Ending, B.Wait, B.To = true, nil, 1
-	B.Say.Text = "Ready"
-	task.delay(math.max(0.3, 1.5 - (os.clock() - B.At)), function()
-		if not B.Gui then if Live.Alive then open(false) end return end
-		for i = 1, 2 do
-			local r = U.Frame({ Parent = B.Inner, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(160, B.Cy), Size = UDim2.fromOffset(70, 70), ZIndex = 2 })
-			U.New("UICorner", { Parent = r, CornerRadius = UDim.new(1, 0) })
-			local s = U.New("UIStroke", { Parent = r, Color = i == 1 and T.AccentHi or T.White, Thickness = 3, Transparency = 0.1 })
-			task.delay((i - 1) * 0.08, function()
-				U.Tween(r, 0.5, { Size = UDim2.fromOffset(330, 330) })
-				U.Tween(s, 0.5, { Transparency = 1, Thickness = 1 }, Enum.EasingStyle.Quad)
-			end)
-		end
-		task.wait(0.26)
-		if not (B.Gui and Live.Alive) then return end
+	B.Ending = true
+	task.spawn(function()
 		local grow = App.Visible and not App.Minimized and App.Mode == nil
-		U.Tween(B.Inner, 0.2, { GroupTransparency = 1 }, Enum.EasingStyle.Quad)
+		for _, o in ipairs(B.Inner:GetDescendants()) do
+			local p = o:IsA("ImageLabel") and "ImageTransparency" or o:IsA("TextLabel") and "TextTransparency" or o:IsA("UIStroke") and "Transparency" or o:IsA("Frame") and "BackgroundTransparency"
+			if p and o[p] < 1 then U.Tween(o, 0.12, { [p] = 1 }, Enum.EasingStyle.Quad) end
+		end
 		if grow then
 			local p, s = App.WindowRect()
-			U.Tween(B.Card, 0.42, { Position = UDim2.fromOffset(p.X + s.X / 2, p.Y + s.Y / 2), Size = UDim2.fromOffset(s.X, s.Y) })
+			U.Tween(B.Card, 0.26, { Position = UDim2.fromOffset(p.X + s.X / 2, p.Y + s.Y / 2), Size = UDim2.fromOffset(s.X, s.Y) })
 		else
-			U.Tween(B.Pop, 0.3, { Scale = 0.85 }, Enum.EasingStyle.Quad)
+			U.Tween(B.Pop, 0.2, { Scale = 0.9 }, Enum.EasingStyle.Quad)
 		end
-		task.wait(grow and 0.3 or 0.05)
+		task.wait(grow and 0.16 or 0.03)
 		if not Live.Alive then return end
 		open(grow)
 		if not B.Gui then return end
-		U.Tween(B.Card, 0.26, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
-		U.Tween(B.Edge, 0.26, { Transparency = 1 }, Enum.EasingStyle.Quad)
-		task.delay(0.3, B.Drop)
+		U.Tween(B.Card, 0.16, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
+		U.Tween(B.Edge, 0.16, { Transparency = 1 }, Enum.EasingStyle.Quad)
+		task.delay(0.2, B.Drop)
 	end)
 end
 -- give your character and the game's own scripts 5 seconds to load in before Wspr starts. A run in the middle
@@ -1060,10 +1014,7 @@ do
 	if not okL then print("[Wspr] loading screen: " .. tostring(errL)) pcall(App.Boot.Drop) end
 	if not (okT and type(up) == "number" and up > 30) then
 		print("[Wspr] " .. VERSION .. "  ·  starting in 5 seconds")
-		if App.Boot.Gui then
-			App.Boot.Wait = { os.clock(), 5 }
-			App.Boot.Say.Text = "Letting the game load first"
-		end
+		App.Boot.Wait("Letting the game load first", 5)
 		task.wait(5)
 	end
 	App.Boot.Step("Waking up", 0.52)
@@ -8759,9 +8710,6 @@ App.WinEdge = U.New("UIStroke", { Parent = App.Win, Color = T.White, Thickness =
 do
 	local g = U.New("UIGradient", { Parent = App.WinEdge, Rotation = 45, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(0.3, 0.88), NumberSequenceKeypoint.new(0.75, 0.93), NumberSequenceKeypoint.new(1, 0.6) }) })
 	Theme.Bind(g, "Color", function() return ColorSequence.new(T.AccentHi, T.Info) end)
-	if Cfg.Motion ~= false then
-		pcall(function() S.TweenService:Create(g, TweenInfo.new(16, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 405 }):Play() end)
-	end
 end
 App.WinGrad = U.New("UIGradient", { Parent = App.Win, Rotation = 90 })
 Theme.Bind(App.WinGrad, "Color", function() return T.GlassSeq() end)
@@ -8856,9 +8804,10 @@ App.Fit()
 if workspace.CurrentCamera then On(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), App.Fit) end
 
 --// ----------------------------------------------------------
---// MOVING BACKGROUND: slow dots that link up when they come close, and reach for your mouse
+--// MOVING BACKGROUND: a few soft dots that drift up behind the pages. They sit on three sheets and only the sheets
+--// move, a whole pixel at a time, so it's a handful of changes a second however many dots there are
 --// ----------------------------------------------------------
-App.DUST = { Calm = { N = 22, Speed = 7, Links = 20, Rate = 1 / 30 }, Lively = { N = 38, Speed = 16, Links = 40, Rate = 1 / 45 } }
+App.DUST = { Calm = { N = { 5, 4, 3 }, V = { 5, 8, 12 } }, Lively = { N = { 8, 7, 5 }, V = { 12, 20, 30 } } }
 App.DustF = U.Frame({ Parent = App.Content, Name = "Dust", Size = UDim2.fromScale(1, 1), ClipsDescendants = true, ZIndex = 0 })
 App.DustF:SetAttribute("WsprFixed", true)
 -- cards are a little see-through while it moves, so it shows behind them
@@ -8870,107 +8819,46 @@ function App.DustBuild()
 	local set = App.DUST[Cfg.Dust]
 	App.DustF.Visible = set ~= nil
 	if not set then return end
-	local D2 = { Set = set, P = {}, L = {}, Glow = {}, At = 0, T = 0, Slow = 0 }
-	local function dot(size, color)
-		local f = U.Frame({ Parent = App.DustF, BackgroundColor3 = color(), BackgroundTransparency = 0.5, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(size, size), ZIndex = 3 })
-		U.New("UICorner", { Parent = f, CornerRadius = UDim.new(1, 0) })
-		Theme.Bind(f, "BackgroundColor3", color)
-		return f
+	local d = { T = 0, At = 0, Slow = 0 }
+	for i, n in ipairs(set.N) do
+		-- a sheet is twice as high as the window with the same dots in both halves, so it can start over unseen
+		local f = U.Frame({ Parent = App.DustF, Name = "Sheet", Size = UDim2.fromScale(1, 2), ZIndex = i })
+		for k = 1, n do
+			local x, y, z = math.random(), (k - math.random()) / n, 3 + i + k % 2
+			for half = 0, 1 do
+				local o = U.Frame({ Parent = f, BackgroundColor3 = T.AccentHi, BackgroundTransparency = 0.86 - i * 0.1, Position = UDim2.fromScale(x, (y + half) / 2), Size = UDim2.fromOffset(z, z), ZIndex = i })
+				U.New("UICorner", { Parent = o, CornerRadius = UDim.new(1, 0) })
+				Theme.Bind(o, "BackgroundColor3", function() return k % 3 == 0 and T.Info or T.AccentHi end)
+			end
+		end
+		d[i] = { F = f, V = set.V[i], Y = 0 }
 	end
-	-- two big soft lights that wander behind everything
-	for i = 1, 2 do
-		local g = U.New("ImageLabel", { Parent = App.DustF, BackgroundTransparency = 1, Image = U.GLOW_IMG, ImageTransparency = i == 1 and 0.8 or 0.86, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(460, 460), ZIndex = 1 })
-		Theme.Bind(g, "ImageColor3", function() return i == 1 and T.Accent or T.Info end)
-		D2.Glow[i] = g
-	end
-	local w, h = App.WinSize()
-	w -= App.SIDE + 1
-	for i = 1, set.N do
-		local a, v = math.random() * math.pi * 2, set.Speed * (0.5 + math.random())
-		local far = i % 3 == 0
-		D2.P[i] = { X = math.random() * w, Y = math.random() * h, VX = math.cos(a) * v, VY = math.sin(a) * v, Ph = math.random() * 6.3, Base = far and 0.55 or 0.25,
-			F = dot(far and 3 or (i % 7 == 0 and 6 or 4), function() return i % 4 == 0 and T.Info or T.AccentHi end) }
-	end
-	for i = 1, set.Links do
-		local f = U.Frame({ Parent = App.DustF, BackgroundColor3 = T.Accent, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(10, 1), Visible = false, ZIndex = 2 })
-		Theme.Bind(f, "BackgroundColor3", function() return T.Accent end)
-		D2.L[i] = f
-	end
-	App.Dust = D2
-	App.DustStep(0)
+	App.Dust = d
 end
 function App.DustStep(dt)
 	local d = App.Dust
 	if not d then return end
 	d.T += dt
-	local t = d.T
-	local w, h = App.WinSize()
-	w -= App.SIDE + 1
-	-- your mouse, in the background's own pixels
-	local mx, my
-	pcall(function()
-		local m, p, s = S.UserInputService:GetMouseLocation(), App.DustF.AbsolutePosition - App.ToastTop.AbsolutePosition, App.Scale.Scale
-		local x, y = (m.X - p.X) / s, (m.Y - p.Y) / s
-		if x > 0 and y > 0 and x < w and y < h then mx, my = x, y end
-	end)
-	for i, g in ipairs(d.Glow) do
-		g.Position = UDim2.fromScale(0.5 + 0.42 * math.sin(t * 0.11 + i * 2.6), 0.5 + 0.4 * math.cos(t * 0.083 + i * 1.7))
-	end
-	local P = d.P
-	for _, p in ipairs(P) do
-		p.X += p.VX * dt
-		p.Y += p.VY * dt
-		if p.X < -6 then p.X = w + 6 elseif p.X > w + 6 then p.X = -6 end
-		if p.Y < -6 then p.Y = h + 6 elseif p.Y > h + 6 then p.Y = -6 end
-		p.F.Position = UDim2.fromScale(p.X / w, p.Y / h)
-		p.F.BackgroundTransparency = math.clamp(p.Base + 0.2 * math.sin(t * 0.9 + p.Ph), 0, 1)
-	end
-	local used, most = 0, d.Slow > 40 and 0 or #d.L
-	local function link(x1, y1, x2, y2, tr)
-		-- a turned line isn't cut off at the window's edge: none from a dot that's crossing it
-		if x1 < 1 or x2 < 1 or y1 < 1 or y2 < 1 or x1 > w - 1 or x2 > w - 1 or y1 > h - 1 or y2 > h - 1 then return end
-		used += 1
-		local f = d.L[used]
-		local dx, dy = x2 - x1, y2 - y1
-		f.Position = UDim2.fromScale((x1 + x2) / 2 / w, (y1 + y2) / 2 / h)
-		f.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), 1)
-		f.Rotation = math.deg(math.atan2(dy, dx))
-		f.BackgroundTransparency = tr
-		if not f.Visible then f.Visible = true end
-	end
-	if mx then
-		for _, p in ipairs(P) do
-			if used >= most then break end
-			local q = ((p.X - mx) ^ 2 + (p.Y - my) ^ 2) / 22500
-			if q < 1 then link(p.X, p.Y, mx, my, 0.25 + 0.75 * q) end
+	local _, h = App.WinSize()
+	for _, s in ipairs(d) do
+		local y = math.floor(d.T * s.V) % h
+		if y ~= s.Y then
+			s.Y = y
+			s.F.Position = UDim2.fromOffset(0, -y)
 		end
 	end
-	for i = 1, #P - 1 do
-		if used >= most then break end
-		local a = P[i]
-		for j = i + 1, #P do
-			local b = P[j]
-			local dx, dy = a.X - b.X, a.Y - b.Y
-			if dx < 110 and dx > -110 and dy < 110 and dy > -110 then
-				local q = (dx * dx + dy * dy) / 12100
-				if q < 1 and used < most then link(a.X, a.Y, b.X, b.Y, 0.5 + 0.5 * q) end
-			end
-		end
-	end
-	for i = used + 1, #d.L do if d.L[i].Visible then d.L[i].Visible = false end end
 end
-On(S.RunService.RenderStepped, function(dt)
+On(S.RunService.Heartbeat, function(dt)
 	local d = App.Dust
 	-- only while you can see it
-	if not d or not App.Root.Enabled or App.Minimized or not App.Holder.Visible then return end
+	if not d or App.Minimized or not App.Root.Enabled or not App.Holder.Visible then return end
+	-- the game itself is slow: it stands still until that's better
+	d.Slow = math.clamp(d.Slow + (dt > 0.036 and 1 or -1), 0, 60)
+	if d.Slow > 20 then return end
 	d.At += dt
-	-- the game itself is slow: half as often, and without the lines, until it's better
-	d.Slow = math.clamp(d.Slow + (dt > 0.036 and 1 or -1), 0, 90)
-	if d.At < d.Set.Rate * (d.Slow > 40 and 2 or 1) then return end
-	local t0 = os.clock()
+	if d.At < 0.033 then return end
 	App.DustStep(math.min(d.At, 0.1))
 	d.At = 0
-	Perf.Add((os.clock() - t0) * 1000)
 end)
 App.DustBuild()
 
@@ -16410,7 +16298,7 @@ do
 	U.Divider(look, 6)
 	App.OptionSwitch(look, "Larger minimise", "A bigger minimise button, and a click on the window's top bar minimises it.", "BigMinimize", 7, function() App.ApplyBigMin(true) end)
 	U.Divider(look, 8)
-	local _, dslot = U.OptionRow(look, "Moving background", "Dots that drift behind the pages and reach for your mouse. It slows down by itself when the game does.", 9, 220)
+	local _, dslot = U.OptionRow(look, "Moving background", "A few soft dots that drift behind the pages. It stops by itself while the game runs slowly.", 9, 220)
 	U.Segmented(dslot, { "Off", "Calm", "Lively" }, App.DUST[Cfg.Dust] and Cfg.Dust or "Off", function(v)
 		Cfg.Dust = v
 		Store.Save()
@@ -16734,7 +16622,7 @@ do
 	-- the whole of it is the handle (the buttons sit above)
 	App.HudBarGrip = U.Text({ Class = "TextButton", Parent = App.HudBar, Name = "Open", Text = "", Size = UDim2.fromScale(1, 1), ZIndex = 21 })
 	U.Hint(App.HudBarGrip, function() return "Open Wspr" end)
-	U.Logo(App.HudBar, 40, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, App.MINI / 2, 0.5, 0), ZIndex = 20 })
+	U.Logo(App.HudBar, App.MINI, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, App.MINI / 2, 0.5, 0), ZIndex = 20 })
 	App.HudDot = U.Frame({ Parent = App.HudBar, BackgroundColor3 = T.Good, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(App.MINI - 6, 6), Size = UDim2.fromOffset(13, 13), Visible = false, ZIndex = 22 })
 	U.New("UICorner", { Parent = App.HudDot, CornerRadius = UDim.new(1, 0) })
 	U.New("UIStroke", { Parent = App.HudDot, Color = Color3.fromRGB(12, 13, 18), Thickness = 2, Transparency = 0 })
@@ -19807,7 +19695,7 @@ App.Boot.Done(function(grown)
 	App.VeilF.BackgroundTransparency = 0.1
 	U.Tween(App.VeilF, 0.35, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
 end)
-task.delay(App.Boot.Gui and 2.2 or 0.6, function() App.Flash("Wspr " .. VERSION .. " is ready. " .. Cfg.ToggleKey .. " hides the window.", T.Good) end)
+task.delay(0.6, function() App.Flash("Wspr " .. VERSION .. " is ready. " .. Cfg.ToggleKey .. " hides the window.", T.Good) end)
 if not Live.Lobby then
 	task.delay(1.5, function() if Live.Alive then Hash.DeepScan(true) end end)
 	task.spawn(function() if Live.Alive then AR.ScanLoadout() end end)
