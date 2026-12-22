@@ -26,8 +26,12 @@ Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any
 - **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to follow it again with Guide.
 - **Match** and **Players**: the match right now, auto skip, your cash goals, and everyone in your server with their loadout as tower pictures.
 - **Theme**: 8 colour themes (Midnight, Graphite, OLED, Abyss, Forest, Nebula, Ember, Mocha), 8 gradient themes (Aurora, Sunset, Ocean, Synthwave, Emerald, Inferno, Twilight, Glacier) and 8 accent colours. They change straight away.
-- **Settings**: **Back to the lobby**, interface size, tower pictures, tags, glow, status card, notifications, keys, troubleshooting and reset.
+- **Settings**: **Back to the lobby**, interface size, tower pictures, tags, glow, notifications, the **status card** (what it shows, its size, how see-through it is), your **shortcut keys**, troubleshooting and reset.
 - **About**: version, what your executor supports, and **Copy report**.
+
+**Search Wspr**, at the top of the sidebar, finds any page, switch or section: type "skip" or "tags" and click the result (or press Enter), and Wspr goes there and lights it up.
+
+Saved strategies, plans and battles have their own **search** and a **map** button, and in a match the ones for the map you're on come first. The **star** keeps a strategy or plan on top, **•••** renames or copies it, and **Delete** shows an **Undo** button for 8 seconds.
 
 In the lobby the window only has the pages that make sense there:
 
@@ -46,6 +50,25 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.21.0
+Everyday things made easier.
+
+**New**
+- **Undo:** Delete works in one click on strategies, plans, battles and profiles, and shows an Undo button for 8 seconds. Undo puts it back where it was. (Before: two clicks, and it was gone.)
+- **Stars, rename and copy:** star a strategy or plan to keep it on top. **•••** on its row renames it right there or makes a copy. "Start drawing" uses your starred plan for the map first.
+- **Search your lists:** a search box and a map button on saved strategies, plans and battles. It looks at names, maps, modes and towers. In a match, the ones for the map you're on come first.
+- **Search all of Wspr:** the box at the top of the sidebar finds any page, switch or section and takes you to it.
+- **Shortcut keys** (Settings → Keyboard): your own keys to switch auto-replace, auto-ability and auto skip, to start or stop drawing on the map, and to show or hide the drawings, without opening the window. They're empty until you set them, and don't react while you type in chat.
+- **Your own status card** (Settings → Status card): pick what it shows, its size and how see-through it is. It shows itself for a few seconds when you change something.
+
+**Changed**
+- Descriptions, names and details are shown in full on every page: rows grow with their text instead of cutting it off.
+
+**Fixed**
+- Auto skip stopped with an error when the wave number couldn't be read. It votes again.
+- On Profiles, the name box went under the "Copy of this" button. In the sidebar, "Remote hook" ran into its status.
+- The "?" help and the new menus open right next to what you point at, also with Roblox's top bar.
 
 ### 1.20.3
 Drawing is smoother.

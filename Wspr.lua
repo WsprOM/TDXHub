@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.20.3"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.21.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -100,14 +100,15 @@ local Cfg = {
 	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, BigMinimize = false, DevMode = false, UpgradeQueue = true, ChainAbilities = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, PlanPos = false, GuideKey = "RightBracket",
+	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyDraw = false, KeyHide = false, HudHide = {}, HudScale = 1, HudClear = "Off",
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
 	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, AutoLobby = false, EquipCall = false, UnequipCall = false, InvOpen = false,
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
-local FLEX = { EquipCall = "table", UnequipCall = "table", InvOpen = "table", AbilityBarPos = "table", GuidePos = "table", PlanPos = "table", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
-local LISTS = { AbilityOff = true, ARSkip = true, LoadoutExtra = true }
+local FLEX = { KeyReplace = "string", KeyAbility = "string", KeySkip = "string", KeyDraw = "string", KeyHide = "string", EquipCall = "table", UnequipCall = "table", InvOpen = "table", AbilityBarPos = "table", GuidePos = "table", PlanPos = "table", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
+local LISTS = { HudHide = true, AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
 -- upgrade groups: id ("refractor", "refractor#2"...) -> { Name = "Refractor", Target = { 2, 5 }, First = { 2, 4 } (optional),
@@ -3043,6 +3044,30 @@ end
 function SR.Delete(rec)
 	local i = table.find(SR.Saved, rec)
 	if i then table.remove(SR.Saved, i) SR.Write() end
+	return i
+end
+-- back where it was (Undo)
+function SR.Restore(rec, i)
+	if table.find(SR.Saved, rec) then return end
+	table.insert(SR.Saved, math.clamp(i or 1, 1, #SR.Saved + 1), rec)
+	SR.Write()
+end
+function SR.Rename(rec, name)
+	name = string.gsub(string.gsub(tostring(name or ""), "%c", ""), "^%s*(.-)%s*$", "%1")
+	name = string.sub(name, 1, 80)
+	while name ~= "" and not utf8.len(name) do name = string.sub(name, 1, -2) end
+	if name == "" or name == rec.Name then return nil end
+	rec.Name = ""   -- so its own old name doesn't count as taken
+	rec.Name = SR.FreeName(name)
+	SR.Write()
+	return rec.Name
+end
+function SR.Duplicate(rec)
+	local c = App.Planner.Copy(rec)
+	c.Star, c.Name = nil, SR.FreeName(rec.Name)
+	table.insert(SR.Saved, (table.find(SR.Saved, rec) or 0) + 1, c)
+	SR.Write()
+	return c
 end
 -- TOWER ACTIONS: abilities and tower options you click (an Aviator's flight path, targeting, an ability) are
 -- recorded as "act" steps: the call the game was sent, with the tower swapped for "this step's tower", so the
@@ -3732,6 +3757,14 @@ end
 function BL.Delete(b)
 	local i = table.find(BL.List, b)
 	if i then table.remove(BL.List, i) BL.WriteList() end
+	return i
+end
+-- back where it was (Undo). false when newer battles have taken its place meanwhile
+function BL.Restore(b, i)
+	if table.find(BL.List, b) then return true end
+	table.insert(BL.List, math.clamp(i or 1, 1, #BL.List + 1), b)
+	BL.WriteList()
+	return table.find(BL.List, b) ~= nil
 end
 function BL.Title(b) return tostring(b.Map or "unknown map") .. (b.Mode and ("  ·  " .. b.Mode) or "") end
 function BL.Clock(secs)
@@ -3957,7 +3990,7 @@ function VS.Step()
 	local w = tonumber((App.Data or {}).Wave)
 	if w == nil and Cfg.SkipMode ~= "all" then VS.Why = "can't read the wave number" return end
 	local now = os.clock()
-	if w ~= VS.Wave then VS.Wave, VS.WaveAt, VS.Tries, VS.PromptWas = w, now, 0, false end
+	if w ~= VS.Wave or not VS.WaveAt then VS.Wave, VS.WaveAt, VS.Tries, VS.PromptWas = w, now, 0, false end
 	if w and not VS.Wants(w) then VS.Why = "not skipping wave " .. w return end
 	if (w and (VS.Done[w] or VS.YouVoted[w])) then VS.Why = "voted to skip wave " .. w return end
 	local prompts = VS.Prompts()
@@ -7365,6 +7398,7 @@ App.World = U.New("Folder", { Name = "WsprWorld" })
 App.Guis = { App.Root, App.ToastGui, App.Hud }
 App.Tags, App.Lights, App.LightSeen, App.Rows, App.Pages, App.Nav = {}, {}, {}, {}, {}, {}
 App.Visible, App.Mode, App.Frame, App.Query = true, nil, 0, ""
+App.ToastTop = U.Frame({ Parent = App.ToastGui, Size = UDim2.fromScale(1, 1) })   -- where that layer starts, for things placed next to others
 App.SIZES = { { 920, 610 }, { 1140, 730 } }
 App.SIDE, App.INSP, App.BAR, App.TITLE = 224, 292, 32, 38
 App.Data = {}   -- what the game shows right now: Wave, Cash, Hp, Max (refreshed twice a second)
@@ -7676,7 +7710,7 @@ function U.TipShow(anchor)
 	local ok, sz = pcall(function() return S.TextService:GetTextSize(text, 12, T.Regular, Vector2.new(U.TIP_W - 24, 4000)) end)
 	local h = (ok and sz.Y or math.ceil(#text / 48) * 15) + 21 + (U.TipHead.Visible and 17 or 0)
 	local screen = App.ToastGui.AbsoluteSize
-	local ap, as = anchor.AbsolutePosition, anchor.AbsoluteSize
+	local ap, as = anchor.AbsolutePosition - App.ToastTop.AbsolutePosition, anchor.AbsoluteSize
 	-- beside the "?" (right, else left), so the pointer on it doesn't cover the text
 	local x, from = ap.X + as.X + 12, -8
 	if x + U.TIP_W > screen.X - 8 then x, from = ap.X - U.TIP_W - 12, 8 end
@@ -7745,6 +7779,8 @@ end
 function U.Section(parent, title, order, right, help)
 	local f = U.Frame({ Parent = parent, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = order })
 	local caps = string.upper(title)
+	f:SetAttribute("WsprFind", title)
+	f:SetAttribute("WsprSec", title)
 	U.Text({ Parent = f, Text = caps, Font = T.Bold, TextSize = 11, TextColor3 = T.Muted, Size = UDim2.new(1, -120, 1, 0) })
 	local slot, badge
 	if right then
@@ -7968,16 +8004,32 @@ function U.KV(parent, key, value, order, valueColor)
 	}), row
 end
 -- a settings row: title + description on the left, a control slot on the right
-U.DESC_MAX = 95   -- longer than this doesn't fit on the line: the rest is in the "?" next to the title
+-- an element's width before the window's own scale
+function U.Wide(o)
+	local x = o.AbsoluteSize.X
+	if App.Holder and App.Scale and o:IsDescendantOf(App.Holder) then x /= math.max(App.Scale.Scale, 0.01) end
+	return x
+end
+-- a title, a description under it (all of it: the row grows with its lines), and room on the right for a control
 function U.OptionRow(parent, title, desc, order, slotWidth)
 	local row = U.Frame({ Parent = parent, Size = UDim2.new(1, 0, 0, desc and 44 or 32), LayoutOrder = order })
+	row:SetAttribute("WsprFind", title)
 	local sw = slotWidth or 60
 	U.Text({ Parent = row, Text = title, Font = T.Font, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(0, desc and 4 or 0), Size = UDim2.new(1, -sw - 12, 0, desc and 18 or 32) })
 	if desc then
-		U.Text({ Parent = row, Text = desc, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(0, 23), Size = UDim2.new(1, -sw - 12, 0, 16) })
-		if #desc > U.DESC_MAX then
-			U.Help(row, desc, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, U.TextWidth(title, 13, T.Font) + 7, 0, 13) }, title)
+		row:SetAttribute("WsprFindMore", desc)
+		local d = U.Text({ Parent = row, Text = desc, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(0, 23), Size = UDim2.new(1, -sw - 12, 0, 16) })
+		local at = 0
+		local function fit()
+			local w = U.Wide(row) - sw - 12
+			if w < 60 or math.abs(w - at) < 2 then return end
+			at = w
+			local h = math.max(16, U.TextHeight(desc, 12, T.Regular, w - 4) + 1)
+			d.Size = UDim2.new(1, -sw - 12, 0, h)
+			row.Size = UDim2.new(1, 0, 0, 28 + h)
 		end
+		row:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+		fit()
 	end
 	local slot = U.Frame({ Parent = row, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0, sw, 0, 30) })
 	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = slot
@@ -8309,7 +8361,7 @@ App.Side = U.Frame({ Parent = App.Win, BackgroundColor3 = T.Side, BackgroundTran
 U.Corner(14).Parent = App.Side
 U.Frame({ Parent = App.Side, BackgroundColor3 = T.Side, BackgroundTransparency = 0, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0, 14, 1, 0) })
 U.Line(App.Win, true, { Position = UDim2.fromOffset(App.SIDE, 0), BackgroundTransparency = U.HAIR })   -- the sidebar's hairline edge
-App.SideHead = U.Text({ Class = "TextButton", Parent = App.Side, Text = "", Size = UDim2.new(1, 0, 0, 68) })
+App.SideHead = U.Text({ Class = "TextButton", Parent = App.Side, Text = "", Size = UDim2.new(1, 0, 0, 54) })
 
 -- content column: a title strip on top (drag it to move; window buttons on the right), then the pages
 App.Content = U.Frame({ Parent = App.Win, Position = UDim2.fromOffset(App.SIDE + 1, 0), Size = UDim2.new(1, -App.SIDE - 1, 1, 0), ClipsDescendants = true })
@@ -8486,19 +8538,19 @@ function App.SetZoom(z)
 end
 
 do
-	local logo = U.Logo(App.SideHead, 36, { Position = UDim2.fromOffset(16, 18) })
+	local logo = U.Logo(App.SideHead, 36, { Position = UDim2.fromOffset(16, 12) })
 	logo.Name = "Logo"
-	U.Text({ Parent = App.SideHead, Text = "Wspr", Font = T.Black, TextSize = 17, TextColor3 = T.Text, Position = UDim2.fromOffset(62, 18), Size = UDim2.fromOffset(0, 20), AutomaticSize = Enum.AutomaticSize.X })
+	U.Text({ Parent = App.SideHead, Text = "Wspr", Font = T.Black, TextSize = 17, TextColor3 = T.Text, Position = UDim2.fromOffset(62, 12), Size = UDim2.fromOffset(0, 20), AutomaticSize = Enum.AutomaticSize.X })
 	local ver = U.Text({
 		Parent = App.SideHead, Text = VERSION, Font = T.Bold, TextSize = 10, TextColor3 = T.Accent, TextXAlignment = Enum.TextXAlignment.Center,
-		BackgroundColor3 = T.Accent, BackgroundTransparency = 0.82, Position = UDim2.fromOffset(62 + U.TextWidth("Wspr", 17, T.Black) + 8, 20), Size = UDim2.fromOffset(0, 17),
+		BackgroundColor3 = T.Accent, BackgroundTransparency = 0.82, Position = UDim2.fromOffset(62 + U.TextWidth("Wspr", 17, T.Black) + 8, 14), Size = UDim2.fromOffset(0, 17),
 		AutomaticSize = Enum.AutomaticSize.X, TextTruncate = Enum.TextTruncate.None,
 	})
 	U.Corner(UDim.new(1, 0)).Parent = ver
 	U.Pad(0, 6, 0, 6).Parent = ver
 	Theme.Bind(ver, "TextColor3", function() return T.AccentHi end)
 	Theme.Bind(ver, "BackgroundColor3", function() return T.Accent end)
-	U.Text({ Parent = App.SideHead, Text = "Tower Defense X", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Position = UDim2.fromOffset(62, 38), Size = UDim2.fromOffset(150, 16) })
+	U.Text({ Parent = App.SideHead, Text = "Tower Defense X", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Position = UDim2.fromOffset(62, 32), Size = UDim2.fromOffset(150, 16) })
 end
 
 --// ----------------------------------------------------------
@@ -8529,7 +8581,7 @@ if Live.Lobby then
 		{ "Profiles", "profiles", "Wspr" }, { "Theme", "theme" }, { "Settings", "settings" }, { "About", "about" },
 	}
 end
-App.NavList = U.Frame({ Parent = App.Side, Position = UDim2.fromOffset(10, 72), Size = UDim2.new(1, -20, 1, -148), ClipsDescendants = true })
+App.NavList = U.Frame({ Parent = App.Side, Position = UDim2.fromOffset(10, 90), Size = UDim2.new(1, -20, 1, -166), ClipsDescendants = true })
 App.NavSel = U.Frame({ Parent = App.NavList, BackgroundColor3 = T.Accent, BackgroundTransparency = 0.84, Size = UDim2.new(1, 0, 0, 26), ZIndex = 1 })
 U.Corner(8).Parent = App.NavSel
 Theme.Bind(App.NavSel, "BackgroundColor3", function() return T.Accent end)
@@ -8542,17 +8594,17 @@ do
 	do
 		local groups = 0
 		for _, spec in ipairs(App.NAV) do if spec[3] then groups += 1 end end
-		local room = App.SIZES[1][2] - 148
-		local need = #App.NAV * 28 + groups * 23 - 5
-		if need > room then step = math.max(24, math.floor((room - groups * 23 + 5) / #App.NAV)) end
+		local room = App.SIZES[1][2] - 166
+		local need = #App.NAV * 28 + groups * 20 - 3
+		if need > room then step = math.max(24, math.floor((room - groups * 20 + 3) / #App.NAV)) end
 	end
 	App.NavSel.Size = UDim2.new(1, 0, 0, math.min(26, step))
 	for i, spec in ipairs(App.NAV) do
 		local name, icon, group = spec[1], spec[2], spec[3]
 		if group then
-			if i > 1 then y += 5 end
+			if i > 1 then y += 3 end
 			U.Text({ Parent = App.NavList, Text = string.upper(group), Font = T.Bold, TextSize = 10, TextColor3 = T.Muted, Position = UDim2.fromOffset(10, y), Size = UDim2.new(1, -20, 0, 16), ZIndex = 2 })
-			y += 18
+			y += 17
 		end
 		local b = U.Text({ Class = "TextButton", Parent = App.NavList, Text = "", BackgroundColor3 = T.White, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, math.min(26, step)), ZIndex = 2 })
 		U.Corner(8).Parent = b
@@ -8617,8 +8669,8 @@ function App.SideRow(order, title)
 	-- live (green / amber / red) dots glow softly in their own colour; grey ones don't
 	local glow = U.Glow(dot, function() return dot.BackgroundColor3 end, 6, 0.4, function() return dot.BackgroundColor3 ~= T.Muted end)
 	dot:GetPropertyChangedSignal("BackgroundColor3"):Connect(function() glow() end)
-	U.Text({ Parent = r, Text = title, Font = T.Font, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(13, 0), Size = UDim2.new(0.55, -13, 1, 0) })
-	local v = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0.45, 0, 1, 0) })
+	U.Text({ Parent = r, Text = title, Font = T.Font, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(13, 0), Size = UDim2.fromOffset(U.TextWidth(title, 12, T.Font) + 4, 16) })
+	local v = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(1, -13 - U.TextWidth(title, 12, T.Font) - 12, 1, 0) })
 	return { Dot = dot, Value = v }
 end
 App.SideList = App.SideRow(1, "Tower list")
@@ -8633,13 +8685,18 @@ function App.NewPage(name, title, sub)
 	p.Bar = U.Text({ Class = "TextButton", Parent = p.Frame, Text = "", Size = UDim2.new(1, 0, 0, 64) })
 	U.Drag(p.Bar)
 	p.Title = U.Text({ Parent = p.Bar, Text = title, Font = T.Black, TextSize = 19, TextColor3 = T.Text, Position = UDim2.fromOffset(22, 12), Size = UDim2.new(0.5, -22, 0, 24) })
-	p.Sub = U.Text({ Parent = p.Bar, Text = sub or "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(22, 37), Size = UDim2.new(0.55, -22, 0, 15) })
+	p.Sub = U.Text({ Parent = p.Bar, Text = sub or "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(22, 37), Size = UDim2.new(1, -44, 0, 15) })
 	p.Tools = U.Frame({ Parent = p.Bar, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -20, 0.5, 0), Size = UDim2.new(0.5, 0, 0, 30) })
 	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = p.Tools
 	U.Line(p.Frame, false, { Position = UDim2.fromOffset(0, 64) })
 	p.Body = U.Frame({ Parent = p.Frame, Position = UDim2.fromOffset(0, 65), Size = UDim2.new(1, 0, 1, -65) })
 	App.Pages[name] = p
 	return p
+end
+function App.FitSub(p)
+	local w = 0
+	for _, c in ipairs(p.Tools:GetChildren()) do if c:IsA("GuiObject") and c.Visible then w += c.Size.X.Offset + 8 end end
+	p.Sub.Size = UDim2.new(1, -44 - (w > 0 and w + 6 or 0), 0, 15)
 end
 -- a "?" beside a page's title; x: where it goes (default: right after the title)
 function App.PageHelp(p, text, x)
@@ -8654,12 +8711,14 @@ function App.ScrollPage(name, title, sub)
 end
 function App.Go(name)
 	U.TipHide(true)
+	App.MenuClose()
 	if name == "Teach" and not Cfg.DevMode then name = "Settings" end
 	if not (App.Pages[name] and (App.Nav[name] or App.Nav[App.SubPages[name] or ""])) then name = App.NAV[1][1] end
 	local changed = Cfg.Page ~= name
 	Cfg.Page = name
 	if Live.Lobby then Cfg.LobbyPage = name end
 	if changed then Store.Save() end
+	App.FitSub(App.Pages[name])
 	-- fill the page before it moves: building rows takes a frame or two, and doing it after the slide
 	-- started made the slide jump
 	if App.PageUpdate[name] then U.Safe("page " .. name, App.PageUpdate[name]) end
@@ -8685,6 +8744,348 @@ function App.Go(name)
 end
 App.PageUpdate = {}
 App.Switches, App.SwitchAfter = {}, {}
+
+--// ----------------------------------------------------------
+--// SMALL MENUS  (the ••• on a row, the map filter)
+--// ----------------------------------------------------------
+function App.MenuClose()
+	local m = App.MenuF
+	App.MenuF = nil
+	if m then pcall(function() m:Destroy() end) end
+end
+-- items: { { Text, Do, On = ticked, Danger = red } }
+function App.Menu(anchor, items)
+	App.MenuClose()
+	local cover = U.Text({ Class = "TextButton", Parent = App.ToastGui, Text = "", Size = UDim2.fromScale(1, 1), ZIndex = 70 })
+	App.MenuF = cover
+	cover.MouseButton1Click:Connect(App.MenuClose)
+	local w = 120
+	for _, it in ipairs(items) do w = math.max(w, U.TextWidth(it.Text, 13, T.Font) + 24 + (it.On and 18 or 0)) end
+	local ROW, most = 30, 9
+	local h = math.min(#items, most) * ROW + 10
+	local o = cover.AbsolutePosition
+	local ap, as, screen = anchor.AbsolutePosition - o, anchor.AbsoluteSize, cover.AbsoluteSize
+	local y = ap.Y + as.Y + 4
+	if y + h > screen.Y - 8 then y = math.max(8, ap.Y - h - 4) end
+	local f = U.Frame({ Parent = cover, BackgroundColor3 = T.Card, BackgroundTransparency = 0, Position = UDim2.fromOffset(math.clamp(ap.X + as.X - w - 10, 8, math.max(8, screen.X - w - 18)), y), Size = UDim2.fromOffset(w + 10, h), Active = true })
+	U.Corner(10).Parent = f
+	U.Stroke(0.82).Parent = f
+	local list = #items > most and U.Scroll(f, { Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -7, 1, -10) }) or U.Frame({ Parent = f, Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -10, 1, -10) })
+	U.List(Enum.FillDirection.Vertical, 0).Parent = list
+	for i, it in ipairs(items) do
+		local col = it.Danger and T.Bad or (it.On and T.AccentHi or T.Text)
+		local b = U.Text({ Class = "TextButton", Parent = list, Text = it.Text, Font = T.Font, TextSize = 13, TextColor3 = col, BackgroundColor3 = T.White, BackgroundTransparency = 1, Size = UDim2.fromOffset(w, ROW), LayoutOrder = i })
+		U.Corner(7).Parent = b
+		U.Pad(0, 8, 0, 10).Parent = b
+		if it.On then
+			local d = U.Frame({ Parent = b, BackgroundColor3 = T.Accent, BackgroundTransparency = 0, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromScale(1, 0.5), Size = UDim2.fromOffset(7, 7) })
+			U.Corner(UDim.new(1, 0)).Parent = d
+		end
+		b.MouseEnter:Connect(function() b.BackgroundTransparency = 0.93 end)
+		b.MouseLeave:Connect(function() b.BackgroundTransparency = 1 end)
+		b.MouseButton1Click:Connect(function() App.MenuClose() U.Safe("menu '" .. it.Text .. "'", it.Do) end)
+	end
+	return cover
+end
+
+--// ----------------------------------------------------------
+--// SAVED LISTS  (strategies, plans, battles): search, a map filter, this map first, stars, rename in place
+--// ----------------------------------------------------------
+App.Lists = {}
+-- the map you're on: its key and its name (nil in the lobby or when it isn't known)
+function App.HereMap()
+	if Live.Lobby then return nil end
+	local name = App.Maps.Display(SR.MapName())
+	local k = App.Maps.Norm(name)
+	if k == "" or k == "unknownmap" then return nil end
+	return k, name
+end
+-- the search box and the map button in a section's header
+function App.ListTools(key, slot, frame)
+	local L = { Q = "", Rows = {}, Heads = {}, F = frame }
+	App.Lists[key] = L
+	slot.Size = UDim2.fromOffset(390, 26)
+	slot.Parent.Size = UDim2.new(1, 0, 0, 30)
+	L.MapB = U.Button(slot, "All maps", nil, function(b)
+		local names, seen = {}, {}
+		for _, r in ipairs(L.Rows) do if not seen[r.Map] then seen[r.Map] = true table.insert(names, r.MapName) end end
+		table.sort(names, function(x, y) return string.lower(x) < string.lower(y) end)
+		local items = { { Text = "All maps", On = L.Map == nil, Do = function() L.Map = nil App.ListShow(key) end } }
+		for _, n in ipairs(names) do
+			local k = App.Maps.Norm(n)
+			table.insert(items, { Text = n, On = L.Map == k, Do = function() L.Map = k App.ListShow(key) end })
+		end
+		App.Menu(b, items)
+	end, nil, 1)
+	L.Box, L.BoxF = U.Filter(slot, function(q) L.Q = q App.ListShow(key) end, { LayoutOrder = 2, Size = UDim2.fromOffset(170, 26) })
+	L.Box.PlaceholderText = "Search"
+	L.MapB.Visible, L.BoxF.Visible = false, false
+	return L
+end
+-- this map's first, starred ones first in each part, else the order they came in: { { It, G = 1 this map / 2 the rest } }
+function App.ListSort(list, mapOf, starOf)
+	local here = App.HereMap()
+	local out = {}
+	for i, it in ipairs(list) do
+		out[i] = { It = it, I = i, G = (not here or App.Maps.Norm(App.Maps.Display(mapOf(it))) == here) and 1 or 2, S = starOf and starOf(it) and 0 or 1 }
+	end
+	table.sort(out, function(a, b)
+		if a.G ~= b.G then return a.G < b.G end
+		if a.S ~= b.S then return a.S < b.S end
+		return a.I < b.I
+	end)
+	return out
+end
+function App.ListClear(L)
+	for _, c in ipairs(L.F:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+	L.Rows, L.Heads, L.None = {}, {}, nil
+end
+-- after the rows are made: the two headings, then the filters
+function App.ListDone(key)
+	local L = App.Lists[key]
+	local _, name = App.HereMap()
+	if name and #L.Rows > 0 then
+		for g, text in ipairs({ "On this map  ·  " .. name, "Other maps" }) do
+			L.Heads[g] = U.Text({ Parent = L.F, Text = text, Font = T.Bold, TextSize = 12, TextColor3 = g == 1 and T.AccentHi or T.Muted, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = (g - 1) * 5000 })
+		end
+	end
+	App.ListShow(key)
+end
+-- only what matches the search and the map
+function App.ListShow(key)
+	local L = App.Lists[key]
+	local maps, has, n, shown = {}, { 0, 0 }, 0, 0
+	for _, r in ipairs(L.Rows) do if not maps[r.Map] then maps[r.Map] = r.MapName n += 1 end end
+	if L.Map and not maps[L.Map] then L.Map = nil end
+	for _, r in ipairs(L.Rows) do
+		local ok = not L.Map or r.Map == L.Map
+		for w in string.gmatch(L.Q, "%S+") do ok = ok and string.find(r.Key, w, 1, true) ~= nil end
+		r.F.Visible = ok
+		if r.Extra then r.Extra.Visible = ok end
+		if ok then shown += 1 has[r.G] += 1 end
+	end
+	local two = false
+	for _, r in ipairs(L.Rows) do if r.G == 2 then two = true end end
+	for g, h in pairs(L.Heads) do h.Visible = two and has[g] > 0 end
+	local text = L.Map and maps[L.Map] or "All maps"
+	L.MapB.Text = text
+	L.MapB.Size = UDim2.fromOffset(U.TextWidth(text, 13, T.Font) + 24, 26)
+	L.MapB.Visible = n > 1
+	L.BoxF.Visible = #L.Rows > 1 or L.Q ~= ""
+	if #L.Rows > 0 and shown == 0 then
+		L.None = L.None or U.Text({ Parent = L.F, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = 100000 })
+		L.None.Text = 'Nothing matches "' .. L.Q .. '"' .. (L.Map and (" on " .. text) or "")
+		L.None.Visible = true
+	elseif L.None then L.None.Visible = false end
+end
+-- one saved thing: a star, its name, a line about it and its buttons. As tall as its words need; when there's little
+-- room beside the buttons they go under the words
+-- o: Order, Name, Sub, Left (where the words start), Star, OnStar, Buttons = { { text, kind, cb, width } }, Menu = { ... },
+--    G, Map (for the filters), Find (more words to search)
+function App.ListRow(key, o)
+	local L = App.Lists[key]
+	local W = U.Wide(L.F)
+	if W < 100 then W = 620 end
+	local row = U.Frame({ Parent = L.F, BackgroundColor3 = o.Color or T.Raised, BackgroundTransparency = o.Color and 0.85 or 0.5, LayoutOrder = (o.G - 1) * 5000 + o.Order * 2 })
+	U.Corner(10).Parent = row
+	U.HoverBorder(row)
+	local x = o.Left or 12
+	if o.OnStar then
+		local st = U.Text({ Class = "TextButton", Parent = row, Name = "Star", Text = "★", Font = T.Bold, TextSize = 17, TextColor3 = o.Star and T.Warn or T.Muted, TextTransparency = o.Star and 0 or 0.55, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 4, 0.5, 0), Size = UDim2.fromOffset(28, 30) })
+		st.MouseEnter:Connect(function() st.TextColor3, st.TextTransparency = T.Warn, o.Star and 0 or 0.3 end)
+		st.MouseLeave:Connect(function() st.TextColor3, st.TextTransparency = o.Star and T.Warn or T.Muted, o.Star and 0 or 0.55 end)
+		st.MouseButton1Click:Connect(function() U.Safe("star", o.OnStar) end)
+	end
+	local bw = 0
+	local all = table.clone(o.Buttons)
+	if o.Menu then table.insert(all, { "•••", "ghost", function(b) App.Menu(b, o.Menu) end, 34 }) end
+	for _, b in ipairs(all) do bw += b[4] + 6 end
+	local tw = W - x - bw - 14
+	local under = tw < 150
+	if under then tw = W - x - 12 end
+	local name = U.Text({ Parent = row, Text = o.Name, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top })
+	local sub = U.Text({ Parent = row, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top })
+	local r = { F = row, Name = name, Sub = sub, G = o.G, Map = App.Maps.Norm(App.Maps.Display(o.Map)), MapName = tostring(App.Maps.Display(o.Map)) }
+	function r.SetSub(text)
+		if sub.Text == text and r.H then return end
+		sub.Text = text
+		r.Key = string.lower(o.Name .. " " .. text .. " " .. r.MapName .. " " .. (o.Find or ""))
+		local nh, sh = U.TextHeight(o.Name, 13, T.Bold, tw - 3) + 1, U.TextHeight(text, 12, T.Regular, tw - 3) + 1
+		local h = math.max(o.High or 48, nh + sh + 17)
+		if h == r.H then return end
+		r.H = h
+		local y = math.floor((h - nh - sh - 3) / 2)
+		name.Position, name.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(tw, nh)
+		sub.Position, sub.Size = UDim2.fromOffset(x, y + nh + 3), UDim2.fromOffset(tw, sh)
+		row.Size = UDim2.new(1, 0, 0, h + (under and 36 or 0))
+	end
+	r.SetSub(o.Sub)
+	local right = U.Frame({ Parent = row, AnchorPoint = Vector2.new(1, under and 1 or 0.5), Position = under and UDim2.new(1, -8, 1, -8) or UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(bw, 30) })
+	U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+	for i, b in ipairs(all) do U.Button(right, b[1], b[2], b[3], b[4], i) end
+	-- type a new name right on the row. Enter or a click elsewhere keeps it, Escape doesn't
+	function r.Rename(now, cb)
+		local box = U.Field(row, "Name", tw)
+		box.Text = now
+		box.Position, box.Size, box.ZIndex = UDim2.fromOffset(x - 8, name.Position.Y.Offset - 4), UDim2.fromOffset(tw + 4, 23), 5
+		box.BackgroundTransparency = 0
+		name.Visible = false
+		App.Renaming = box
+		box.FocusLost:Connect(function(_, input)
+			local text = box.Text
+			App.Renaming = nil
+			name.Visible = true
+			task.defer(function() pcall(function() box:Destroy() end) end)
+			if not (input and input.KeyCode == Enum.KeyCode.Escape) then U.Safe("rename", cb, text) end
+		end)
+		task.defer(function() if box.Parent then box:CaptureFocus() box.CursorPosition = #box.Text + 1 end end)
+	end
+	table.insert(L.Rows, r)
+	return r
+end
+-- a name is being typed on a row: that list waits with its redraw
+function App.IsRenaming() return App.Renaming ~= nil and App.Renaming.Parent ~= nil end
+
+--// ----------------------------------------------------------
+--// SEARCH ALL OF WSPR  (the box in the sidebar): pages, switches and sections
+--// ----------------------------------------------------------
+App.FindWords = {
+	Overview = "home status wave cash health", Towers = "list hash level stats inspect", Loadout = "equipped slots min money", ["Auto-replace"] = "place again dead towers rebuild",
+	Abilities = "skills cooldown keys hotbar aim", Upgrades = "queue buy levels path", Strategy = "record guide share code notes speed", Planner = "draw map plan write picture",
+	["Battle log"] = "history matches record", Match = "skip waves vote base health goals reminders", Players = "team teammates", ["Auto join"] = "matchmaking party solo mode",
+	Profiles = "setups save switch", Theme = "colour color look dark light accent", Settings = "options keys keyboard shortcuts size", About = "version keys credits", Teach = "learn relearn",
+}
+-- everything there is to find, read from the pages themselves
+function App.FindList()
+	local out = {}
+	for _, spec in ipairs(App.NAV) do
+		local n = spec[1]
+		table.insert(out, { Title = n, Where = "Page", Page = n, Rank = 0, Text = string.lower(n .. " " .. (App.FindWords[n] or "")) })
+	end
+	for n, p in pairs(App.Pages) do
+		if App.Nav[n] or (n == "Teach" and Cfg.DevMode) then
+			for _, d in ipairs(p.Frame:GetDescendants()) do
+				local title = d:IsA("Frame") and d:GetAttribute("WsprFind")
+				if title then
+					local up, seen, sec = d, true, nil
+					while up and up ~= p.Frame do
+						if not up.Visible then seen = false break end
+						up = up.Parent
+					end
+					if seen then
+						for _, c in ipairs(d.Parent:GetChildren()) do sec = sec or (c ~= d and c:GetAttribute("WsprSec")) end
+						local isSec = d:GetAttribute("WsprSec") ~= nil
+						table.insert(out, { Title = title, Where = n .. ((sec and not isSec) and ("  ·  " .. sec) or ""), Page = n, Row = d, Rank = isSec and 2 or 1,
+							Text = string.lower(title .. " " .. (d:GetAttribute("WsprFindMore") or "") .. " " .. (isSec and "" or (sec or "")) .. " " .. n) })
+					end
+				end
+			end
+		end
+	end
+	return out
+end
+function App.FindMatches(q)
+	local words, out = {}, {}
+	for w in string.gmatch(string.lower(q), "%S+") do table.insert(words, w) end
+	if #words == 0 then return out end
+	App.FindAll = App.FindAll or App.FindList()
+	for i, e in ipairs(App.FindAll) do
+		local ok = true
+		for _, w in ipairs(words) do ok = ok and string.find(e.Text, w, 1, true) ~= nil end
+		if ok then
+			local t, at = string.lower(e.Title), nil
+			at = string.find(t, words[1], 1, true)
+			local score = at == 1 and 0 or (at and (string.sub(t, at - 1, at - 1) == " " and 1 or 2)) or 3
+			table.insert(out, { E = e, S = score * 10 + e.Rank, I = i })
+		end
+	end
+	table.sort(out, function(a, b) if a.S ~= b.S then return a.S < b.S end return a.I < b.I end)
+	for i, m in ipairs(out) do out[i] = m.E end
+	return out
+end
+-- open its page, bring it into view and light it up for a moment
+function App.FindGo(e)
+	App.FindClose(true)
+	App.Go(e.Page)
+	if not e.Row then return end
+	local function show()
+		local row = e.Row
+		if not row.Parent then return nil end
+		local sc = row:FindFirstAncestorOfClass("ScrollingFrame")
+		if sc then sc.CanvasPosition = Vector2.new(0, math.max(0, sc.CanvasPosition.Y + row.AbsolutePosition.Y - sc.AbsolutePosition.Y - 70)) end
+		return row
+	end
+	task.delay(0.06, function()
+		local ok, row = pcall(show)
+		if not ok or not row then return end
+		local f = U.Frame({ Parent = row, BackgroundColor3 = T.Accent, BackgroundTransparency = 0.72, Position = UDim2.fromOffset(-9, -4), Size = UDim2.new(1, 18, 1, 8), ZIndex = 0 })
+		U.Corner(9).Parent = f
+		App.FindMark = f
+		-- a page that was never open lays itself out a moment later: check the spot again
+		task.delay(0.2, function() pcall(show) end)
+		task.delay(1.2, function() if f.Parent then U.Tween(f, 0.8, { BackgroundTransparency = 1 }) end end)
+		task.delay(2.1, function() pcall(function() f:Destroy() end) end)
+	end)
+end
+do
+	App.FindBox, App.FindBoxF = U.Filter(App.Side, function(q) App.FindShow(q) end, { Position = UDim2.fromOffset(12, 56), Size = UDim2.new(1, -24, 0, 27) })
+	App.FindBox.PlaceholderText = "Search Wspr"
+	App.FindF = U.Frame({ Parent = App.Win, BackgroundColor3 = T.Card, BackgroundTransparency = 0, Position = UDim2.fromOffset(12, 87), Size = UDim2.fromOffset(330, 40), ZIndex = 60, Visible = false, Active = true })
+	U.Corner(10).Parent = App.FindF
+	U.Stroke(0.8).Parent = App.FindF
+	U.Pad(5).Parent = App.FindF
+	U.List(Enum.FillDirection.Vertical, 2).Parent = App.FindF
+	App.FindHits, App.FindRows, App.FindAt = {}, {}, 1
+	function App.FindClose(clear)
+		App.FindF.Visible = false
+		if clear and App.FindBox.Text ~= "" then App.FindBox.Text = "" end
+	end
+	function App.FindPaint()
+		for i, b in ipairs(App.FindRows) do b.BackgroundTransparency = i == App.FindAt and 0.8 or 1 end
+	end
+	function App.FindMove(by)
+		if #App.FindRows == 0 then return end
+		App.FindAt = (App.FindAt - 1 + by) % #App.FindRows + 1
+		App.FindPaint()
+	end
+	function App.FindShow(q)
+		for _, c in ipairs(App.FindF:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+		App.FindRows, App.FindAt = {}, 1
+		App.FindHits = App.FindMatches(q)
+		if q == "" then App.FindF.Visible = false return end
+		local h = 10
+		for i = 1, math.min(8, #App.FindHits) do
+			local e = App.FindHits[i]
+			local b = U.Text({ Class = "TextButton", Parent = App.FindF, Text = "", BackgroundColor3 = T.Accent, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 40), LayoutOrder = i, ZIndex = 61 })
+			U.Corner(8).Parent = b
+			U.Text({ Parent = b, Text = e.Title, Font = T.Font, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(10, 4), Size = UDim2.new(1, -20, 0, 17), ZIndex = 62 })
+			U.Text({ Parent = b, Text = e.Where, Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, Position = UDim2.fromOffset(10, 21), Size = UDim2.new(1, -20, 0, 14), ZIndex = 62 })
+			b.MouseEnter:Connect(function() App.FindAt = i App.FindPaint() end)
+			-- on the way down: the box loses the keyboard then, which closes this list
+			b.MouseButton1Down:Connect(function() U.Safe("search", App.FindGo, e) end)
+			App.FindRows[i] = b
+			h += 42
+		end
+		if #App.FindRows == 0 then
+			local text = 'Nothing in Wspr is called "' .. q .. '"'
+			local th = U.TextHeight(text, 12, T.Regular, 300) + 14
+			U.Text({ Parent = App.FindF, Text = text, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, th), ZIndex = 61 })
+			h += th + 2
+		end
+		App.FindF.Size = UDim2.fromOffset(330, h - 2)
+		App.FindF.Visible = true
+		App.FindPaint()
+	end
+	App.FindBox.Focused:Connect(function()
+		App.FindAll = nil   -- read the pages again: they change (developer mode, a match starting)
+		if App.FindBox.Text ~= "" then App.FindShow(string.lower(App.FindBox.Text)) end
+	end)
+	App.FindBox.FocusLost:Connect(function(enter)
+		local e = enter and App.FindF.Visible and App.FindHits[App.FindAt]
+		if e then App.FindGo(e) return end
+		task.delay(0.1, function() if not App.FindBox:IsFocused() then App.FindClose() end end)
+	end)
+end
 -- an on/off option row bound to a saved setting
 function App.OptionSwitch(parent, title, desc, key, order, after)
 	local _, slot = U.OptionRow(parent, title, desc, order, 44)
@@ -8744,7 +9145,7 @@ do
 		local _, setIcon = App.Icon(icon, tile, { Position = UDim2.fromOffset(8, 8) })
 		Theme.Paint(tile, function() setIcon(T.AccentHi) end)
 		U.Text({ Parent = c, Text = title, Font = T.Bold, TextSize = 15, TextColor3 = T.Text, Position = UDim2.fromOffset(44, -1), Size = UDim2.new(1, -100, 0, 18) })
-		local state = U.Text({ Parent = c, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(44, 18), Size = UDim2.new(1, -100, 0, 15) })
+		local state = U.Text({ Parent = c, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(44, 18), Size = UDim2.new(1, -90, 0, 15) })
 		local holder = U.Frame({ Parent = c, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 5), Size = UDim2.fromOffset(40, 22) })
 		App.BindSwitch(key, (U.Switch(holder, Cfg[key], function(v) App.SetOption(key, v, true) end)))
 		local lines = U.Frame({ Parent = c, Position = UDim2.fromOffset(0, 46), Size = UDim2.new(1, 0, 1, -82) })
@@ -8758,7 +9159,7 @@ do
 			pill.Position = UDim2.new(1, 0, 0.5, 0)
 			rows[i] = { Row = r, Text = t, Pill = pill }
 		end
-		local foot = U.Text({ Parent = c, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, -110, 0, 24) })
+		local foot = U.Text({ Parent = c, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, -72, 0, 24) })
 		local open = U.Button(c, "Open", "ghost", function() App.Go(page) end, 70)
 		open.AnchorPoint = Vector2.new(1, 1)
 		open.Position = UDim2.new(1, 4, 1, 3)
@@ -9340,7 +9741,7 @@ end
 --// ==========================================================
 --// PAGE: LOADOUT
 --// ==========================================================
-App.PL = App.ScrollPage("Loadout", "Loadout", "Switch tower types on or off for auto-replace, and set the money to have first.")
+App.PL = App.ScrollPage("Loadout", "Loadout", "Which towers get replaced, and the money to have first.")
 U.Button(App.PL.Tools, "All off", nil, function()
 	for _, n in ipairs(AR.Loadout) do AR.SetAllowed(n, false) end
 	App.RenderLoadout()
@@ -10363,7 +10764,7 @@ do
 	App.SRSteps = U.Frame({ Parent = cur, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Vertical, 2).Parent = App.SRSteps
 	local saved = U.Panel(sc, 3, 4)
-	U.Section(saved, "Saved strategies", 0, nil, "Guide walks you through it step by step in a match: start it at the beginning, on the map it was recorded on. In the lobby, Equip puts its towers in your loadout. Notes puts your own notes on its steps. Share copies a code (notes and drawings included) a friend can paste in the box below. A battle from the Battle log can be saved here too.")
+	local _, stools = U.Section(saved, "Saved strategies", 0, true, "Guide walks you through it step by step in a match: start it at the beginning, on the map it was recorded on. In the lobby, Equip puts its towers in your loadout. Notes puts your own notes on its steps. Share copies a code (notes and drawings included) a friend can paste in the box below. A battle from the Battle log can be saved here too. The star keeps one on top; ••• renames or copies it.")
 	local speedCard, _, speedSt = App.TeachCard(20, "Game speed",
 		"The speed gamepass (0.5x / 1.5x) and its vote, so recordings keep your speed changes and the guide sees them.",
 		"In a match: press Learn, then press >>> in the game, pick 0.5x or 1.5x and vote. Then press Done. Learn again replaces it.")
@@ -10410,6 +10811,7 @@ do
 	end
 	App.SRSaved = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.SRSaved
+	App.ListTools("Strategy", stools, App.SRSaved)
 	-- import a friend's code
 	local imp = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
 	App.SRCode = U.Field(imp, "Paste a strategy code from a friend", 200, 1)
@@ -10487,6 +10889,7 @@ function App.SRNotes(rec, order)
 	end
 	add()
 	if shown < #steps then more = U.Button(f, "Show more (" .. (#steps - shown) .. " left)", nil, add, 170, 100000) end
+	return f
 end
 App.PageUpdate.Strategy = function()
 	local rec = SR.Rec
@@ -10517,53 +10920,33 @@ App.PageUpdate.Strategy = function()
 		App.EQForgetB.Visible = type(Cfg.InvOpen) == "table" and not App.EQ.OpenTeaching
 	end
 	local keys = {}
-	for _, r in ipairs(SR.Saved) do table.insert(keys, r.Name .. #r.Steps) end
+	for _, r in ipairs(SR.Saved) do table.insert(keys, r.Name .. #r.Steps .. (r.Star and "*" or "")) end
 	table.insert(keys, tostring(math.floor(App.SRSaved.AbsoluteSize.X)))
+	table.insert(keys, tostring((App.HereMap())))
 	local sig = table.concat(keys, "|")
-	if sig ~= App.SRSavedSig then
-		App.SRSavedSig = sig
-		for _, c in ipairs(App.SRSaved:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
-		if #SR.Saved == 0 then
-			U.Empty(App.SRSaved, "No saved strategies", "Record a match and it's saved here.", 1, 80)
+	if sig == App.SRSavedSig or App.IsRenaming() then return end
+	App.SRSavedSig = sig
+	local L = App.Lists.Strategy
+	App.ListClear(L)
+	if #SR.Saved == 0 then U.Empty(App.SRSaved, "No saved strategies", "Record a match and it's saved here.", 1, 80) end
+	local function redraw()
+		App.SRSavedSig = nil
+		pcall(App.PageUpdate.Strategy)
+	end
+	for i, e in ipairs(App.ListSort(SR.Saved, function(r) return r.Map end, function(r) return r.Star end)) do
+		local r = e.It
+		local places, ups, sells, towers = 0, 0, 0, {}
+		for _, s in ipairs(r.Steps) do
+			if s.K == "place" then places += 1 table.insert(towers, tostring(s.Tower)) elseif s.K == "upgrade" then ups += 1 elseif s.K == "sell" then sells += 1 end
 		end
-		for i, r in ipairs(SR.Saved) do
-			local row = U.Frame({ Parent = App.SRSaved, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
-			U.Corner(10).Parent = row
-			U.HoverBorder(row)
-			U.Text({ Parent = row, Text = r.Name .. (r.Imported and "  ·  imported" or "") .. (r.FromBattle and "  ·  from a battle" or "") .. (r.Unfinished and "  ·  unfinished" or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(12, 7), Size = UDim2.new(1, Live.Lobby and -396 or -320, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd })
-			local places, ups, sells = 0, 0, 0
-			for _, s in ipairs(r.Steps) do
-				if s.K == "place" then places += 1 elseif s.K == "upgrade" then ups += 1 elseif s.K == "sell" then sells += 1 end
-			end
-			local sub = U.Text({ Parent = row, Text = string.format("%s%s  ·  %s, %s, %s  ·  up to wave %s", tostring(App.Maps.Display(r.Map)), r.Mode and ("  ·  " .. r.Mode) or "", U.Plural(places, "tower"), U.Plural(ups, "upgrade"), U.Plural(sells, "sell"), tostring(r.Waves or "?")),
-				Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(12, 25), Size = UDim2.new(1, Live.Lobby and -396 or -320, 0, 15), TextWrapped = true, TextTruncate = Enum.TextTruncate.None })
-			local room = App.SRSaved.AbsoluteSize.X - (Live.Lobby and 396 or 320)
-			if room > 60 then
-				local h = U.TextHeight(sub.Text, 12, T.Regular, room)
-				sub.Size = UDim2.new(1, Live.Lobby and -396 or -320, 0, h)
-				row.Size = UDim2.new(1, 0, 0, 33 + h)
-			end
-			row.LayoutOrder = i * 2
-			local notes = U.Button(row, "Notes", App.SRNotesOf == r and "primary" or nil, function()
+		local row
+		local buttons = {
+			{ "Notes", App.SRNotesOf == r and "primary" or nil, function()
 				App.SRNotesOf = App.SRNotesOf ~= r and r or nil
-				App.SRSavedSig = nil
-				pcall(App.PageUpdate.Strategy)
-			end, 64, nil)
-			notes.Position = UDim2.new(1, Live.Lobby and -376 or -304, 0.5, -15)
-			if App.SRNotesOf == r then App.SRNotes(r, i * 2 + 1) end
-			local guide = U.Button(row, "Guide", "primary", function() App.StartGuide(r, r.Name) end, 64, nil)
-			guide.Position = UDim2.new(1, -232, 0.5, -15)
-			if Live.Lobby then
-				local eq = U.Button(row, "Equip", nil, function()
-					if AJ.Teaching or App.EQ.OpenTeaching then App.Flash("Finish teaching first", T.Warn) return end
-					if App.Joining() then App.Flash("A join is under way (Cancel is on the Auto join page)", T.Warn) return end
-					if App.EQ.Busy then App.Flash("Already equipping", T.Sub) return end
-					App.Flash("Checking the towers of " .. r.Name .. " in your inventory", T.Accent)
-					task.spawn(function() App.EQ.Report(App.EQ.Fix({ r })) end)
-				end, 64, nil)
-				eq.Position = UDim2.new(1, -304, 0.5, -15)
-			end
-			local share = U.Button(row, "Share", nil, function()
+				redraw()
+			end, 58 },
+			{ "Guide", "primary", function() App.StartGuide(r, r.Name) end, 58 },
+			{ "Share", nil, function()
 				local ok, code = pcall(SR.Export, r)
 				if not ok then App.Flash("Couldn't make a code: " .. tostring(code), T.Warn) return end
 				local f = (typeof(setclipboard) == "function" and setclipboard) or (typeof(toclipboard) == "function" and toclipboard)
@@ -10574,23 +10957,49 @@ App.PageUpdate.Strategy = function()
 					App.SRCode.Text = code
 					App.Flash("Your executor can't copy, so the code is in the box below. Select it and press Ctrl+C.", T.Warn)
 				end
-			end, 64, nil)
-			share.Position = UDim2.new(1, -160, 0.5, -15)
-			local armed = 0
-			local del = U.Button(row, "Delete", "danger", function()
-				if os.clock() - armed > 3 then
-					armed = os.clock()
-					App.Flash("Click Delete again to delete " .. r.Name, T.Warn)
-					return
-				end
-				SR.Delete(r)
-				App.SRSavedSig = nil
-				App.Flash("Deleted " .. r.Name, T.Sub)
-				pcall(App.PageUpdate.Strategy)
-			end, 76, nil)
-			del.Position = UDim2.new(1, -88, 0.5, -15)
+			end, 58 },
+			{ "Delete", "danger", function()
+				local at = SR.Delete(r)
+				if App.SRNotesOf == r then App.SRNotesOf = nil end
+				App.Undo("Deleted " .. r.Name, function()
+					SR.Restore(r, at)
+					App.Flash(r.Name .. " is back", T.Good)
+					redraw()
+				end)
+				redraw()
+			end, 66 },
+		}
+		if Live.Lobby then
+			table.insert(buttons, 2, { "Equip", nil, function()
+				if AJ.Teaching or App.EQ.OpenTeaching then App.Flash("Finish teaching first", T.Warn) return end
+				if App.Joining() then App.Flash("A join is under way (Cancel is on the Auto join page)", T.Warn) return end
+				if App.EQ.Busy then App.Flash("Already equipping", T.Sub) return end
+				App.Flash("Checking the towers of " .. r.Name .. " in your inventory", T.Accent)
+				task.spawn(function() App.EQ.Report(App.EQ.Fix({ r })) end)
+			end, 58 })
 		end
+		row = App.ListRow("Strategy", { G = e.G, Order = i, Left = 36, Map = r.Map, Star = r.Star == true, Find = table.concat(towers, " "), Buttons = buttons,
+			Name = r.Name .. (r.Imported and "  ·  imported" or "") .. (r.FromBattle and "  ·  from a battle" or "") .. (r.Unfinished and "  ·  unfinished" or ""),
+			Sub = string.format("%s%s  ·  %s, %s%s  ·  up to wave %s", tostring(App.Maps.Display(r.Map)), r.Mode and ("  ·  " .. r.Mode) or "", U.Plural(places, "tower"), U.Plural(ups, "upgrade"), sells > 0 and (", " .. U.Plural(sells, "sell")) or "", tostring(r.Waves or "?")),
+			OnStar = function()
+				r.Star = not r.Star or nil
+				SR.Write()
+				redraw()
+			end,
+			Menu = {
+				{ Text = "Rename", Do = function() row.Rename(r.Name, function(text)
+					local now = SR.Rename(r, text)
+					if now then App.Flash("Renamed to " .. now, T.Good) end
+					redraw()
+				end) end },
+				{ Text = "Make a copy", Do = function()
+					App.Flash("Copied as " .. SR.Duplicate(r).Name, T.Good)
+					redraw()
+				end },
+			} })
+		if App.SRNotesOf == r then row.Extra = App.SRNotes(r, row.F.LayoutOrder + 1) end
 	end
+	App.ListDone("Strategy")
 end
 
 --// ==========================================================
@@ -10759,6 +11168,7 @@ function PL.Clean(d)
 	plan.Id = plain(d.Id, 40) or PL.NewId()
 	plan.Updated = plain(d.Updated, 20) or ""
 	plan.Imported = d.Imported == true or nil
+	plan.Star = d.Star == true or nil
 	plan.Mode = "Solo"
 	if d.Mode == "Team" and type(d.Players) == "table" and #d.Players >= 2 then
 		plan.Mode, plan.Players = "Team", {}
@@ -10873,8 +11283,33 @@ end
 function PL.Delete(plan)
 	local i = table.find(PL.Plans, plan)
 	if i then table.remove(PL.Plans, i) PL.Touch() PL.Flush() end
+	return i
 end
-
+function PL.Restore(plan, i)
+	if table.find(PL.Plans, plan) then return end
+	table.insert(PL.Plans, math.clamp(i or 1, 1, #PL.Plans + 1), plan)
+	PL.Touch()
+	PL.Flush()
+end
+function PL.Rename(plan, name)
+	name = plain(name, 40)
+	name = name and string.gsub(name, "^%s*(.-)%s*$", "%1")
+	if not name or name == "" or name == plan.Name then return nil end
+	plan.Name = ""
+	plan.Name = PL.FreeName(name)
+	PL.Touch(plan)
+	PL.Flush()
+	return plan.Name
+end
+function PL.CopyPlan(plan)
+	if #PL.Plans >= PL.MAX_PLANS then return nil end
+	local c = PL.Copy(plan)
+	c.Id, c.Name, c.Star = PL.NewId(), PL.FreeName(plan.Name), nil
+	table.insert(PL.Plans, (table.find(PL.Plans, plan) or 0) + 1, c)
+	PL.Touch(c)
+	PL.Flush()
+	return c
+end
 -- ---------- codes: "WSPRPLAN1:" + base64 of a compact copy ----------
 PL.PACK = {
 	box = { "b", "X", "Y", "W", "H" }, circle = { "c", "X", "Y", "R" }, shape = { "s", "P" }, arrow = { "a", "X", "Y", "X2", "Y2", "S" },
@@ -12071,7 +12506,7 @@ function PL.Side()
 			PL.EndEdit()
 			if #PL.Plans >= PL.MAX_PLANS then App.Flash("You have " .. PL.MAX_PLANS .. " plans already: delete one first", T.Warn) return end
 			local c = PL.Copy(plan)
-			c.Id, c.Name = PL.NewId(), PL.FreeName(plan.Name)
+			c.Id, c.Name, c.Star = PL.NewId(), PL.FreeName(plan.Name), nil
 			table.insert(PL.Plans, 1, c)
 			PL.Touch(c)
 			PL.Open(c)
@@ -12592,6 +13027,7 @@ function W.Layer()
 	if W.Screen and W.Screen.Parent then return W.Root end
 	W.Screen, W.Root = W.NewScreen(55)
 	W.Screen2, W.Root2 = W.NewScreen(56)
+	W.SetHidden(W.Hidden)
 	if not W.Bound then
 		W.Bound = true
 		-- right after the camera has moved, so the drawings never trail behind the map
@@ -13574,6 +14010,7 @@ function W.Open(plan, edit)
 	if not plan.Guide and now and App.Maps.Norm(now) ~= App.Maps.Norm(plan.Map) then App.Flash("This plan is for " .. plan.Map .. ", and you're on " .. now .. ". Its drawings would be in the wrong places.", T.Warn) return end
 	if PL.Gui then PL.Close(true) end
 	if W.Up() then W.Close(true) end
+	W.SetHidden(false)
 	W.Held, W.Grab = nil, nil
 	W.Plan, W.Undo, W.Faces, W.Who, W.Small, W.Wave = plan, {}, {}, nil, false, tonumber((App.Data or {}).Wave)
 	if not PL.Team(plan) or W.S.O > #plan.Players then W.S.O = 0 end
@@ -13593,7 +14030,7 @@ function W.Open(plan, edit)
 	W.BAR_W = math.clamp(vw - 40, 632, 660)
 	-- in the middle, but not under the status card
 	local x, hud = int((vw - W.BAR_W) / 2), App.HudCard
-	if Cfg.StatusHud and hud.Position.X.Offset < vw / 2 and hud.Position.X.Scale == 0 then x = math.max(x, math.min(vw - W.BAR_W - 4, hud.Position.X.Offset + hud.Size.X.Offset + 10)) end
+	if Cfg.StatusHud and hud.Position.X.Offset < vw / 2 and hud.Position.X.Scale == 0 then x = math.max(x, math.min(vw - W.BAR_W - 4, hud.Position.X.Offset + App.HudWide() + 10)) end
 	W.BarF, W.CardF = box("Bar", x, 84), box("Card", vw - W.CARD_W - 16, 230)
 	W.Gui.Parent = App.Host
 	local uis = S.UserInputService
@@ -13691,13 +14128,56 @@ function W.Close(again)
 	if not again then PL.Sig = nil end
 	if guide and GD.Edit then GD.SetEdit(false, true) end   -- closed by something else
 end
--- "Start drawing" on the page: the newest plan for this map, or a new one
+-- the plan to use on a map: a starred one first, else the newest (drawn: only one with drawings for the real map)
+function W.PlanFor(map, drawn)
+	local first
+	for _, p in ipairs(PL.Plans) do
+		if App.Maps.Norm(p.Map) == App.Maps.Norm(map) and (not drawn or #(p.World or {}) > 0) then
+			if p.Star then return p end
+			first = first or p
+		end
+	end
+	return first
+end
+-- hide every drawing on the real map, or show them again
+function W.SetHidden(v)
+	W.Hidden = v and true or false
+	if W.Screen then W.Screen.Enabled, W.Screen2.Enabled = not W.Hidden, not W.Hidden end
+end
+-- the shortcut keys (Settings > Keyboard)
+function W.KeyDraw()
+	PL.Load()
+	W.SetHidden(false)
+	if not W.Up() then W.Start() return end
+	local on = not W.Edit
+	W.SetEdit(on)
+	if on then App.SetVisible(false) else App.Flash("Stopped drawing. Your drawings stay on the map.", T.Good) end
+end
+function W.KeyHide()
+	PL.Load()
+	if W.Hidden then W.SetHidden(false) App.Flash("Drawings shown", T.Good) return end
+	local any = false
+	for _, t in ipairs(W.Prims) do if t.F.Parent and not t.Gone then any = true break end end
+	if any then
+		if W.Up() and W.Edit then W.SetEdit(false) end
+		W.SetHidden(true)
+		App.Flash("Drawings hidden. Press " .. tostring(Cfg.KeyHide) .. " again to show them.", T.Sub)
+		return
+	end
+	local map = App.Maps.Canon(SR.MapName())
+	local p = map and W.PlanFor(map, true)
+	if not p then App.Flash("No drawings for this map yet", T.Sub) return end
+	W.Open(p, false)
+	App.Flash("Showing the drawings of " .. p.Name, T.Good)
+end
+-- "Start drawing" on the page: the starred or newest plan for this map, or a new one
 function W.Start()
 	PL.Load()
 	local now = App.Maps.Canon(SR.MapName())
 	local map = now or PL.PickMap
 	if not map then App.Flash("Couldn't read which map this is: pick it below first", T.Warn) return end
-	for _, p in ipairs(PL.Plans) do if App.Maps.Norm(p.Map) == App.Maps.Norm(map) then W.Open(p, true) return end end
+	local p = W.PlanFor(map)
+	if p then W.Open(p, true) return end
 	if #PL.Plans >= PL.MAX_PLANS then App.Flash("You have " .. PL.MAX_PLANS .. " plans already: delete one first", T.Warn) return end
 	W.Open(PL.New(map, table.find(PL.TEAMS, PL.PickTeam) or 1, ""), true)
 end
@@ -13714,7 +14194,7 @@ do
 	if not Live.Lobby then
 		local here = U.Panel(sc, 0, 10)
 		U.Section(here, "In this match", 0, nil, "A toolbar opens over the match: click corners on the ground to mark an area or draw a shape, and add circles, arrows, text and towers. Your drawings stay on the map while you play, with the plan's written steps beside them. Only you see them; a friend gets them with the plan's code. Nothing is placed or sent to the game.")
-		local _, slot = U.OptionRow(here, "Draw on the real map", "Uses your newest plan for this map.", 1, 130)
+		local _, slot = U.OptionRow(here, "Draw on the real map", "Uses your starred plan for this map, else the newest one.", 1, 130)
 		U.Button(slot, "Start drawing", "primary", function() PL.W.Start() end, 120)
 	end
 	local new = U.Panel(sc, 1, 10)
@@ -13775,9 +14255,10 @@ do
 	end, 110, 2), function() return T.Accent end, 12, 0.68)
 
 	local mine = U.Panel(sc, 2, 6)
-	U.Section(mine, "Your plans", 0, nil, "Open a plan to change it. Share copies a code: a friend pastes it in the box below, on their Planner page, and gets their own copy to change.")
+	local _, ptools = U.Section(mine, "Your plans", 0, true, "Open a plan to change it. Share copies a code: a friend pastes it in the box below, on their Planner page, and gets their own copy to change. The star keeps one on top; ••• renames or copies it.")
 	PL.ListF = U.Frame({ Parent = mine, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Vertical, 5).Parent = PL.ListF
+	App.ListTools("Planner", ptools, PL.ListF)
 	local imp = U.Frame({ Parent = mine, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 2 })
 	PL.CodeBox = U.Field(imp, "Paste a plan code from a friend", 200)
 	PL.CodeBox.Size = UDim2.new(1, -100, 0, 30)
@@ -13799,46 +14280,68 @@ App.PageUpdate.Planner = function()
 		PL.ChooseMap(now or (PL.Plans[1] and App.Maps.Canon(PL.Plans[1].Map)) or "Oil Rig")
 	end
 	local keys = {}
-	local W = PL.ListF.AbsoluteSize.X
-	for i, p in ipairs(PL.Plans) do keys[i] = p.Id .. p.Name .. p.Updated .. #p.Items .. PL.ModeText(p) .. #(p.World or {}) .. (p.Text and "t" or "") end
-	local sig = table.concat(keys, "|") .. "|" .. W
-	if sig == PL.Sig then return end
+	for i, p in ipairs(PL.Plans) do keys[i] = p.Id .. p.Name .. p.Updated .. #p.Items .. PL.ModeText(p) .. #(p.World or {}) .. (p.Text and "t" or "") .. (p.Star and "*" or "") end
+	local sig = table.concat(keys, "|") .. "|" .. PL.ListF.AbsoluteSize.X .. "|" .. tostring((App.HereMap()))
+	if sig == PL.Sig or App.IsRenaming() then return end
 	PL.Sig = sig
-	for _, c in ipairs(PL.ListF:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+	App.ListClear(App.Lists.Planner)
 	if #PL.Plans == 0 then U.Empty(PL.ListF, "No plans yet", "Pick a map above and press Create plan.", 1, 90) end
-	for i, p in ipairs(PL.Plans) do
-		-- as tall as its words need: a long name or a lot of details go on a second line
-		local more = Live.Lobby and 0 or 80
-		local tw = math.max(150, (W > 50 and W or 620) - 340 - more)
-		local name = p.Name .. (p.Imported and "  ·  imported" or "")
+	local function redraw()
+		PL.Sig = nil
+		App.PageUpdate.Planner()
+	end
+	for i, e in ipairs(App.ListSort(PL.Plans, function(p) return p.Map end, function(p) return p.Star end)) do
+		local p = e.It
 		local bits = { p.Map, PL.ModeText(p), U.Plural(PL.Count(p, "tower"), "tower") }
 		if p.Text then table.insert(bits, "written") end
 		if p.World then table.insert(bits, U.Plural(#p.World, "drawing") .. " in the match") end
-		local meta = table.concat(bits, "  ·  ")
-		local nh, mh = U.TextHeight(name, 13, T.Bold, tw) + 1, U.TextHeight(meta, 12, T.Regular, tw) + 1
-		local H = math.max(58, nh + mh + 24)
-		local row = U.Frame({ Parent = PL.ListF, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, H), LayoutOrder = i })
-		U.Corner(10).Parent = row
-		U.HoverBorder(row)
-		local pic = U.New("ImageLabel", { Parent = row, BackgroundColor3 = T.Card, BackgroundTransparency = 0, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0), Size = UDim2.fromOffset(78, 44), Image = "", ScaleType = Enum.ScaleType.Crop })
+		local names = {}
+		for _, it in ipairs(p.Items) do if it.K == "tower" then table.insert(names, it.N) end end
+		local buttons = {
+			{ "Open", "primary", function() PL.Open(p) end, 58 },
+			{ "Share", nil, function() PL.Share(p) end, 58 },
+			{ "Delete", "danger", function()
+				if PL.W.Plan == p then PL.W.Close(true) end
+				local at = PL.Delete(p)
+				App.Undo("Deleted " .. p.Name, function()
+					PL.Restore(p, at)
+					App.Flash(p.Name .. " is back", T.Good)
+					redraw()
+				end)
+				redraw()
+			end, 66 },
+		}
+		if not Live.Lobby then table.insert(buttons, 1, { "In match", nil, function() PL.W.Open(p, false) end, 72 }) end
+		local row
+		row = App.ListRow("Planner", { G = e.G, Order = i, Left = 122, High = 58, Map = p.Map, Star = p.Star == true, Find = table.concat(names, " "), Buttons = buttons,
+			Name = p.Name .. (p.Imported and "  ·  imported" or ""), Sub = table.concat(bits, "  ·  "),
+			OnStar = function()
+				p.Star = not p.Star or nil
+				PL.Dirty = true
+				PL.Flush()
+				redraw()
+			end,
+			Menu = {
+				{ Text = "Rename", Do = function() row.Rename(p.Name, function(text)
+					local now = PL.Rename(p, text)
+					if now then
+						App.Flash("Renamed to " .. now, T.Good)
+						if PL.W.Up() and PL.W.Plan == p then PL.W.Card() end
+					end
+					redraw()
+				end) end },
+				{ Text = "Make a copy", Do = function()
+					local c = PL.CopyPlan(p)
+					App.Flash(c and ("Copied as " .. c.Name) or ("You have " .. PL.MAX_PLANS .. " plans already: delete one first"), c and T.Good or T.Warn)
+					redraw()
+				end },
+			} })
+		local pic = U.New("ImageLabel", { Parent = row.F, BackgroundColor3 = T.Card, BackgroundTransparency = 0, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 34, 0.5, 0), Size = UDim2.fromOffset(78, 44), Image = "", ScaleType = Enum.ScaleType.Crop })
 		U.Corner(6).Parent = pic
 		local function show(id) if id and pic.Parent then pic.Image = id end end
 		show(PL.MapImage(p.Map, show))
-		local y = int((H - nh - mh - 3) / 2)
-		U.Text({ Parent = row, Text = name, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, TextWrapped = true, Position = UDim2.fromOffset(96, y), Size = UDim2.fromOffset(tw, nh) })
-		U.Text({ Parent = row, Text = meta, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, Position = UDim2.fromOffset(96, y + nh + 3), Size = UDim2.fromOffset(tw, mh) })
-		if more > 0 then U.Button(row, "In match", nil, function() PL.W.Open(p, false) end, 76).Position = UDim2.new(1, -316, 0.5, -15) end
-		U.Button(row, "Open", "primary", function() PL.Open(p) end, 64).Position = UDim2.new(1, -232, 0.5, -15)
-		U.Button(row, "Share", nil, function() PL.Share(p) end, 64).Position = UDim2.new(1, -160, 0.5, -15)
-		local armed = 0
-		U.Button(row, "Delete", "danger", function()
-			if os.clock() - armed > 3 then armed = os.clock() App.Flash("Click Delete again to delete " .. p.Name, T.Warn) return end
-			if PL.W.Plan == p then PL.W.Close(true) end
-			PL.Delete(p)
-			App.Flash("Deleted " .. p.Name, T.Sub)
-			App.PageUpdate.Planner()
-		end, 76).Position = UDim2.new(1, -88, 0.5, -15)
 	end
+	App.ListDone("Planner")
 end
 end
 
@@ -13864,9 +14367,10 @@ do
 		App.BLSig = nil
 	end, 200)
 	local list = U.Panel(sc, 2, 4)
-	U.Section(list, "Battles", 0, nil, "Each battle keeps the map, mode, time, game speed, waves, cash and base health, and every place, upgrade, sell and skip vote. Open shows it all in order. Guide walks you through it step by step in a new match. Save as strategy keeps it on the Strategy page. Share copies a code a friend pastes on their Strategy page.")
+	local _, btools = U.Section(list, "Battles", 0, true, "Each battle keeps the map, mode, time, game speed, waves, cash and base health, and every place, upgrade, sell and skip vote. Open shows it all in order. Guide walks you through it step by step in a new match. Save as strategy keeps it on the Strategy page. Share copies a code a friend pastes on their Strategy page.")
 	App.BLList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.BLList
+	App.ListTools("Battles", btools, App.BLList)
 	App.BLDetPanel = U.Panel(sc, 3, 4)
 	local _, dslot = U.Section(App.BLDetPanel, "Battle", 0, true)
 	App.BLDetTitle = App.BLDetPanel:FindFirstChildWhichIsA("Frame"):FindFirstChildWhichIsA("TextLabel")
@@ -13960,70 +14464,71 @@ function App.BLOpenBattle(b)
 	App.BLRenderDetails(b)
 end
 function App.BLRenderList(all)
-	for _, r in ipairs(App.BLRows) do r.Row:Destroy() end
+	local L = App.Lists.Battles
+	App.ListClear(L)
 	App.BLRows = {}
 	if #all == 0 then
-		local f = U.Empty(App.BLList, "No battles yet", Cfg.BattleLog and "Play a match and it shows up here." or "Turn on Record every match, then play a match.", 1, 92)
-		table.insert(App.BLRows, { Row = f })
+		U.Empty(App.BLList, "No battles yet", Cfg.BattleLog and "Play a match and it shows up here." or "Turn on Record every match, then play a match.", 1, 92)
+		App.ListShow("Battles")
 		return
 	end
-	for i, b in ipairs(all) do
+	for i, e in ipairs(App.ListSort(all, function(b) return b.Map end)) do
+		local b = e.It
 		local live = BL.R and BL.R.Rec == b
-		local row = U.Frame({ Parent = App.BLList, BackgroundColor3 = live and T.Accent or T.Raised, BackgroundTransparency = live and 0.85 or 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
-		U.Corner(10).Parent = row
-		U.HoverBorder(row)
-		local dot = U.Frame({ Parent = row, BackgroundColor3 = live and T.Bad or (b.Result == "won" and T.Good or (b.Result == "lost" and T.Warn or T.Muted)), Position = UDim2.new(0, 12, 0.5, -4), Size = UDim2.fromOffset(8, 8) })
-		U.Corner(UDim.new(1, 0)).Parent = dot
-		U.Text({ Parent = row, Text = BL.Title(b) .. (live and "  ·  now" or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(28, 7), Size = UDim2.new(1, -436, 0, 17) })
-		local sub = U.Text({ Parent = row, Text = BL.Summary(b), Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(28, 25), Size = UDim2.new(1, -436, 0, 15) })
-		local right = U.Frame({ Parent = row, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(406, 30) })
-		U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
-		if not live then U.Button(right, "Guide", "primary", function() App.StartGuide(b, BL.Title(b)) end, 60, 0) end
-		U.Button(right, "Open", nil, function() App.BLOpenBattle(b) end, 58, 1)
-		U.Button(right, "Save as strategy", "primary", function()
-			local rec, why = BL.ToStrategy(b)
-			if not rec then App.Flash("Can't save it: " .. tostring(why), T.Warn) return end
-			App.SRSavedSig = nil
-			App.Flash("Saved as " .. rec.Name .. ". Its Guide is on the Strategy page.", T.Good)
-		end, 124, 2)
-		U.Button(right, "Share", nil, function()
-			local ok, code = pcall(BL.Export, b)
-			if not ok then App.Flash("Couldn't make a code: " .. tostring(code), T.Warn) return end
-			local f = (typeof(setclipboard) == "function" and setclipboard) or (typeof(toclipboard) == "function" and toclipboard)
-			if f and pcall(f, code) then
-				App.Flash("Code copied. A friend pastes it on their Strategy page to follow this battle.", T.Good)
-			else
-				print("[Wspr] battle code: " .. code)
-				App.Flash("Your executor can't copy: the code is printed in the console (F9)", T.Warn)
-			end
-		end, 58, 3)
-		if not live then
-			local armed = 0
-			U.Button(right, "Delete", "danger", function()
-				if os.clock() - armed > 3 then
-					armed = os.clock()
-					App.Flash("Click Delete again to delete this battle", T.Warn)
-					return
+		local buttons = {
+			{ "Open", nil, function() App.BLOpenBattle(b) end, 56 },
+			{ "Save as strategy", "primary", function()
+				local rec, why = BL.ToStrategy(b)
+				if not rec then App.Flash("Can't save it: " .. tostring(why), T.Warn) return end
+				App.SRSavedSig = nil
+				App.Flash("Saved as " .. rec.Name .. ". Its Guide is on the Strategy page.", T.Good)
+			end, 122 },
+			{ "Share", nil, function()
+				local ok, code = pcall(BL.Export, b)
+				if not ok then App.Flash("Couldn't make a code: " .. tostring(code), T.Warn) return end
+				local f = (typeof(setclipboard) == "function" and setclipboard) or (typeof(toclipboard) == "function" and toclipboard)
+				if f and pcall(f, code) then
+					App.Flash("Code copied. A friend pastes it on their Strategy page to follow this battle.", T.Good)
+				else
+					print("[Wspr] battle code: " .. code)
+					App.Flash("Your executor can't copy: the code is printed in the console (F9)", T.Warn)
 				end
-				BL.Delete(b)
+			end, 58 },
+		}
+		if not live then
+			table.insert(buttons, 1, { "Guide", "primary", function() App.StartGuide(b, BL.Title(b)) end, 58 })
+			table.insert(buttons, { "Delete", "danger", function()
+				local at = BL.Delete(b)
 				if App.BLOpen == b then App.BLOpen = nil App.BLDetPanel.Visible = false end
-				App.BLSig = nil
-				App.Flash("Deleted the battle", T.Sub)
-			end, 66, 4)
+				local function redraw() App.BLSig = nil pcall(App.PageUpdate["Battle log"]) end
+				App.Undo("Deleted the battle on " .. tostring(App.Maps.Display(b.Map or "unknown map")), function()
+					local ok = BL.Restore(b, at)
+					App.Flash(ok and "The battle is back" or "It can't come back: newer battles have filled the list", ok and T.Good or T.Warn)
+					redraw()
+				end)
+				redraw()
+			end, 66 })
 		end
-		table.insert(App.BLRows, { Row = row, Sub = sub, B = b })
+		local towers = {}
+		for _, st in ipairs(b.Steps) do if st.K == "place" then table.insert(towers, tostring(st.Tower)) end end
+		local r = App.ListRow("Battles", { G = e.G, Order = i, Left = 28, Map = b.Map or "unknown map", Color = live and T.Accent or nil, Find = table.concat(towers, " "), Buttons = buttons,
+			Name = BL.Title(b) .. (live and "  ·  now" or ""), Sub = BL.Summary(b) })
+		local dot = U.Frame({ Parent = r.F, BackgroundColor3 = live and T.Bad or (b.Result == "won" and T.Good or (b.Result == "lost" and T.Warn or T.Muted)), BackgroundTransparency = 0, Position = UDim2.new(0, 12, 0.5, -4), Size = UDim2.fromOffset(8, 8) })
+		U.Corner(UDim.new(1, 0)).Parent = dot
+		table.insert(App.BLRows, { Row = r, B = b })
 	end
+	App.ListDone("Battles")
 end
 App.PageUpdate["Battle log"] = function()
 	local all = BL.All()
 	local keys = {}
 	for _, b in ipairs(all) do table.insert(keys, tostring(b.Id)) end
-	local sig = table.concat(keys, "|")
+	local sig = table.concat(keys, "|") .. "|" .. App.BLList.AbsoluteSize.X .. "|" .. tostring((App.HereMap()))
 	if sig ~= App.BLSig then
 		App.BLSig = sig
 		App.BLRenderList(all)
 	end
-	for _, r in ipairs(App.BLRows) do if r.Sub and r.B then r.Sub.Text = BL.Summary(r.B) end end
+	for _, r in ipairs(App.BLRows) do r.Row.SetSub(BL.Summary(r.B)) end
 	-- the open battle: the live one follows along (at most every 3 seconds)
 	local b = App.BLOpen
 	if b and BL.R and BL.R.Rec == b and App.BLDetRev ~= BL.R.Rev and os.clock() - (App.BLDetAt or 0) > 3 then
@@ -14397,7 +14902,7 @@ App.PageUpdate["Auto join"] = function()
 		App.AJDot.BackgroundColor3 = T.Muted
 		App.AJTitle.Text = "Auto join off  ·  " .. Cfg.JoinPick
 	end
-	App.AJSub.Text = (not t and not taught) and "Not taught yet: press Teach next to it below, then join it once by hand" or tostring(AJ.Why or "")
+	App.AJSub.Text = (not t and not taught) and "Not taught yet: press Teach next to it below" or tostring(AJ.Why or "")
 	App.AJCancel.Visible = t ~= nil or (Cfg.AutoJoin and not AJ.Cancelled) or AJ.Sent ~= nil
 	App.AJJoin.Text = t and (t.Guided and "Skip step" or "Done") or "Join now"
 	if t and t.Guided then
@@ -15169,8 +15674,8 @@ do
 	U.Section(mk, "New profile", 0)
 	local row = U.Frame({ Parent = mk, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 1 })
 	App.PPField = U.Field(row, "Name, e.g. Voidmare", 200, 1)
-	App.PPField.Size = UDim2.new(1, -236, 0, 30)
-	local btns = U.Frame({ Parent = row, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromOffset(228, 30) })
+	App.PPField.Size = UDim2.new(1, -278, 0, 30)
+	local btns = U.Frame({ Parent = row, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromOffset(268, 30) })
 	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = btns
 	local function make(blank)
 		local ok, res = Prof.New(App.PPField.Text, blank)
@@ -15224,9 +15729,16 @@ function App.PPRender(names)
 		U.Corner(10).Parent = r
 		if active then U.Stroke(0.5, col, 1).Parent = r else U.HoverBorder(r) end
 		U.Avatar(r, U.Initials(n), col, 32, { Position = UDim2.new(0, 10, 0.5, -16) })
-		U.Text({ Parent = r, Text = n, Font = T.Bold, TextSize = 14, TextColor3 = T.Text, Position = UDim2.fromOffset(54, 8), Size = UDim2.new(1, -330, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd })
-		U.Text({ Parent = r, Text = Prof.Summary(Prof.Data(n)), Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(54, 27), Size = UDim2.new(1, -330, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })
-		local right = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(270, 30) })
+		-- as tall as its words need
+		local W, sum = U.Wide(App.PPList), Prof.Summary(Prof.Data(n))
+		local tw = math.max(150, (W > 100 and W or 620) - 54 - 236)
+		local nh, sh = U.TextHeight(n, 14, T.Bold, tw - 3) + 1, U.TextHeight(sum, 12, T.Regular, tw - 3) + 1
+		local h = math.max(52, nh + sh + 18)
+		local y = math.floor((h - nh - sh - 2) / 2)
+		r.Size = UDim2.new(1, 0, 0, h)
+		U.Text({ Parent = r, Text = n, Font = T.Bold, TextSize = 14, TextColor3 = T.Text, TextWrapped = true, Position = UDim2.fromOffset(54, y), Size = UDim2.fromOffset(tw, nh) })
+		U.Text({ Parent = r, Text = sum, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, Position = UDim2.fromOffset(54, y + nh + 2), Size = UDim2.fromOffset(tw, sh) })
+		local right = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(220, 30) })
 		U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
 		if active then
 			U.Pill(right, "In use", col, 1)
@@ -15246,17 +15758,19 @@ function App.PPRender(names)
 		end, 64, 2)
 		if not active then
 			U.Button(right, "Delete", "danger", function()
-				-- a second press within 3s deletes: a profile can't be brought back
-				if App.PPDel ~= n or os.clock() - (App.PPDelAt or 0) > 3 then
-					App.PPDel, App.PPDelAt = n, os.clock()
-					App.Flash("Press Delete again to delete " .. n .. " for good", T.Warn)
-					return
-				end
-				App.PPDel = nil
+				local data = Prof.All()[n]
 				local ok, why = Prof.Delete(n)
 				if not ok then App.Flash("Couldn't delete: " .. tostring(why), T.Warn) return end
 				App.PPSig = nil
-				App.Flash("Deleted " .. n, T.Sub)
+				App.Undo("Deleted " .. n, function()
+					local name = Prof.Has(n) and Prof.FreeName(n) or n
+					Prof.All()[name] = data
+					Store.Save()
+					App.PPSig = nil
+					App.Flash(name .. " is back", T.Good)
+					pcall(App.PageUpdate.Profiles)
+				end)
+				pcall(App.PageUpdate.Profiles)
 			end, 70, 3)
 		end
 		table.insert(App.PPRows, r)
@@ -15264,7 +15778,7 @@ function App.PPRender(names)
 end
 App.PageUpdate.Profiles = function()
 	local names = Prof.Names()
-	local parts = { Cfg.Profile }
+	local parts = { Cfg.Profile, tostring(App.PPList.AbsoluteSize.X) }
 	for _, n in ipairs(names) do table.insert(parts, n .. "=" .. Prof.Summary(Prof.Data(n))) end
 	local sig = table.concat(parts, "|")
 	if sig ~= App.PPSig then
@@ -15288,16 +15802,51 @@ end
 --// PAGE: SETTINGS
 --// ==========================================================
 App.PS = App.ScrollPage("Settings", "Settings", "Saved automatically.")
+-- the status card's parts, in order, and how see-through it can be
+App.HUD_ROWS = { { "Numbers", "Wave, cash, towers" }, { "Replace", "Auto-replace" }, { "Ability", "Auto-ability" }, { "Record", "Recording" }, { "Skip", "Auto skip" }, { "Hint", "Tip line" } }
+App.HUD_CLEAR = { Off = 0.06, Low = 0.35, Medium = 0.6, High = 0.85 }
 App.KeyBtns = {}
+-- every key of Wspr's own. Opt: it can be empty. What: "F is already the key to ..."
+App.KEYS = {
+	{ Key = "ToggleKey", Label = "Show / hide Wspr", What = "show / hide Wspr" }, { Key = "UnloadKey", Label = "Quit Wspr", What = "quit Wspr" },
+	{ Key = "GuideKey", Label = "Guide: skip / next step", What = "go to the guide's next step" },
+	{ Key = "KeyReplace", Opt = true, Label = "Auto-replace on / off", What = "switch auto-replace" }, { Key = "KeyAbility", Opt = true, Label = "Auto-ability on / off", What = "switch auto-ability" },
+	{ Key = "KeySkip", Opt = true, Label = "Auto skip on / off", What = "switch auto skip" }, { Key = "KeyDraw", Opt = true, Label = "Start / stop drawing on the map", What = "draw on the map" },
+	{ Key = "KeyHide", Opt = true, Label = "Show / hide the drawings", What = "show or hide the drawings" },
+}
+function App.KeyName(key) return Cfg[key] or "Not set" end
+-- what one of Wspr's own keys does, when this is one of them
+function App.KeyClash(name, but)
+	for _, k in ipairs(App.KEYS) do if k.Key ~= but and Cfg[k.Key] == name then return k.What end end
+	return nil
+end
+-- the shortcuts that switch things in a match without opening the window. true when the key was one of them
+function App.OnShortcut(name)
+	local hit
+	for _, k in ipairs(App.KEYS) do if k.Opt and Cfg[k.Key] == name then hit = k.Key end end
+	if not hit or S.UserInputService:GetFocusedTextBox() then return false end   -- typing in chat
+	App.KeyUsed = true
+	U.Safe("shortcut " .. name, function()
+		if hit == "KeyReplace" then App.SetOption("AutoReplace", not Cfg.AutoReplace)
+		elseif hit == "KeyAbility" then App.SetOption("AutoAbility", not Cfg.AutoAbility)
+		elseif hit == "KeySkip" then
+			App.SetOption("AutoSkip", not Cfg.AutoSkip)
+			App.Flash(Cfg.AutoSkip and "Auto skip is on" or "Auto skip is off", Cfg.AutoSkip and T.Good or T.Sub)
+		elseif hit == "KeyDraw" then App.Planner.W.KeyDraw()
+		elseif hit == "KeyHide" then App.Planner.W.KeyHide() end
+	end)
+	App.KeyUsed = false
+	return true
+end
 function App.KeyRow(parent, title, key, order)
 	local _, slot = U.OptionRow(parent, title, nil, order, 140)
-	local b = U.Button(slot, Cfg[key], nil, function(btn)
+	local b = U.Button(slot, App.KeyName(key), nil, function(btn)
 		if App.Binding and App.Binding.Btn == btn then
 			App.Binding = nil
-			btn.Text = Cfg[key]
+			btn.Text = App.KeyName(key)
 			return
 		end
-		if App.Binding then pcall(function() App.Binding.Btn.Text = Cfg[App.Binding.Key] end) end
+		if App.Binding then pcall(function() App.Binding.Btn.Text = App.KeyName(App.Binding.Key) end) end
 		App.Binding = { Key = key, Btn = btn, At = os.clock() }
 		btn.Text = "Press a key..."
 	end, 130)
@@ -15335,19 +15884,62 @@ do
 	U.Divider(world, 2)
 	App.OptionSwitch(world, "Glow", "Colour each of your towers by its hash.", "Glow", 3)
 	U.Divider(world, 4)
-	App.OptionSwitch(world, "Status card", "A small card with the match and automation while the window is hidden.", "StatusHud", 5, function() pcall(App.UpdateHud) end)
-	U.Divider(world, 6)
-	App.OptionSwitch(world, "Notifications while hidden", "Pop-ups like \"Replaced EDJ\" even when the window is hidden.", "Toasts", 7)
+	App.OptionSwitch(world, "Notifications while hidden", "Pop-ups like \"Replaced EDJ\" even when the window is hidden.", "Toasts", 5)
 
-	local keys = U.Panel(sc, 3, 10)
+	local card = U.Panel(sc, 3, 10)
+	U.Section(card, "Status card", 0)
+	App.OptionSwitch(card, "Show the status card", "A small card with the match and automation while the window is hidden. Change it here and it shows itself for a few seconds.", "StatusHud", 1, function() App.ApplyHud(true) end)
+	U.Divider(card, 2)
+	local crow = U.Frame({ Parent = card, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3 })
+	crow:SetAttribute("WsprFind", "What the status card shows")
+	U.List(Enum.FillDirection.Vertical, 8).Parent = crow
+	U.Text({ Parent = crow, Text = "What it shows", Font = T.Font, TextSize = 13, TextColor3 = T.Text, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = 1 })
+	local chips = U.Frame({ Parent = crow, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
+	local lay = U.List(Enum.FillDirection.Horizontal, 7)
+	pcall(function() lay.Wraps = true end)
+	lay.Parent = chips
+	App.HudChips = {}
+	for i, r in ipairs(App.HUD_ROWS) do
+		local b = U.Text({ Class = "TextButton", Parent = chips, Text = r[2], Font = T.Font, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, BackgroundTransparency = 0, Size = UDim2.fromOffset(U.TextWidth(r[2], 12, T.Font) + 24, 28), LayoutOrder = i })
+		U.Corner(UDim.new(1, 0)).Parent = b
+		local function paint()
+			local on = not table.find(Cfg.HudHide, r[1])
+			b.BackgroundColor3, b.BackgroundTransparency, b.TextColor3 = on and T.Accent or T.Raised, on and 0.25 or 0.3, on and T.White or T.Muted
+		end
+		Theme.Paint(b, paint)
+		App.HudChips[r[1]] = paint
+		b.MouseButton1Click:Connect(function()
+			local at = table.find(Cfg.HudHide, r[1])
+			if at then table.remove(Cfg.HudHide, at) else table.insert(Cfg.HudHide, r[1]) end
+			Store.Save()
+			App.ApplyHud(true)
+		end)
+	end
+	U.Divider(card, 4)
+	local HSIZE = { Small = 0.8, Normal = 1, Big = 1.2, Huge = 1.45 }
+	local _, hslot = U.OptionRow(card, "Card size", nil, 5, 260)
+	App.HudSizeSet = U.Segmented(hslot, { "Small", "Normal", "Big", "Huge" }, "Normal", function(v)
+		Cfg.HudScale = HSIZE[v] or 1
+		Store.Save()
+		App.ApplyHud(true)
+	end, 260)
+	function App.HudSizeName() for n, v in pairs(HSIZE) do if math.abs(v - Cfg.HudScale) < 0.01 then return n end end return "Normal" end
+	U.Divider(card, 6)
+	local _, oslot2 = U.OptionRow(card, "See-through", nil, 7, 260)
+	App.HudClearSet = U.Segmented(oslot2, { "Off", "Low", "Medium", "High" }, App.HUD_CLEAR[Cfg.HudClear] and Cfg.HudClear or "Off", function(v)
+		Cfg.HudClear = v
+		Store.Save()
+		App.ApplyHud(true)
+	end, 260)
+
+	local keys = U.Panel(sc, 4, 10)
 	U.Section(keys, "Keyboard", 0)
-	App.KeyRow(keys, "Show / hide Wspr", "ToggleKey", 1)
-	U.Divider(keys, 2)
-	App.KeyRow(keys, "Quit Wspr", "UnloadKey", 3)
-	U.Divider(keys, 4)
-	App.KeyRow(keys, "Guide: skip / next step", "GuideKey", 5)
-	U.Divider(keys, 6)
-	local _, eslot = U.OptionRow(keys, "Cancel a pick, the camera or the inspector", nil, 7, 60)
+	U.Text({ Parent = keys, Text = "Click a key, then press the one you want. Backspace empties a shortcut. Shortcuts work in a match while the window is hidden too, not while you type in chat.", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
+	for i, k in ipairs(App.KEYS) do
+		App.KeyRow(keys, k.Label, k.Key, i * 2)
+		U.Divider(keys, i * 2 + 1)
+	end
+	local _, eslot = U.OptionRow(keys, "Cancel a pick, the camera or the inspector", nil, 40, 60)
 	U.Pill(eslot, "Esc", T.Sub)
 
 	if not Live.Lobby then
@@ -15358,7 +15950,7 @@ do
 		App.OptionSwitch(mt, "Back to lobby after the match", "When the match ends (Victory, Defeat or Game over on screen), saves the battle log and presses RETURN TO LOBBY 5s later. With auto join on, the next match is joined from there.", "AutoLobby", 2)
 	end
 
-	local det = U.Panel(sc, 4, 10)
+	local det = U.Panel(sc, 5, 10)
 	U.Section(det, "Troubleshooting", 0)
 	U.Text({ Parent = det, Text = "If towers are missing from the list, try these in order.", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 	local acts = U.Frame({ Parent = det, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 2 })
@@ -15374,7 +15966,7 @@ do
 	U.Divider(det, 7)
 	App.OptionSwitch(det, "Open in the lobby", "Wspr opens a smaller window in the lobby, with auto join. Off: it only shows a notice there.", "LobbyWindow", 8)
 
-	local reset = U.Panel(sc, 5, 10)
+	local reset = U.Panel(sc, 6, 10)
 	U.Section(reset, "Reset", 0)
 	local racts = U.Frame({ Parent = reset, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Horizontal, 8).Parent = racts
@@ -15384,6 +15976,7 @@ do
 		Cfg.HudPos = false
 		Cfg.MiniHudPos = false
 		App.HudCard.Position = UDim2.fromOffset(16, 72)
+		App.ClampHud()
 		if App.Minimized then local x, y = App.MiniHudHome() App.HudBar.Position = UDim2.fromOffset(x, y) end
 		Store.Save()
 		App.Flash("Window and status card moved back", T.Sub)
@@ -15407,7 +16000,7 @@ do
 	end, nil, 2)
 
 	-- developer mode: the Teach page and the teach buttons
-	local dev = U.Panel(sc, 6, 10)
+	local dev = U.Panel(sc, 7, 10)
 	U.Section(dev, "Developer", 0, nil, "Teaching shows Wspr how the game does something (a new mode, the speed gamepass, an aimed ability). What Wspr already knows keeps working with this off.")
 	App.OptionSwitch(dev, "Developer mode", "Shows the Teach page and the Teach / Relearn buttons.", "DevMode", 1, function() App.DevApply() end)
 	local _, oslot = U.OptionRow(dev, "Teach Wspr", "Game modes, game speed, aimed abilities and more.", 2, 120)
@@ -15519,14 +16112,16 @@ function App.DropToast(t)
 	task.delay(0.32, function() pcall(function() t.F:Destroy() end) end)
 	App.Restack()
 end
-function App.Flash(text, col)
+-- "Deleted X" with an Undo button for a few seconds
+function App.Undo(text, back) App.Flash(text, T.Sub, back) end
+function App.Flash(text, col, undo)
 	if not Live.Alive or not App.ToastHolder or not App.ToastHolder.Parent then return end
-	if not App.Visible and not Cfg.Toasts then return end
+	if not App.Visible and not Cfg.Toasts and not App.KeyUsed then return end   -- (a key you pressed always gets its answer)
 	col = col or T.Accent
 	text = tostring(text)
 	-- the same message twice in a row: refresh it instead of stacking a copy
 	local top = App.ToastList[1]
-	if top and top.Text == text then
+	if top and top.Text == text and not undo and not top.Undo then
 		top.Token += 1
 		local tok = top.Token
 		top.Bar.Size = UDim2.fromScale(1, 0)
@@ -15536,9 +16131,9 @@ function App.Flash(text, col)
 	end
 	-- as tall as the whole message (never cut off), and a long one stays up longer (up to 12s)
 	local holderW = App.ToastHolder.AbsoluteSize.X > 0 and App.ToastHolder.AbsoluteSize.X or 330
-	local textH = math.max(16, U.TextHeight(text, 12, T.Regular, holderW - 68))
+	local textH = math.max(16, U.TextHeight(text, 12, T.Regular, holderW - 68 - (undo and 76 or 0)))
 	local H = math.max(App.TOAST_H, 28 + textH + 12)
-	local dur = math.clamp(3.6 + #text / 30, 3.6, 12)
+	local dur = undo and 8 or math.clamp(3.6 + #text / 30, 3.6, 12)
 	local f = U.Frame({ Parent = App.ToastHolder, BackgroundColor3 = T.Card, BackgroundTransparency = 0.04, Size = UDim2.new(1, 0, 0, H), Position = UDim2.fromOffset(360, 0), ClipsDescendants = true })
 	U.Corner(12).Parent = f
 	U.Stroke(0.88).Parent = f
@@ -15547,10 +16142,19 @@ function App.Flash(text, col)
 	local dot = U.Frame({ Parent = ring, BackgroundColor3 = col, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(10, 10) })
 	U.Corner(UDim.new(1, 0)).Parent = dot
 	U.Text({ Parent = f, Text = "Wspr", Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(54, 10), Size = UDim2.new(1, -110, 0, 16) })
-	U.Text({ Parent = f, Text = os.date("%H:%M"), Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 11), Size = UDim2.fromOffset(50, 14) })
-	U.Text({ Parent = f, Text = text, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(54, 28), Size = UDim2.new(1, -68, 0, textH + 2) })
+	if not undo then U.Text({ Parent = f, Text = os.date("%H:%M"), Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 11), Size = UDim2.fromOffset(50, 14) }) end
+	U.Text({ Parent = f, Text = text, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(54, 28), Size = UDim2.new(1, -68 - (undo and 76 or 0), 0, textH + 2) })
 	local bar = U.Frame({ Parent = f, BackgroundColor3 = col, BackgroundTransparency = 0.3, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 2) })
-	local t = { F = f, Text = text, Bar = bar, Token = 1, H = H, Dur = dur }
+	local t = { F = f, Text = text, Bar = bar, Token = 1, H = H, Dur = dur, Undo = undo }
+	if undo then
+		local b = U.Button(f, "Undo", "primary", function()
+			if t.Used then return end
+			t.Used = true
+			App.DropToast(t)
+			undo()
+		end, 66)
+		b.AnchorPoint, b.Position = Vector2.new(1, 0.5), UDim2.new(1, -12, 0.5, 0)
+	end
 	table.insert(App.ToastList, 1, t)
 	while #App.ToastList > 4 do App.DropToast(App.ToastList[#App.ToastList]) end
 	App.Restack()
@@ -15694,6 +16298,7 @@ end
 function App.Minimize()
 	if App.Minimized then return end
 	U.TipHide(true)
+	App.MenuClose()
 	local ap, as = App.WindowRect()
 	if App.Holder.Visible and App.Holder.AbsoluteSize.X > 0 then ap, as = App.Holder.AbsolutePosition, App.Holder.AbsoluteSize end
 	App.Minimized = true
@@ -15877,6 +16482,7 @@ do
 	App.HudKey = U.Text({ Parent = App.HudHead, Text = "", Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0, 130, 1, 0) })
 	-- three numbers
 	local stats = U.Frame({ Parent = App.HudCard, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.45, Size = UDim2.new(1, 0, 0, 46), LayoutOrder = 1 })
+	App.HudNums = stats
 	U.Corner(10).Parent = stats
 	App.HudStat = {}
 	for i, k in ipairs({ "Wave", "Cash", "Towers" }) do
@@ -15917,18 +16523,44 @@ do
 	App.HudSR = { Row = row, Dot = dot, Title = title, Value = value }
 end
 App.HudVS = App.HudRow(5, "Auto skip", "AutoSkip")
-U.Text({ Parent = App.HudCard, Text = "Click a row to switch it  ·  drag the top to move", Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 14), LayoutOrder = 9 })
+App.HudTip = U.Text({ Parent = App.HudCard, Text = "Click a row to switch it. Drag the top to move the card.", Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 14), LayoutOrder = 9 })
+App.HudZoom = U.New("UIScale", { Parent = App.HudCard, Scale = 1 })
+function App.HudWide() return 268 * App.HudZoom.Scale end
+-- the choices from Settings > Status card. show: let the card be seen for a few seconds, over the window
+function App.ApplyHud(show)
+	local hide = {}
+	for _, id in ipairs(Cfg.HudHide) do hide[id] = true end
+	App.HudHidden = hide
+	App.HudNums.Visible, App.HudTip.Visible = not hide.Numbers, not hide.Hint
+	App.HudAR.Row.Visible, App.HudAB.Row.Visible, App.HudVS.Row.Visible = not hide.Replace, not hide.Ability, not hide.Skip
+	if hide.Record then App.HudSR.Row.Visible = false end
+	App.HudZoom.Scale = math.clamp(tonumber(Cfg.HudScale) or 1, 0.6, 2)
+	local clear = App.HUD_CLEAR[Cfg.HudClear] or 0.06
+	App.HudCard.BackgroundTransparency = clear
+	App.HudNums.BackgroundTransparency = math.max(0.45, clear)
+	-- a thin dark edge keeps the words readable on a bright map
+	for _, d in ipairs(App.HudCard:GetDescendants()) do if d:IsA("TextLabel") then d.TextStrokeColor3, d.TextStrokeTransparency = Color3.new(0, 0, 0), clear > 0.3 and 0.55 or 1 end end
+	for _, paint in pairs(App.HudChips or {}) do paint() end
+	App.HudSizeSet(App.HudSizeName())
+	App.HudClearSet(App.HUD_CLEAR[Cfg.HudClear] and Cfg.HudClear or "Off")
+	App.ClampHud()
+	if show and Cfg.StatusHud then
+		App.HudPeek = os.clock() + 4
+		task.delay(4.05, function() pcall(App.UpdateHud) end)
+	elseif show then App.HudPeek = nil end
+	pcall(App.UpdateHud)
+end
 function App.ClampHud()
 	local cam = workspace.CurrentCamera
 	if not (cam and App.HudCard) then return end
 	local vp = cam.ViewportSize
 	local p = App.HudCard.Position
-	App.HudCard.Position = UDim2.fromOffset(math.clamp(p.X.Offset, 0, math.max(0, vp.X - 268)), math.clamp(p.Y.Offset, 0, math.max(0, vp.Y - 60)))
+	App.HudCard.Position = UDim2.fromOffset(math.clamp(p.X.Offset, 0, math.max(0, vp.X - App.HudWide())), math.clamp(p.Y.Offset, 0, math.max(0, vp.Y - 60)))
 end
 if type(Cfg.HudPos) == "table" and type(Cfg.HudPos[1]) == "number" and type(Cfg.HudPos[2]) == "number" then
 	App.HudCard.Position = UDim2.fromOffset(Cfg.HudPos[1], Cfg.HudPos[2])
 end
-App.ClampHud()
+App.ApplyHud()
 App.HudHead.InputBegan:Connect(function(input)
 	if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
 	App.HudDrag = { From = Vector2.new(input.Position.X, input.Position.Y), Pos = App.HudCard.Position }
@@ -15953,15 +16585,17 @@ On(S.UserInputService.InputChanged, function(input)
 end)
 function App.UpdateHud()
 	if App.Minimized then pcall(App.UpdateMiniHud) end
-	if Live.Lobby then
+	local peek = App.HudPeek ~= nil and os.clock() < App.HudPeek
+	if Live.Lobby and not peek then
 		App.Hud.Enabled = false
 		return
 	end
-	local show = Cfg.StatusHud and Live.Alive and not App.Visible and true or false
+	local show = Cfg.StatusHud and Live.Alive and (peek or not App.Visible) and true or false
 	App.Hud.Enabled = show
-	local d = App.Data
-	local mine = App.MineCount()
+	App.Hud.DisplayOrder = peek and 61 or 59   -- shown from Settings: over the window
 	if not show then return end
+	local d = App.Data or {}
+	local mine = App.MineCount()
 	App.HudKey.Text = Cfg.ToggleKey .. " to open"
 	App.HudStat.Wave.Text = d.Wave ~= nil and tostring(d.Wave) or "–"
 	App.HudStat.Cash.Text = d.Cash ~= nil and ("$" .. U.Short(d.Cash)) or "–"
@@ -15991,7 +16625,7 @@ function App.UpdateHud()
 	end
 	-- strategy recorder
 	if SR.Recording and SR.Rec then
-		App.HudSR.Row.Visible = true
+		App.HudSR.Row.Visible = not App.HudHidden.Record
 		App.HudSR.Title.Text = "Recording"
 		App.HudSR.Dot.BackgroundColor3 = T.Bad
 		App.HudSR.Value.Text = U.Plural(#SR.Rec.Steps, "step") .. " so far"
@@ -16412,6 +17046,7 @@ function App.Layout()
 	for _, t in pairs(App.Tags) do t.Gui.Enabled = Cfg.Tags and App.Visible end
 end
 function App.SetVisible(v)
+	App.MenuClose()
 	App.Visible = v
 	App.Root.Enabled = v
 	if App.Planner.Gui then App.Planner.Gui.Enabled = v end
@@ -16431,7 +17066,8 @@ function App.Rebuild()
 	App.Fit()
 	pcall(App.ApplyBigMin, false)
 	if App.DevRow then App.DevRow.Visible = Cfg.DevMode and true or false end
-	for k, b in pairs(App.KeyBtns) do b.Text = Cfg[k] end
+	for k, b in pairs(App.KeyBtns) do b.Text = App.KeyName(k) end
+	App.ApplyHud()
 	App.Go(Cfg.Page)
 end
 
@@ -16447,30 +17083,39 @@ On(S.UserInputService.InputBegan, function(input, gp)
 	if bind and input.UserInputType == Enum.UserInputType.Keyboard then
 		App.Binding = nil
 		local name = input.KeyCode.Name
-		local WHAT = { ToggleKey = "show / hide", UnloadKey = "quit", GuideKey = "go to the guide's next step" }
-		local LABEL = { ToggleKey = "Show / hide", UnloadKey = "Quit", GuideKey = "Guide: next step" }
-		local clash
-		for k, what in pairs(WHAT) do if k ~= bind.Key and Cfg[k] == name then clash = what end end
+		local spec
+		for _, k in ipairs(App.KEYS) do if k.Key == bind.Key then spec = k end end
+		local clash = App.KeyClash(name, bind.Key)
 		if not clash and AB.KeyOwner(name) then clash = "use " .. AB.KeyOwner(name) end
-		if name == "Escape" or name == "Unknown" then
+		if spec.Opt and (name == "Backspace" or name == "Delete") then
+			Cfg[bind.Key] = false
+			Store.Save()
+			App.Flash(spec.Label .. " has no key now", T.Sub)
+		elseif name == "Escape" or name == "Unknown" then
 			App.Flash("Key unchanged", T.Sub)
 		elseif clash then
 			App.Flash(name .. " is already the key to " .. clash, T.Warn)
 		else
 			Cfg[bind.Key] = name
 			Store.Save()
-			App.Flash((LABEL[bind.Key] or bind.Key) .. " is now " .. name, T.Good)
+			App.Flash(spec.Label .. ": " .. name, T.Good)
 		end
-		pcall(function() bind.Btn.Text = Cfg[bind.Key] end)
+		pcall(function() bind.Btn.Text = App.KeyName(bind.Key) end)
 		pcall(function() App.AboutKeys.Toggle.Text = Cfg.ToggleKey App.AboutKeys.Quit.Text = Cfg.UnloadKey end)
 		return
 	end
+	-- the sidebar search: up and down pick a result
+	if App.FindF.Visible and App.FindBox:IsFocused() and (input.KeyCode == Enum.KeyCode.Down or input.KeyCode == Enum.KeyCode.Up) then
+		App.FindMove(input.KeyCode == Enum.KeyCode.Down and 1 or -1)
+		return
+	end
+	if App.MenuF and input.KeyCode == Enum.KeyCode.Escape then App.MenuClose() return end
 	-- clicking anywhere else while a key is being picked cancels it
 	if bind and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) and os.clock() - bind.At > 0.2 then
 		task.defer(function()
 			if App.Binding == bind then
 				App.Binding = nil
-				pcall(function() bind.Btn.Text = Cfg[bind.Key] end)
+				pcall(function() bind.Btn.Text = App.KeyName(bind.Key) end)
 			end
 		end)
 	end
@@ -16488,6 +17133,7 @@ On(S.UserInputService.InputBegan, function(input, gp)
 		GD.Next()
 		return
 	end
+	if input.UserInputType == Enum.UserInputType.Keyboard and not Live.Lobby and App.OnShortcut(input.KeyCode.Name) then return end
 	-- ability keys work even when the game also uses the key (not while typing in chat)
 	if input.UserInputType == Enum.UserInputType.Keyboard and not Live.Lobby and AB.OnKey(input.KeyCode.Name) then return end
 	if input.KeyCode == Enum.KeyCode.Escape then
@@ -16587,7 +17233,7 @@ function App.Tick()
 	App.SideList.Dot.BackgroundColor3 = (hasList and Hash.Stats.Live > 0) and T.Good or (nC > 0 and T.Warn or T.Bad)
 	App.SideList.Value.Text = Hash.Scanning and "searching..." or (hasList and ("live  ·  " .. Hash.Stats.Live) or (nC > 0 and "folders only" or "not found"))
 	App.SideHook.Dot.BackgroundColor3 = AR.Hooked() and T.Good or T.Warn
-	App.SideHook.Value.Text = AR.Hooked() and "armed" or Hash.Stats.Spy
+	App.SideHook.Value.Text = AR.Hooked() and "armed" or (Hash.Stats.Spy == "unsupported" and "missing" or Hash.Stats.Spy)
 	-- loadout: rescan now and then (sooner while it hasn't been found)
 	if now - AR.LoadoutScanAt > (AR.LoadoutFrom == "not found yet" and 30 or 120) then task.spawn(AR.ScanLoadout) end
 	if now - App.T.Prune > 30 then
@@ -16618,7 +17264,7 @@ function App.LobbyTick()
 	App.SideList.Dot.BackgroundColor3 = T.Muted
 	App.SideList.Value.Text = "in the lobby"
 	App.SideHook.Dot.BackgroundColor3 = AR.Hooked() and T.Good or T.Warn
-	App.SideHook.Value.Text = AR.Hooked() and "armed" or Hash.Stats.Spy
+	App.SideHook.Value.Text = AR.Hooked() and "armed" or (Hash.Stats.Spy == "unsupported" and "missing" or Hash.Stats.Spy)
 	local now = os.clock()
 	if now - App.T.Prune > 30 then
 		App.T.Prune = now
@@ -18498,7 +19144,7 @@ function App.ABBindKey(name)
 	elseif name == "Backspace" or name == "Delete" then
 		AB.SetBind(bind.Key, nil)
 		App.Flash(label .. " has no key now", T.Sub)
-	elseif name == Cfg.ToggleKey or name == Cfg.UnloadKey or name == Cfg.GuideKey then
+	elseif App.KeyClash(name) then
 		App.Flash(name .. " is one of Wspr's own keys (Settings > Keyboard)", T.Warn)
 	else
 		local other = AB.KeyOwner(name)
@@ -18512,6 +19158,7 @@ function App.ABBindKey(name)
 end
 -- the Guide buttons (Strategy page, battle log)
 function App.StartGuide(rec, title)
+	App.Planner.W.SetHidden(false)
 	local ok, why = GD.Start(rec, title)
 	if not ok then App.Flash("Can't guide: " .. tostring(why), T.Warn) return end
 	App.Flash("Guide on: do each step yourself, Wspr follows along. " .. Cfg.GuideKey .. " skips a step.", T.Good)
