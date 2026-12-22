@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.20.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.20.3"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -11590,7 +11590,7 @@ function PL.Move(input)
 	local px, py = PL.Pointer(input)
 	PL.PX, PL.PY = px, py
 	local d = PL.Drag
-	if PL.Points then PL.Marks = true end
+	if PL.Points then PL.Live = true end
 	if not d then return end
 	if d.Kind == "pan" then
 		PL.View.X, PL.View.Y = d.VX + px - d.PX, d.VY + py - d.PY
@@ -11602,16 +11602,16 @@ function PL.Move(input)
 	if d.Kind == "move" then
 		-- a click that shakes a little isn't a move
 		if not d.Go and (x - d.X) ^ 2 + (y - d.Y) ^ 2 < (4 / PL.K()) ^ 2 then return end
-		d.Go = true
+		if not d.Go then d.Go, PL.Marks = true, true end   -- (the size bar goes away)
 		PL.MoveTo(d.It, d.From, x - d.X, y - d.Y)
-		PL.One = true
+		PL.Slid = d   -- what's drawn moves along; it's drawn again when you let go
 	elseif d.Kind == "handle" then
 		d.Go = true
 		d.Set(PL.Clamp(x + d.OX, y + d.OY))
 		PL.One = true
 	else
 		d.It = PL.Drawn(x, y)
-		PL.Marks = true
+		PL.Live = true
 	end
 end
 function PL.Release()
@@ -11633,6 +11633,7 @@ function PL.Release()
 		PL.SetTool("select")
 		PL.Select(it)
 	elseif d.Go then
+		PL.One = true
 		PL.Commit()
 		PL.Side()
 	end
@@ -11659,6 +11660,12 @@ function PL.Key(input)
 end
 
 -- ---------- showing it (at most once a frame, only what changed) ----------
+function PL.Rebase()
+	local d = PL.Drag
+	if not d or d.Kind ~= "move" or not d.Go then return end
+	d.From, d.X, d.Y = PL.Copy(d.It), PL.ToUnits(PL.PX, PL.PY)
+	PL.Slid = nil
+end
 function PL.Render()
 	if not PL.Up() then return end
 	local s = PL.Stage.AbsoluteSize
@@ -11671,6 +11678,7 @@ function PL.Render()
 		PL.BoardF.Size = UDim2.fromOffset(int(w * k), int(h * k))
 		PL.LayerF:ClearAllChildren()
 		PL.Parts = PL.Paint(PL.LayerF, PL.Plan, k, PL.Only)
+		PL.Rebase()
 		PL.ZoomL.Text = int(PL.View.Z * 100) .. "%"
 	elseif PL.One then
 		PL.One, PL.Marks = false, true
@@ -11678,14 +11686,26 @@ function PL.Render()
 		if i then
 			if PL.Parts[PL.Sel] then PL.Parts[PL.Sel]:Destroy() end
 			PL.Parts[PL.Sel] = PL.DrawItem(PL.LayerF, PL.Plan, PL.Sel, k, i)
+			PL.Rebase()
 		end
 	end
 	if PL.Moved then
-		PL.Moved, PL.Marks = false, true
+		PL.Moved = false
 		PL.BoardF.Position = UDim2.fromOffset(PL.Corner())
+		if not PL.Marks then PL.PlaceQuick(k) end
 	end
+	local sl = PL.Slid
+	PL.Slid = nil
+	if sl and PL.Drag == sl and PL.Parts[sl.It] then
+		local a, b = sl.It, sl.From
+		local dx, dy = (a.X or a.P[1]) - (b.X or b.P[1]), (a.Y or a.P[2]) - (b.Y or b.P[2])
+		local at = UDim2.fromOffset(int(dx * k), int(dy * k))
+		if PL.Marks then PL.Marks = false PL.DrawMarks(k, b) PL.PlaceQuick(k) end
+		PL.Parts[sl.It].Position, PL.OverF.Position = at, at
+	end
+	if PL.Live and not PL.Marks then PL.Live = false PL.DrawLive(k) end
 	if PL.Marks then
-		PL.Marks = false
+		PL.Marks, PL.Live = false, false
 		PL.DrawMarks(k)
 		PL.PlaceQuick(k)
 	end
@@ -11755,16 +11775,37 @@ function PL.Bounds(it)
 	return it.X - hw, it.Y - it.S / 2, it.X + hw, it.Y + it.S / 2
 end
 -- the selection's outline and dots, the shape or area being drawn, and the tower following the mouse
-function PL.DrawMarks(k)
+-- the part that follows the mouse: what you're drawing now
+function PL.DrawLive(k)
+	local o = PL.LiveF
+	if not o or not o.Parent then return end
+	o:ClearAllChildren()
+	local d, p = PL.Drag, PL.Points
+	if d and d.Kind == "draw" and d.It then PL.DrawItem(o, PL.Plan, d.It, k, 1) end
+	if not p then return end
+	local col = PL.ColorOf(PL.Plan, { C = PL.Style.C, O = PL.Style.Owner > 0 and PL.Style.Owner or nil })
+	local x, y
+	if PL.PX then x, y = PL.Clamp(PL.ToUnits(PL.PX, PL.PY)) end
+	if PL.Tool == "points" then
+		-- the area as it would be with the mouse's spot in it
+		local all = table.clone(p)
+		if x then table.insert(all, x) table.insert(all, y) end
+		local h = PL.Hull(all, 2) or all
+		if #h >= 4 then for i = 1, #h, 2 do local j = i + 2 > #h and 1 or i + 2 PL.Line(o, h[i] * k, h[i + 1] * k, h[j] * k, h[j + 1] * k, 3, col) end end
+	elseif x then PL.Line(o, p[#p - 1] * k, p[#p] * k, x * k, y * k, 2, col, 0.4) end
+end
+-- was: the thing as it's drawn, when it's being dragged (the marks move along with it)
+function PL.DrawMarks(k, was)
 	local o = PL.OverF
 	o:ClearAllChildren()
+	o.Position = UDim2.fromOffset(0, 0)
 	PL.Ghost = nil
 	local function dot(x, y, size, color)
 		local f = U.Frame({ Parent = o, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(int(x * k), int(y * k)), Size = UDim2.fromOffset(size, size), BackgroundColor3 = color, ZIndex = 5 })
 		U.Corner(UDim.new(1, 0)).Parent = f
 		U.Stroke(0, T.Accent, 2).Parent = f
 	end
-	local it = PL.Sel
+	local it = was or PL.Sel
 	if it then
 		local x1, y1, x2, y2
 		if it.K ~= "arrow" and it.K ~= "shape" then x1, y1, x2, y2 = PL.Bounds(it) end
@@ -11775,27 +11816,16 @@ function PL.DrawMarks(k)
 		end
 		for _, h in ipairs(PL.Handles(it)) do dot(h[1], h[2], 11, T.White) end
 	end
-	local d = PL.Drag
-	if d and d.Kind == "draw" and d.It then PL.DrawItem(o, PL.Plan, d.It, k, 1) end
 	local p = PL.Points
 	if p then
-		local col = PL.ColorOf(PL.Plan, { C = PL.Style.C, O = PL.Style.Owner > 0 and PL.Style.Owner or nil })
-		if PL.Tool == "points" then
-			-- the area as it would be with the mouse's spot in it
-			local all = table.clone(p)
-			if PL.PX then
-				local x, y = PL.Clamp(PL.ToUnits(PL.PX, PL.PY))
-				table.insert(all, x) table.insert(all, y)
-			end
-			local h = PL.Hull(all, 2) or all
-			if #h >= 4 then for i = 1, #h, 2 do local j = i + 2 > #h and 1 or i + 2 PL.Line(o, h[i] * k, h[i + 1] * k, h[j] * k, h[j + 1] * k, 3, col) end end
-		else for i = 1, #p - 3, 2 do PL.Line(o, p[i] * k, p[i + 1] * k, p[i + 2] * k, p[i + 3] * k, 3, col) end end
-		if PL.PX and PL.Tool ~= "points" then
-			local x, y = PL.Clamp(PL.ToUnits(PL.PX, PL.PY))
-			PL.Line(o, p[#p - 1] * k, p[#p] * k, x * k, y * k, 2, col, 0.4)
+		if PL.Tool ~= "points" then
+			local col = PL.ColorOf(PL.Plan, { C = PL.Style.C, O = PL.Style.Owner > 0 and PL.Style.Owner or nil })
+			for i = 1, #p - 3, 2 do PL.Line(o, p[i] * k, p[i + 1] * k, p[i + 2] * k, p[i + 3] * k, 3, col) end
 		end
 		for i = 1, #p, 2 do dot(p[i], p[i + 1], i == 1 and 14 or 9, i == 1 and T.AccentHi or T.White) end
 	end
+	PL.LiveF = U.Frame({ Parent = o, Size = UDim2.fromScale(1, 1), ZIndex = 1 })
+	PL.DrawLive(k)
 	local st = PL.Style
 	if PL.Tool == "tower" and st.Tower or PL.Tool == "icon" and st.Icon then
 		PL.Ghost = U.Frame({ Parent = o, Size = UDim2.fromOffset(0, 0), Visible = false })
@@ -12279,7 +12309,7 @@ function PL.Open(plan)
 		On(uis.InputBegan, function(input)
 			if PL.Up() and input.UserInputType == Enum.UserInputType.Keyboard then U.Safe("planner key", PL.Key, input) end
 		end),
-		On(S.RunService.Heartbeat, function()
+		On(S.RunService.RenderStepped, function()
 			local ok, err = pcall(PL.Render)
 			if not ok and PL.Broke ~= tostring(err) then PL.Broke = tostring(err) Con.Log("WARN", "planner: " .. tostring(err)) end
 		end),
@@ -12550,22 +12580,40 @@ function W.Only() return W.Plan and PL.Team(W.Plan) and W.Who or nil end
 -- what's drawn: every piece is a place in the world (P, or A to B), and W.Project puts its frame where the camera
 -- sees that. All of it shows through things, so it's never hidden
 W.Prims = {}
+-- what stays and what follows the mouse are two screens: Roblox draws a whole screen again when anything on it changes
+function W.NewScreen(order)
+	local g = U.New("ScreenGui", { Name = "WsprDraw", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = order })
+	local root = U.Frame({ Parent = g, Size = UDim2.fromScale(1, 1) })
+	table.insert(App.Guis, g)
+	g.Parent = App.Host
+	return g, root
+end
 function W.Layer()
 	if W.Screen and W.Screen.Parent then return W.Root end
-	W.Screen = U.New("ScreenGui", { Name = "WsprDraw", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 56 })
-	W.Root = U.Frame({ Parent = W.Screen, Size = UDim2.fromScale(1, 1) })
-	table.insert(App.Guis, W.Screen)
-	W.Screen.Parent = App.Host
-	W.Drawn = W.Drawn or On(S.RunService.RenderStepped, function()
-		local ok, err = pcall(W.Project)
-		if not ok and W.Broke ~= tostring(err) then W.Broke = tostring(err) Con.Log("WARN", "map drawing: " .. tostring(err)) end
-	end)
+	W.Screen, W.Root = W.NewScreen(55)
+	W.Screen2, W.Root2 = W.NewScreen(56)
+	if not W.Bound then
+		W.Bound = true
+		-- right after the camera has moved, so the drawings never trail behind the map
+		if not pcall(function() S.RunService:BindToRenderStep("WsprDraw", Enum.RenderPriority.Last.Value, W.Frame) end) then On(S.RunService.RenderStepped, W.Frame) end
+	end
 	return W.Root
 end
+function W.Unbind() if W.Bound then W.Bound = nil pcall(function() S.RunService:UnbindFromRenderStep("WsprDraw") end) end end
+function W.Frame()
+	if not Live.Alive then return end
+	for i = 1, 2 do
+		local ok, err = true, nil
+		if i == 2 then ok, err = pcall(W.Project) elseif W.Up() then ok, err = pcall(W.Step) end
+		if not ok and W.Broke ~= tostring(err) then W.Broke = tostring(err) Con.Log("WARN", "map drawing: " .. tostring(err)) end
+	end
+end
 function W.Group(name, parent, z) return U.Frame({ Name = name, Parent = parent or W.Layer(), Size = UDim2.fromScale(1, 1), ZIndex = z or 1 }) end
+-- New: it has to be put in its place, even when the camera stands still
 local function prim(t)
+	t.New, W.Stale = true, true
 	table.insert(W.Prims, t)
-	W.Stale = true
+	if W.Making then table.insert(W.Making.Prims, t) end
 	return t
 end
 function W.Line(parent, a, b, th, col, tr, z)
@@ -12581,7 +12629,7 @@ function W.Disc(parent, p, r, inner, col, tr, z)
 		prim({ K = "dot", P = p, R = r, F = f })
 		return
 	end
-	local ring, n = {}, inner > 0 and 40 or 48
+	local ring, n = {}, inner > 0 and 40 or 32
 	for i = 1, n do
 		local a = i / n * math.pi * 2
 		ring[i] = p + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
@@ -12615,103 +12663,181 @@ local function cut(pts, f)
 	return out
 end
 W.NEAR = 0.5
-function W.Project()
-	local cam = workspace.CurrentCamera
-	if not cam or #W.Prims == 0 then return end
-	local cf, vp = cam.CFrame, cam.ViewportSize
-	local o, look, right, upv = cf.Position, cf.LookVector, cf.RightVector, cf.UpVector
-	-- how strong the zoom is: from Roblox's own answer for one spot, so any camera setting is right
-	local mid = cam:WorldToViewportPoint(o + look * 10)
-	local one = cam:WorldToViewportPoint(o + look * 10 + upv)
-	local f = math.abs(mid.Y - one.Y) * 10
-	if f < 1 then return end
-	if not W.Stale and W.LastCF == cf and W.LastF == f and W.LastVP == vp then return end
-	W.Stale, W.LastCF, W.LastF, W.LastVP = false, cf, f, vp
-	local mx, my, W1, H1 = mid.X, mid.Y, vp.X + 60, vp.Y + 60
-	-- a place as the camera has it: right, up, away
-	local function see(p)
-		local d = p - o
-		return { d:Dot(right), d:Dot(upv), d:Dot(look) }
+do
+	local NEAR, floor, abs = W.NEAR, math.floor, math.abs
+	local ox, oy, oz, rx, ry, rz, ux, uy, uz, lx, ly, lz   -- the camera: where it is, and its right, up and forward
+	local mx, my, f, vx, vy, sx, sy                        -- the middle of the screen, the zoom, and the screen's size
+	-- a place as the camera has it: right, up, away. d: how far it's being dragged
+	local function see(p, d)
+		local x, y, z = p.X - ox, p.Y - oy, p.Z - oz
+		if d then x, y, z = x + d.X, y + d.Y, z + d.Z end
+		return x * rx + y * ry + z * rz, x * ux + y * uy + z * uz, x * lx + y * ly + z * lz
 	end
-	local function flat(c) return mx + c[1] / c[3] * f, my - c[2] / c[3] * f end
-	local kept = {}
-	for _, t in ipairs(W.Prims) do
-		if t.F.Parent then
-			table.insert(kept, t)
-			if t.K == "line" then
-				local a, b = see(t.A), see(t.B)
-				local show = a[3] > W.NEAR or b[3] > W.NEAR
-				if show then
-					-- the part behind you is left out
-					for _, e in ipairs({ { a, b }, { b, a } }) do
-						local p, q = e[1], e[2]
-						if p[3] < W.NEAR then local k = (W.NEAR - p[3]) / (q[3] - p[3]) for i = 1, 3 do p[i] += (q[i] - p[i]) * k end end
-					end
-					local x1, y1 = flat(a)
-					local x2, y2 = flat(b)
-					local dx, dy, t0, t1 = x2 - x1, y2 - y1, 0, 1
-					for _, e in ipairs({ { -dx, x1 + 60 }, { dx, W1 - x1 }, { -dy, y1 + 60 }, { dy, H1 - y1 } }) do
-						if e[1] == 0 then if e[2] < 0 then t0, t1 = 1, 0 end
-						elseif e[1] < 0 then t0 = math.max(t0, e[2] / e[1]) else t1 = math.min(t1, e[2] / e[1]) end
-					end
-					show = t0 < t1
-					if show then
-						local th = math.clamp(t.T * f / ((a[3] + b[3]) / 2), 2, 9)
-						x1, y1, x2, y2 = x1 + dx * t0, y1 + dy * t0, x1 + dx * t1, y1 + dy * t1
-						t.F.Position = UDim2.fromOffset((x1 + x2) / 2, (y1 + y2) / 2)
-						t.F.Size = UDim2.fromOffset(math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) + th * 0.6, th)
-						t.F.Rotation = math.deg(math.atan2(y2 - y1, x2 - x1))
-					end
+	local function show(t, v) if t.V ~= v then t.V = v t.F.Visible = v end end
+	-- the part of a line between t0 and t1 that's on the right side of one edge
+	local function clip(p, q, t0, t1)
+		if p == 0 then if q < 0 then return 1, 0 end return t0, t1 end
+		if p < 0 then return math.max(t0, q / p), t1 end
+		return t0, math.min(t1, q / p)
+	end
+	local function line(t)
+		local ax, ay, az = see(t.A, t.D)
+		local bx, by, bz = see(t.B, t.D)
+		if az <= NEAR and bz <= NEAR then show(t, false) return end
+		-- the part behind you is left out
+		if az < NEAR then local k = (NEAR - az) / (bz - az) ax, ay, az = ax + (bx - ax) * k, ay + (by - ay) * k, NEAR
+		elseif bz < NEAR then local k = (NEAR - bz) / (az - bz) bx, by, bz = bx + (ax - bx) * k, by + (ay - by) * k, NEAR end
+		local x1, y1, x2, y2 = mx + ax / az * f, my - ay / az * f, mx + bx / bz * f, my - by / bz * f
+		local dx, dy, t0, t1 = x2 - x1, y2 - y1, 0, 1
+		t0, t1 = clip(-dx, x1 + 60, t0, t1)
+		t0, t1 = clip(dx, vx + 60 - x1, t0, t1)
+		t0, t1 = clip(-dy, y1 + 60, t0, t1)
+		t0, t1 = clip(dy, vy + 60 - y1, t0, t1)
+		if t0 >= t1 then show(t, false) return end
+		local th = math.clamp(t.T * f / ((az + bz) / 2), 2, 9)
+		x1, y1, x2, y2 = x1 + dx * t0, y1 + dy * t0, x1 + dx * t1, y1 + dy * t1
+		dx, dy = x2 - x1, y2 - y1
+		-- in parts of the screen, not in whole pixels: that way a line glides instead of jumping
+		t.F.Position = UDim2.fromScale((x1 + x2) / 2 / sx, (y1 + y2) / 2 / sy)
+		t.F.Size = UDim2.fromScale((math.sqrt(dx * dx + dy * dy) + th * 0.6) / sx, th / sy)
+		t.F.Rotation = math.deg(math.atan2(dy, dx))
+		show(t, true)
+	end
+	local function fill(t)
+		local pts, near, out = {}, false, false
+		for i, p in ipairs(t.P) do
+			local x, y, z = see(p, t.D)
+			if z < NEAR then near = true end
+			pts[i] = { x, y, z }
+		end
+		if near then pts = cut(pts, function(c) return c[3] - NEAR end) end
+		for _, c in ipairs(pts) do
+			local x, y = mx + c[1] / c[3] * f, my - c[2] / c[3] * f
+			c[1], c[2] = x, y
+			if x < -4 or y < -4 or x > vx + 4 or y > vy + 4 then out = true end
+		end
+		if out then
+			pts = cut(pts, function(c) return c[1] + 4 end)
+			pts = cut(pts, function(c) return vx + 4 - c[1] end)
+			pts = cut(pts, function(c) return c[2] + 4 end)
+			pts = cut(pts, function(c) return vy + 4 - c[2] end)
+		end
+		local n, rows, count = 0, t.Rows, #pts
+		if count >= 3 then
+			local lo, hi = math.huge, -math.huge
+			for _, c in ipairs(pts) do lo, hi = math.min(lo, c[2]), math.max(hi, c[2]) end
+			lo, hi = floor(lo), math.ceil(hi)
+			local step = math.max(4, math.ceil((hi - lo) / 64))
+			local xs = {}
+			for y = lo, hi - 1, step do
+				local h = math.min(step, hi - y)
+				local m, c = y + h / 2, 0
+				local a = pts[count]
+				for i = 1, count do
+					local b = pts[i]
+					if (a[2] <= m) ~= (b[2] <= m) then c += 1 xs[c] = a[1] + (m - a[2]) / (b[2] - a[2]) * (b[1] - a[1]) end
+					a = b
 				end
-				t.F.Visible = show
-			elseif t.K == "fill" then
-				local pts = {}
-				for i, p in ipairs(t.P) do pts[i] = see(p) end
-				pts = cut(pts, function(c) return c[3] - W.NEAR end)
-				for i, c in ipairs(pts) do local x, y = flat(c) pts[i] = { x, y, 0 } end
-				for _, e in ipairs({ function(c) return c[1] + 4 end, function(c) return vp.X + 4 - c[1] end, function(c) return c[2] + 4 end, function(c) return vp.Y + 4 - c[2] end }) do pts = cut(pts, e) end
-				local n = 0
-				if #pts >= 3 then
-					local lo, hi = math.huge, -math.huge
-					for _, c in ipairs(pts) do lo, hi = math.min(lo, c[2]), math.max(hi, c[2]) end
-					lo, hi = math.floor(lo), math.ceil(hi)
-					local step = math.max(3, math.ceil((hi - lo) / 100))
-					for y = lo, hi - 1, step do
-						local h, xs = math.min(step, hi - y), {}
-						local m = y + h / 2
-						for i, a in ipairs(pts) do
-							local b = pts[i % #pts + 1]
-							if (a[2] <= m) ~= (b[2] <= m) then table.insert(xs, a[1] + (m - a[2]) / (b[2] - a[2]) * (b[1] - a[1])) end
-						end
-						table.sort(xs)
-						for i = 1, #xs - 1, 2 do
-							local x, w = int(xs[i]), int(xs[i + 1]) - int(xs[i])
-							if w > 0 then
-								n += 1
-								local r = t.Rows[n]
-								if not r then r = U.Frame({ Parent = t.F, BackgroundColor3 = t.C, BackgroundTransparency = t.Tr }) t.Rows[n] = r end
-								r.Position, r.Size, r.Visible = UDim2.fromOffset(x, y), UDim2.fromOffset(w, h), true
-							end
-						end
-					end
-				end
-				for i = n + 1, t.Shown or 0 do t.Rows[i].Visible = false end
-				t.Shown = n
-			else
-				local c = see(t.K == "board" and t.P + Vector3.new(0, t.Up, 0) or t.P)
-				t.F.Visible = c[3] > W.NEAR
-				if c[3] > W.NEAR then
-					local x, y = flat(c)
-					t.F.Position = UDim2.fromOffset(int(x), int(y))
-					if t.K == "dot" then
-						local r = math.clamp(t.R * f / c[3], 4, 60)
-						t.F.Size = UDim2.fromOffset(r * 2, r * 2 * math.clamp(math.abs(look.Y), 0.35, 1))
+				for i = c + 1, #xs do xs[i] = nil end
+				if c > 2 then table.sort(xs) elseif c == 2 and xs[1] > xs[2] then xs[1], xs[2] = xs[2], xs[1] end
+				for i = 1, c - 1, 2 do
+					local x = floor(xs[i] + 0.5)
+					local w = floor(xs[i + 1] + 0.5) - x
+					if w > 0 then
+						n += 1
+						local r = rows[n]
+						if not r then r = { F = U.Frame({ Parent = t.F, BackgroundColor3 = t.C, BackgroundTransparency = t.Tr }), V = true } rows[n] = r end
+						if r.X ~= x or r.Y ~= y then r.X, r.Y = x, y r.F.Position = UDim2.fromOffset(x, y) end
+						if r.W ~= w or r.H ~= h then r.W, r.H = w, h r.F.Size = UDim2.fromOffset(w, h) end
+						show(r, true)
 					end
 				end
 			end
 		end
+		for i = n + 1, t.Shown or 0 do show(rows[i], false) end
+		t.Shown = n
 	end
-	W.Prims = kept
+	local function spot(t)
+		local x, y, z = see(t.P, t.D)
+		if t.Up and t.Up ~= 0 then x, y, z = x + t.Up * ry, y + t.Up * uy, z + t.Up * ly end
+		if z <= NEAR then show(t, false) return end
+		t.F.Position = UDim2.fromOffset(int(mx + x / z * f), int(my - y / z * f))
+		if t.K == "dot" then
+			local r = math.clamp(t.R * f / z, 4, 60)
+			t.F.Size = UDim2.fromOffset(r * 2, r * 2 * math.clamp(abs(ly), 0.35, 1))
+		end
+		show(t, true)
+	end
+	local PUT = { line = line, fill = fill, dot = spot, board = spot }
+	-- puts every piece where the camera sees its place. With the camera still, only the ones that changed
+	function W.Project()
+		local cam = workspace.CurrentCamera
+		if not cam or #W.Prims == 0 and not W.Stale then return end
+		local cf, vp = cam.CFrame, cam.ViewportSize
+		local o, look, upv, right = cf.Position, cf.LookVector, cf.UpVector, cf.RightVector
+		-- how strong the zoom is: from Roblox's own answer for one spot, so any camera setting is right
+		local mid = cam:WorldToViewportPoint(o + look * 10)
+		local one = cam:WorldToViewportPoint(o + look * 10 + upv)
+		local zoom = abs(mid.Y - one.Y) * 10
+		if zoom < 1 then return end
+		local all = W.LastCF ~= cf or W.LastF ~= zoom or W.LastVP ~= vp
+		if not all and not W.Stale then return end
+		W.Stale, W.LastCF, W.LastF, W.LastVP = false, cf, zoom, vp
+		ox, oy, oz, rx, ry, rz, ux, uy, uz, lx, ly, lz = o.X, o.Y, o.Z, right.X, right.Y, right.Z, upv.X, upv.Y, upv.Z, look.X, look.Y, look.Z
+		mx, my, f, vx, vy = mid.X, mid.Y, zoom, vp.X, vp.Y
+		local size = W.Root.AbsoluteSize
+		sx, sy = size.X > 0 and size.X or vx, size.Y > 0 and size.Y or vy
+		if W.Gone then
+			W.Gone = false
+			local kept = {}
+			for _, t in ipairs(W.Prims) do if t.F.Parent and not t.Gone then table.insert(kept, t) end end
+			W.Prims = kept
+		end
+		for _, t in ipairs(W.Prims) do if all or t.New then t.New = false PUT[t.K](t) end end
+		for _, p in pairs(W.Pens) do for i = 1, p.N do local t = p[i] if all or t.New then t.New = false PUT[t.K](t) end end end
+	end
+	-- the pieces that follow the mouse: the same few, used again and again
+	W.Pens = { line = { N = 0 }, dot = { N = 0 } }
+	function W.Pen(kind, col, tr, z)
+		local p = W.Pens[kind]
+		p.N += 1
+		local t = p[p.N]
+		if not t or not t.F.Parent then
+			t = { K = kind, F = U.Frame({ Parent = W.Root2, AnchorPoint = Vector2.new(0.5, 0.5), Visible = false }), V = false }
+			if kind == "dot" then U.Corner(UDim.new(1, 0)).Parent = t.F end
+			p[p.N] = t
+		end
+		if t.C ~= col then t.C = col t.F.BackgroundColor3 = col end
+		if t.Tr ~= tr then t.Tr = tr t.F.BackgroundTransparency = tr end
+		if t.Z ~= z then t.Z = z t.F.ZIndex = z end
+		return t
+	end
+	function W.PenLine(a, b, th, col, tr)
+		if (b - a).Magnitude < 0.05 then return end
+		local t = W.Pen("line", col, tr, 2)
+		if t.A ~= a or t.B ~= b or t.T ~= th then t.A, t.B, t.T, t.New, W.Stale = a, b, th, true, true end
+	end
+	function W.PenDot(p, r, col, tr)
+		local t = W.Pen("dot", col, tr, 3)
+		if t.P ~= p or t.R ~= r then t.P, t.R, t.New, W.Stale = p, r, true, true end
+	end
+	function W.PenRing(p, r, th, col, tr)
+		local last
+		for i = 0, 40 do
+			local a = i / 40 * math.pi * 2
+			local q = p + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+			if last then W.PenLine(last, q, th, col, tr) end
+			last = q
+		end
+	end
+	function W.PenStart() for _, p in pairs(W.Pens) do p.Was, p.N = p.N, 0 end end
+	-- hide the ones not used this time
+	function W.PenEnd()
+		for _, p in pairs(W.Pens) do
+			for i = p.N + 1, p.Was or 0 do local t = p[i] show(t, false) t.A, t.P = nil, nil end
+			p.Was = p.N
+		end
+	end
 end
 -- an area's label goes round it with the camera: on the nearest edge you can see, so neither the towers inside nor
 -- the guide's marker in the middle cover it. list: { A = its label, P = the middles of its edges } or { A, M, R } (a circle)
@@ -12731,7 +12857,7 @@ function W.Face(list)
 				if not bd or d < bd then best, bd = p, d end
 			end
 		end
-		if best ~= t.At then t.At = best t.A.P = best W.Stale = true end
+		if best ~= t.At then t.At = best t.A.P = best t.A.New = true W.Stale = true end
 	end
 end
 function W.Label(parent, text, p, col, size)
@@ -12785,78 +12911,137 @@ function W.Draw(parent, plan, it, picked)
 	end
 	return f
 end
+-- everything about a drawing that shows. The same: what's on the screen can stay
+function W.Look1(it, picked)
+	local c = PL.ColorOf(W.Plan, it)
+	return table.concat({ it.K, picked and 1 or 0, c.R, c.G, c.B, it.L or "", it.N or "", it.R or 0, it.Z or 100, table.concat(it.P, ",") }, "|")
+end
 function W.Repaint()
 	if not W.Folder then return end
-	W.Faces = {}
-	W.Folder:ClearAllChildren()
-	W.Ghost = nil
-	for _, it in ipairs(W.Plan.World or {}) do if W.Shown(it) then W.Draw(W.Folder, W.Plan, it, it == W.Sel) end end
+	local old, new = W.Parts or {}, {}
+	W.Parts, W.Faces = new, {}
+	for _, it in ipairs(W.Plan.World or {}) do
+		if W.Shown(it) then
+			local key = W.Look1(it, it == W.Sel)
+			while new[key] do key ..= "+" end   -- two exactly the same
+			local part = old[key]
+			if part then old[key] = nil
+			else
+				part = { Prims = {}, Faces = {} }
+				W.Making, W.ToFaces = part, part.Faces
+				local ok, err = pcall(function() part.F = W.Draw(W.Folder, W.Plan, it, it == W.Sel) end)
+				W.Making, W.ToFaces = nil, nil
+				if not ok then error(err, 0) end
+			end
+			part.It = it
+			new[key] = part
+			W.Slide(part, nil)
+			for _, t in ipairs(part.Faces) do table.insert(W.Faces, t) end
+		end
+	end
+	for _, part in pairs(old) do W.Drop(part) end
 	W.Face(W.Faces)
 	W.Moved = true
 end
--- what the next click would make: follows the mouse
+function W.Drop(part)
+	for _, t in ipairs(part.Prims) do t.Gone = true end
+	W.Gone, W.Stale = true, true
+	if part.F then part.F:Destroy() end
+end
+-- show a drawing this far from its place (while you drag it)
+function W.Slide(part, d)
+	if part.D == d then return end
+	part.D, W.Stale = d, true
+	for _, t in ipairs(part.Prims) do t.D, t.New = d, true end
+end
 function W.Preview(p)
-	if W.Ghost then W.Ghost:Destroy() W.Ghost = nil end
-	if not W.Edit or W.Tool == "select" and not W.Moving then return end
+	W.PenStart()
+	W.Follow(p)
+	W.PenEnd()
+end
+function W.Follow(p)
+	-- what you're moving goes with the mouse
+	if W.Sel then
+		for _, part in pairs(W.Parts or {}) do
+			if part.It == W.Sel then W.Slide(part, W.Moving and p and p - (W.Grab or W.Middle(W.Sel)) or nil) end
+		end
+	end
+	if not W.Edit or W.Tool == "select" then return end
 	local pts = W.Pts
-	local g = W.Group("Next", W.Folder, 6)
-	W.Ghost = g
 	local col, up = PL.ColorOf(W.Plan, W.Look({})), Vector3.new(0, 0.25, 0)
-	if p then W.Disc(g, p + up, 0.55, 0, col, 0.2, 3) end
+	if p then W.PenDot(p + up, 0.55, col, 0.2) end
 	if not pts then return end
-	for i = 1, #pts, 3 do W.Disc(g, v3(pts, i) + up, i == 1 and 0.8 or 0.5, 0, i == 1 and T.AccentHi or T.White, 0.1, 3) end
+	for i = 1, #pts, 3 do W.PenDot(v3(pts, i) + up, i == 1 and 0.8 or 0.5, i == 1 and T.AccentHi or T.White, 0.1) end
 	if W.Tool == "points" then
 		local all = table.clone(pts)
 		if p then put(all, p) end
 		local h = PL.Hull(all, 3) or all
-		if #h >= 6 then for i = 1, #h, 3 do W.Line(g, v3(h, i) + up, v3(h, i + 3 > #h and 1 or i + 3) + up, 0.35, col, 0.15) end end
+		if #h >= 6 then for i = 1, #h, 3 do W.PenLine(v3(h, i) + up, v3(h, i + 3 > #h and 1 or i + 3) + up, 0.35, col, 0.15) end end
 	elseif W.Tool == "shape" then
-		for i = 1, #pts - 3, 3 do W.Line(g, v3(pts, i) + up, v3(pts, i + 3) + up, 0.35, col, 0.1) end
-		if p then W.Line(g, v3(pts, #pts - 2) + up, p + up, 0.25, col, 0.45) end
+		for i = 1, #pts - 3, 3 do W.PenLine(v3(pts, i) + up, v3(pts, i + 3) + up, 0.35, col, 0.1) end
+		if p then W.PenLine(v3(pts, #pts - 2) + up, p + up, 0.25, col, 0.45) end
 	elseif p then
 		local a = v3(pts, 1)
 		if W.Tool == "area" then
 			local c = W.Corners(a, p)
-			for i = 1, 12, 3 do W.Line(g, v3(c, i) + up, v3(c, i + 3 > 12 and 1 or i + 3) + up, 0.35, col, 0.2) end
-		elseif W.Tool == "circle" then
-			local r = Vector3.new(p.X - a.X, 0, p.Z - a.Z).Magnitude
-			W.Disc(g, a + up, r + 0.18, math.max(0, r - 0.18), col, 0.2)
-		else W.Line(g, a + up, p + up, 0.5, col, 0.3) end
+			for i = 1, 12, 3 do W.PenLine(v3(c, i) + up, v3(c, i + 3 > 12 and 1 or i + 3) + up, 0.35, col, 0.2) end
+		elseif W.Tool == "circle" then W.PenRing(a + up, Vector3.new(p.X - a.X, 0, p.Z - a.Z).Magnitude, 0.36, col, 0.2)
+		else W.PenLine(a + up, p + up, 0.5, col, 0.3) end
 	end
 end
 
 -- ---------- where the mouse is on the ground ----------
 W.Dbg = { Direct = 0, Backup = 0, None = 0 }   -- for the report
 -- the first thing under a ray that's part of the map: not a player, an enemy, a tower or something you can't see
-function W.Cast(from, dir)
-	local cam = workspace.CurrentCamera
-	local skip, unseen = { cam }, nil
-	W.Dbg.On = nil
+-- what the search looks through (you, players, towers, enemies, things you can't see) is kept for half a second:
+-- making that list for every move of the mouse is slow
+function W.Through()
+	local R = W.Rays
+	if R and os.clock() - R.At < 0.5 then return R end
+	local skip = { workspace.CurrentCamera }
 	for _, p in ipairs(S.Players:GetPlayers()) do if p.Character then table.insert(skip, p.Character) end end
 	for _, e in ipairs(Reg.List) do if e.M then table.insert(skip, e.M) end end
+	R = { At = os.clock(), Skip = skip, Thin = {}, Solid = {}, Params = RaycastParams.new() }
+	R.Params.FilterType = Enum.RaycastFilterType.Exclude
+	R.Params.FilterDescendantsInstances = skip
+	W.Rays = R
+	return R
+end
+function W.Cast(from, dir)
+	local R = W.Through()
+	W.Dbg.On = nil
 	for _ = 1, 25 do
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = skip
-		local r = workspace:Raycast(from, dir, params)
+		local r = workspace:Raycast(from, dir, R.Params)
 		if not r then break end
 		local i = r.Instance
-		if i:IsA("Terrain") then return r.Position end
+		if R.Solid[i] or i:IsA("Terrain") then W.Dbg.On = i return r.Position end
 		local alive, m = nil, i
 		while m and m ~= workspace do
 			if m:FindFirstChildOfClass("Humanoid") or m:FindFirstChildOfClass("AnimationController") then alive = m end
 			m = m.Parent
 		end
-		if alive then table.insert(skip, alive)
-		elseif i.Transparency > 0.9 then
-			-- something you can't see: the last resort, and a floor before a wall
-			local floor = r.Normal.Y > 0.7
-			if not unseen or floor and not unseen[2] then unseen = { r.Position, floor } end
-			table.insert(skip, i)
-		else W.Dbg.On = i:GetFullName() return r.Position end
+		if not alive and i.Transparency <= 0.9 then R.Solid[i] = true W.Dbg.On = i return r.Position end
+		if not alive then table.insert(R.Thin, i) end
+		table.insert(R.Skip, alive or i)
+		R.Params.FilterDescendantsInstances = R.Skip
 	end
-	if unseen then W.Dbg.On = "something invisible" end
-	return unseen and unseen[1]
+	-- only things you can't see: the last resort, and a floor before a wall
+	if #R.Thin == 0 then return nil end
+	local list, first = table.clone(R.Thin), nil
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	for _ = 1, 25 do
+		params.FilterDescendantsInstances = list
+		local r = #list > 0 and workspace:Raycast(from, dir, params)
+		if not r then break end
+		if not first or r.Normal.Y > 0.7 then first = r.Position end
+		if r.Normal.Y > 0.7 then break end
+		local n = #list
+		for i = n, 1, -1 do if list[i] == r.Instance or r.Instance:IsDescendantOf(list[i]) then table.remove(list, i) end end
+		if #list == n then break end
+	end
+	if first then W.Dbg.On = "something invisible" end
+	return first
 end
 function W.Spot(x, y)
 	local cam = workspace.CurrentCamera
@@ -12986,7 +13171,7 @@ function W.Back()
 		for _ = 1, 3 do table.remove(W.Pts) end
 		if #W.Pts == 0 then W.Pts = nil end
 		W.Moved = true
-		W.Bar()
+		W.BarPts()
 		return
 	end
 	W.EndLabel()
@@ -13024,7 +13209,7 @@ function W.Click(x, y)
 	if tool == "tower" and not W.S.Tower then W.Say("Pick a tower first.") return true end
 	local p = W.Spot(x, y)
 	if not p then W.Dbg.None += 1 W.Say("There's no ground there. Click on the map itself.") return true end
-	W.Dbg.Last = string.format("%d, %d, %d on %s", p.X, p.Y, p.Z, tostring(W.Dbg.On))
+	W.Dbg.Last = string.format("%d, %d, %d on %s", p.X, p.Y, p.Z, typeof(W.Dbg.On) == "Instance" and W.Dbg.On:GetFullName() or tostring(W.Dbg.On))
 	if W.Moving then
 		local it, m = W.Sel, W.Grab or W.Middle(W.Sel)
 		W.Keep()
@@ -13044,7 +13229,7 @@ function W.Click(x, y)
 	elseif not W.Pts then
 		W.Pts = put({}, p)
 		W.Moved = true
-		W.Bar()
+		W.BarPts()
 	else
 		if tool == "points" then
 			for i = 1, #W.Pts, 3 do
@@ -13054,14 +13239,14 @@ function W.Click(x, y)
 					for _ = 1, 3 do table.remove(W.Pts, i) end
 					if #W.Pts == 0 then W.Pts = nil end
 					W.Moved = true
-					W.Bar()
+					W.BarPts()
 					return true
 				end
 			end
 			if #W.Pts >= PL.MAX_POINTS * 3 then W.Say("That's as many spots as an area can have. Press Finish.") return true end
 			put(W.Pts, p)
 			W.Moved = true
-			W.Bar()
+			W.BarPts()
 			return true
 		end
 		local a = v3(W.Pts, 1)
@@ -13073,7 +13258,7 @@ function W.Click(x, y)
 			if (v3(W.Pts, #W.Pts - 2) - p).Magnitude < 0.3 then return true end
 			put(W.Pts, p)
 			W.Moved = true
-			W.Bar()
+			W.BarPts()
 		elseif flat < 0.5 then W.Say("That's the same spot. Click a little further away.")
 		elseif tool == "area" then
 			if math.abs(p.X - a.X) < 0.5 or math.abs(p.Z - a.Z) < 0.5 then W.Say("That would be a line. Click the opposite corner.") return true end
@@ -13152,9 +13337,13 @@ function W.Handle(h, f, key)
 		end
 	end)
 end
+-- (a new corner: only the first one, and the one that makes it enough, change the bar)
+function W.Stage() return W.Pts and (#W.Pts >= 9 and 2 or 1) or 0 end
+function W.BarPts() if W.BarStage ~= W.Stage() then W.Bar() elseif W.HintNow and W.Hint then W.SetHint(W.HintNow) end end
 function W.Bar()
 	local f = W.BarF
 	if not f then return end
+	W.BarStage = W.Stage()
 	f.Visible = W.Edit
 	for _, c in ipairs(f:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
 	Theme.Prune()
@@ -13180,7 +13369,7 @@ function W.Bar()
 		b.MouseButton1Click:Connect(function() U.Safe("plan tool", W.SetTool, t[1]) end)
 	end
 	U.Button(row, "Undo", nil, W.Back, 62, 20)
-	U.Button(row, "Done", "primary", function() W.SetEdit(false) end, 62, 21)
+	U.Button(row, "Done", "primary", W.Leave, 62, 21)
 	local y = 62
 	local function line(h)
 		local r = U.Frame({ Parent = f, Position = UDim2.fromOffset(16, y), Size = UDim2.new(1, -32, 0, h or 28) })
@@ -13303,13 +13492,17 @@ function W.Card()
 		b.Position = UDim2.new(1, x, 0, 4)
 	end
 	small(W.Small and "+" or "–", -66, function() W.Small = not W.Small W.Card() end)
-	small("×", -36, function() W.Close() end)
+	small("×", -36, function()
+		local edit = W.Edit
+		W.Close()
+		if edit then W.Window() end
+	end)
 	local y = 16 + nh + 8
 	head.Size = UDim2.new(1, 0, 0, y)
 	if not W.Small then
 		local r = U.Frame({ Parent = f, Position = UDim2.fromOffset(16, y), Size = UDim2.new(1, -32, 0, 30) })
 		U.List(Enum.FillDirection.Horizontal, 7).Parent = r
-		U.Button(r, W.Edit and "Stop drawing" or "Draw", W.Edit and nil or "primary", function() W.SetEdit(not W.Edit) end, W.Edit and 110 or 70, 1)
+		U.Button(r, W.Edit and "Stop drawing" or "Draw", W.Edit and nil or "primary", function() if W.Edit then W.Leave() else W.SetEdit(true) App.SetVisible(false) end end, W.Edit and 110 or 70, 1)
 		U.Button(r, "Write", nil, function()
 			local edit = W.Edit
 			PL.Open(plan)
@@ -13353,6 +13546,18 @@ function W.Card()
 end
 
 -- ---------- opening and closing ----------
+-- done drawing: back to Wspr's window, on the Planner page. (On a guide: back to the guide's card, you're following it)
+function W.Leave()
+	local guide = W.Plan.Guide
+	W.SetEdit(false)
+	if not guide then W.Window() end
+end
+function W.Window()
+	PL.Sig = nil
+	if not App.Visible then App.SetVisible(true) end
+	if App.Minimized then App.Restore() end
+	App.Go("Planner")
+end
 function W.SetEdit(on)
 	W.EndLabel()
 	if not on and W.Plan.Guide then GD.SetEdit(false) return end
@@ -13374,7 +13579,7 @@ function W.Open(plan, edit)
 	if not PL.Team(plan) or W.S.O > #plan.Players then W.S.O = 0 end
 	W.Gui = U.New("ScreenGui", { Name = "WsprPlanMap", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = plan.Guide and 62 or 57 })   -- drawing on a guide: over its markers
 	table.insert(App.Guis, W.Gui)
-	W.Folder = W.Group("Plan")
+	W.Folder, W.Parts, W.Rays, W.MCF = W.Group("Plan"), {}, nil, nil
 	local function box(key, x, y)
 		local f = U.Frame({ Parent = W.Gui, BackgroundColor3 = T.Card, BackgroundTransparency = 0.06, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(100, 60), Active = true })
 		U.Corner(12).Parent = f
@@ -13410,7 +13615,6 @@ function W.Open(plan, edit)
 				Store.Save()
 			end
 		end),
-		On(S.RunService.Heartbeat, function() U.Safe("plan drawing", W.Step) end),
 	}
 	-- on a phone a tap is a click; dragging still turns the camera
 	pcall(function()
@@ -13461,10 +13665,9 @@ function W.Step()
 	if h and not h.Go and W.Sel and W.Tool == "select" and math.abs(m.X - h.X) + math.abs(m.Y - h.Y) > 8 then
 		h.Go, W.Moving, W.Grab, W.Moved = true, true, h.P, true
 	end
-	local c = cam and cam.CFrame.Position
-	if not c or os.clock() - (W.PrevAt or 0) < 0.03 then return end
-	if W.Moved or m.X ~= W.MX or m.Y ~= W.MY or not W.CP or (c - W.CP).Magnitude > 0.05 then
-		W.Moved, W.MX, W.MY, W.CP, W.PrevAt = false, m.X, m.Y, c, os.clock()
+	local c = cam and cam.CFrame
+	if c and (W.Moved or m.X ~= W.MX or m.Y ~= W.MY or c ~= W.MCF) then
+		W.Moved, W.MX, W.MY, W.MCF = false, m.X, m.Y, c
 		W.Preview((W.Tool ~= "select" or W.Moving) and W.Spot(m.X, m.Y) or nil)
 	end
 end
@@ -13474,11 +13677,15 @@ function W.Close(again)
 	local guide = W.Plan.Guide
 	for _, c in ipairs(W.Conns or {}) do Live.Drop(c) end
 	pcall(function() S.ContextActionService:UnbindAction("WsprPlanDraw") end)
+	W.PenStart()
+	W.PenEnd()
+	for _, part in pairs(W.Parts or {}) do W.Drop(part) end
 	W.Folder:Destroy()
+	W.Parts, W.Rays = nil, nil
 	local i = table.find(App.Guis, W.Gui)
 	if i then table.remove(App.Guis, i) end
 	W.Gui:Destroy()
-	W.Gui, W.Folder, W.Ghost, W.BarF, W.CardF, W.Hint, W.Conns, W.Drag, W.Edit = nil, nil, nil, nil, nil, nil, nil, nil, false
+	W.Gui, W.Folder, W.BarF, W.CardF, W.Hint, W.Conns, W.Drag, W.Edit = nil, nil, nil, nil, nil, nil, nil, false
 	Theme.Prune()
 	PL.Flush()
 	if not again then PL.Sig = nil end
@@ -17698,7 +17905,7 @@ function GD.Turn(by)
 	GD.Show(true, by < 0 and "back" or "skip")
 end
 function GD.ClearMarks()
-	if GD.MarkF then pcall(function() GD.MarkF:Destroy() end) end
+	if GD.MarkF then pcall(function() GD.MarkF:Destroy() end) App.Planner.W.Gone, App.Planner.W.Stale = true, true end
 	GD.MarkF, GD.MarkL, GD.MarkSig = nil, nil, nil
 end
 -- the drawings of this step and of the whole guide, and the towers still to come as pictures on their spots (the
@@ -18338,7 +18545,8 @@ G.Wspr = {
 		pcall(App.Planner.Flush)
 		pcall(Store.Flush)
 		for _, t in pairs(App.Tags) do pcall(function() t.Gui:Destroy() end) end
-		for _, g in ipairs({ App.Root, App.ToastGui, App.Hud, App.World, App.ABarGui, App.Planner.W.Screen }) do pcall(function() g:Destroy() end) end
+		for _, g in ipairs({ App.Root, App.ToastGui, App.Hud, App.World, App.ABarGui, App.Planner.W.Screen, App.Planner.W.Screen2 }) do pcall(function() g:Destroy() end) end
+		pcall(App.Planner.W.Unbind)
 		print("[Wspr] unloaded")
 	end,
 	Hash = Hash, Registry = Reg, Containers = D.Containers, Version = VERSION, AR = AR, AB = AB, App = App, Con = Con, Cfg = Cfg, Tele = Tele, D = D, UQ = UQ, SR = SR, VS = VS, AJ = AJ,

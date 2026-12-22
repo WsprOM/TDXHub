@@ -47,6 +47,15 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.20.3
+Drawing is smoother.
+
+**Changed**
+- Drawing on the real map does much less work: only what changed is drawn again, not everything on every move of the mouse. What you're drawing follows the mouse on every frame, and drawings stay in place while the camera turns.
+- When you drag a drawing on the real map, or press Move, the drawing itself goes with the mouse. Before, you only saw a dot until you let go.
+- In the planner's editor, dragging towers and areas is lighter too.
+- **Done** and **Stop drawing** take you back to Wspr's window, on the Planner page. Your drawings stay on the map. (When you're drawing on a guide, Done still goes back to the guide.)
+
 ### 1.20.2
 **Fixed**
 - A test version now stays loaded when you teleport. Before, joining a match from the lobby loaded the normal version instead.
