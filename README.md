@@ -29,6 +29,8 @@ Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any
 - **Settings**: **Back to the lobby**, interface size, tower pictures, tags, glow, notifications, the **status card** (what it shows, its size, how see-through it is), your **shortcut keys**, troubleshooting and reset.
 - **About**: version, what your executor supports, and **Copy report**.
 
+**Minimise** (–) folds the window into a small square with the logo. Drag it anywhere, click it to open Wspr again. A dot on it says what's going on: red while recording, amber while a tower waits to be replaced, green while something runs by itself.
+
 **Search Wspr**, at the top of the sidebar, finds any page, switch or section: type "skip" or "tags" and click the result (or press Enter), and Wspr goes there and lights it up.
 
 Saved strategies, plans and battles have their own **search** and a **map** button, and in a match the ones for the map you're on come first. The **star** keeps a strategy or plan on top, **•••** renames or copies it, and **Delete** shows an **Undo** button for 8 seconds.
@@ -50,6 +52,26 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.22.0
+A new look.
+
+**New**
+- **Loading screen:** a card with the logo, turning rings and a progress bar while Wspr starts. When it's done it grows into the window. It never blocks your clicks.
+- **Moving background:** dots drift behind the pages, link up when they come close and reach for your mouse. It slows down by itself when the game runs slowly.
+- **Icons on the buttons** everywhere: Guide, Record, Share, Delete, Pause, Skip and more. On your lists, Notes, Share and Delete are just an icon; hold the mouse on one to see its name.
+- **The guide card has a minimise button:** it folds to just the step you're on.
+- **Settings → Appearance:** Moving background (Off, Calm, Lively), Animations and Loading screen.
+
+**Changed**
+- **Minimised, Wspr is a small square with the logo.** The old bar with wave, cash and the auto-replace and auto-ability buttons is gone. A small dot shows what's running. While you teach auto join, or it's joining, the square opens into a bar with the step, then folds back.
+- New minimise, bigger and close buttons, on the window and the guide card.
+- Smoother movement: pages slide the way you're going, buttons ripple where you press, switches and choices glide, pop-ups have an icon, and the window folds into its square and back.
+- Rounder corners, a light that runs round the window's edge, and cards you can see a little through.
+
+**Fixed**
+- The window's minimise movement started a bit too high on the screen.
+- A long strategy name on the guide card is shown in full.
 
 ### 1.21.1
 Old drawings only open when you pick them.
