@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.22.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.23.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -99,8 +99,8 @@ local Cfg = {
 	ARSkip = {}, ARMinCash = {}, UQGroups = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
 	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, BigMinimize = false, DevMode = false, UpgradeQueue = true, ChainAbilities = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
-	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, PlanPos = false, GuideKey = "RightBracket",
-	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyDraw = false, KeyHide = false, HudHide = {}, HudScale = 1, HudClear = "Off",
+	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideAuto = false, PlanPos = false, GuideKey = "RightBracket",
+	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyGuideAuto = false, KeyDraw = false, KeyHide = false, HudHide = {}, HudScale = 1, HudClear = "Off",
 	Dust = "Calm", Motion = true, Intro = true, GuideSmall = false,
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
 	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, AutoLobby = false, EquipCall = false, UnequipCall = false, InvOpen = false,
@@ -108,7 +108,7 @@ local Cfg = {
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
-local FLEX = { KeyReplace = "string", KeyAbility = "string", KeySkip = "string", KeyDraw = "string", KeyHide = "string", EquipCall = "table", UnequipCall = "table", InvOpen = "table", AbilityBarPos = "table", GuidePos = "table", PlanPos = "table", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
+local FLEX = { KeyReplace = "string", KeyAbility = "string", KeySkip = "string", KeyGuideAuto = "string", KeyDraw = "string", KeyHide = "string", EquipCall = "table", UnequipCall = "table", InvOpen = "table", AbilityBarPos = "table", GuidePos = "table", PlanPos = "table", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
 local LISTS = { HudHide = true, AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
@@ -2691,9 +2691,37 @@ function UQ.Drop(q, why, color, kind)
 	Con.Event(kind or "info", text)
 	if not (q.Group and kind == "upgraded") then App.Flash(text, color or T.Sub) end
 end
--- one step for the top entry. Returns how long to wait before the next step
-function UQ.Step()
-	local q = UQ.List[1]
+-- buy one level and wait for it to show before anything else is sent, so one step never buys two. True when it came
+function UQ.Buy(cur, path, who)
+	local h, before = cur.Hash, cur.Level
+	AR.Upgrade(h, path, who)
+	local t0 = os.clock()
+	local okL, l
+	repeat
+		task.wait(0.1)
+		okL, l = pcall(Hash.ObjLevel, cur.Obj)
+	until not Live.Alive or (okL and l ~= nil and l ~= before) or os.clock() - t0 > ((type(cur.Obj) == "table" and okL) and 4 or 1.2)
+	pcall(Reg.Rebuild)
+	local after = AR.FindByHash(h)
+	if not (after and after.Level ~= nil and after.Level ~= before) then return false end
+	AR.NoteUpgrade(h, path)
+	pcall(SR.OnUpgrade, h, path, 1)   -- it's part of your plan, so recordings keep it
+	Con.Log("HASH", string.format("%s: %s #%s path %d -> %s", who == "guide" and "guide" or "upgrade queue", tostring(cur.Name), tostring(h), path, tostring(after.Level)))
+	return true
+end
+-- whose turn it is: what you queued by hand, then the guide's auto upgrade, then the levels by tower type (those
+-- wait while a guide buys: they'd spend the money its next step needs)
+function UQ.Turn()
+	if not GD.AutoOn() then return UQ.Step(UQ.List[1]) end
+	local hand
+	for _, q in ipairs(UQ.List) do
+		if q.Group then q.Why = "waiting - the guide's auto upgrade goes first" else hand = hand or q end
+	end
+	if hand and Cfg.UpgradeQueue then return UQ.Step(hand) end
+	return GD.AutoStep()
+end
+-- one step for an entry. Returns how long to wait before the next step
+function UQ.Step(q)
 	if not q then return 0.5 end
 	if not Cfg.UpgradeQueue then q.Why = "paused" return 0.5 end
 	local cur = AR.FindByHash(q.Hash)
@@ -2713,22 +2741,9 @@ function UQ.Step()
 	local can, why = AR.UpCheck(cur.Obj, cur.Name, path)
 	if can == false then q.Why = why return 0.5 end   -- the game would refuse it: nothing is sent
 	q.Why = "buying path " .. path .. " level " .. (lv[path] + 1)
-	local before = cur.Level
-	AR.Upgrade(q.Hash, path, "queue")
-	-- wait for the new level to show before anything else is sent, so one step never buys two levels
-	local t0 = os.clock()
-	repeat
-		task.wait(0.3)
-		local okL, l = pcall(Hash.ObjLevel, cur.Obj)
-	until not Live.Alive or (okL and l ~= nil and l ~= before) or os.clock() - t0 > ((type(cur.Obj) == "table" and okL) and 4 or 1.2)
-	pcall(Reg.Rebuild)
-	local after = AR.FindByHash(q.Hash)
-	if after and after.Level ~= nil and after.Level ~= before then
+	if UQ.Buy(cur, path, "queue") then
 		q.Refused, q.Misses = 0, 0
 		UQ.Bought += 1
-		AR.NoteUpgrade(q.Hash, path)
-		pcall(SR.OnUpgrade, q.Hash, path, 1)   -- you queued it, so it's part of your plan
-		Con.Log("HASH", string.format("upgrade queue: %s #%s path %d -> %s", q.Name, tostring(q.Hash), path, tostring(after.Level)))
 		return 0.1
 	end
 	if can == true then
@@ -2756,7 +2771,7 @@ function UQ.Loop()
 		end
 	end)
 	while Live.Alive do
-		local ok, wait = pcall(UQ.Step)
+		local ok, wait = pcall(UQ.Turn)
 		if not ok then
 			Con.Log("WARN", "upgrade queue: " .. tostring(wait))
 			wait = 2
@@ -2921,7 +2936,7 @@ function SR.Recorders()
 	return out
 end
 function SR.NewRecorder(rec)
-	local R = { Rec = rec, ByHash = {}, Pending = {}, Before = {}, Skips = {}, Rev = 0 }
+	local R = { Rec = rec, ByHash = {}, Pending = {}, Before = {}, Skips = {}, Rev = 0, Press = {}, New = {} }
 	for _, e in ipairs(Reg.List) do if e.Hash ~= nil then R.Before[tostring(e.Hash)] = true end end
 	return R
 end
@@ -2984,7 +2999,54 @@ function SR.OnUpgrade(h, path, levels)
 	for _, R in ipairs(SR.Recorders()) do
 		-- a tower that isn't part of this recording (a teammate's) is left out
 		local ref = SR.RefOf(R, h)
-		if ref then for _ = 1, levels or 1 do SR.Add(R, { K = "upgrade", Ref = ref, Path = path }) end end
+		if ref then for _ = 1, levels or 1 do SR.Pressed(R, ref, path, SR.Add(R, { K = "upgrade", Ref = ref, Path = path })) end end
+	end
+end
+-- A CLICK ISN'T A LEVEL: TDX says no at the highest level, on a locked path, or without the cash. So every upgrade
+-- step waits for its tower to really go up. One that never did is marked Failed (a guide leaves it out), and a level
+-- nobody saw a click for is added when it shows.  R.Press[step of the tower][path] = { Got = levels seen, Wait = {...} }
+SR.PRESS_WAIT, SR.MISS_WAIT = 8, 2.5
+function SR.PressOf(R, ref, path)
+	R.Press = R.Press or {}
+	local t = R.Press[ref] or {}
+	R.Press[ref] = t
+	t[path] = t[path] or { Got = 0, Wait = {} }
+	return t[path]
+end
+function SR.Pressed(R, ref, path, step)
+	if type(path) == "number" then table.insert(SR.PressOf(R, ref, path).Wait, { S = step, At = os.clock() }) end
+end
+function SR.CheckLevels(R)
+	local now, at = os.clock(), {}
+	for _, e in ipairs(Reg.List) do if e.Mine and e.Hash ~= nil then at[tostring(e.Hash)] = e end end
+	for h, ref in pairs(R.ByHash) do
+		local lv = at[h] and AR.ParseLevel(at[h].Level)
+		for path, have in ipairs(lv or {}) do
+			local P = SR.PressOf(R, ref, path)
+			while have > P.Got and P.Wait[1] do
+				table.remove(P.Wait, 1)
+				P.Got += 1
+				P.Miss = nil
+			end
+			-- (a tower auto-replace put back starts lower: its old levels stay in the recording)
+			for i = #P.Wait, 1, -1 do
+				if now - P.Wait[i].At > SR.PRESS_WAIT then
+					P.Wait[i].S.Failed = true
+					table.remove(P.Wait, i)
+					R.Rev += 1
+					SR.Rev = (SR.Rev or 0) + 1
+				end
+			end
+			if have > P.Got then
+				P.Miss = P.Miss or now
+				if now - P.Miss >= SR.MISS_WAIT then
+					for _ = P.Got + 1, have do SR.Add(R, { K = "upgrade", Ref = ref, Path = path }) end
+					P.Got, P.Miss = have, nil
+				end
+			else
+				P.Miss = nil
+			end
+		end
 	end
 end
 function SR.OnSell(h)
@@ -3235,6 +3297,22 @@ function SR.Remap(old, new)
 	end
 	if GD.On then pcall(GD.OnRemap, old, new) end
 end
+-- towers of yours the recording missed: Wspr started mid-match before the game's tower list was there, or their
+-- placing wasn't seen. From now on they're in it, with the levels and targeting they have
+function SR.TakeLate(R)
+	if #R.Pending > 0 or AR.Placing or #(AR.Queue or {}) > 0 then return end   -- one that's still finding its tower goes first
+	R.New = R.New or {}
+	local now = os.clock()
+	for _, e in ipairs(Reg.List) do
+		local h = e.Mine and e.Hash ~= nil and not e.Blocked and tostring(e.Hash) or nil
+		if h and not R.ByHash[h] and not AR.Sold[h] and not (AR.Ours and AR.Ours[e.M]) then
+			R.New[h] = R.New[h] or now
+			if now - R.New[h] > 4 and SR.TakeTower(R, e) then
+				Con.Log("INFO", "recording: took in " .. tostring(e.Name) .. " #" .. h .. " (its placing wasn't seen)")
+			end
+		end
+	end
+end
 -- tie each recorded placement to the tower that appeared for it (same type, same spot, just placed)
 function SR.Track()
 	local now = os.clock()
@@ -3261,25 +3339,36 @@ function SR.Track()
 				end
 			end
 		end
+		SR.TakeLate(R)
+		SR.CheckLevels(R)
 	end
+	SR.WatchAims()
+end
+-- a tower that's already standing, as steps: its place, its levels and its targeting
+function SR.TakeTower(R, e)
+	local k = AR.Known[e.M]
+	local raw = (k and k.Raw) or (k and k.PlacePos) or AR.Ground(e.M) or D.Pivot(e.M)
+	if not raw then return false end
+	local step = SR.Add(R, { K = "place", Tower = (k and k.PlaceName) or e.Name, Pos = AR.Enc(raw), Rot = k and k.Rot or nil, Start = true })
+	R.ByHash[tostring(e.Hash)] = step.I
+	for p, n in ipairs(AR.ParseLevel(e.Level) or {}) do
+		for _ = 1, n do SR.Add(R, { K = "upgrade", Ref = step.I, Path = p, Start = true }) end
+		SR.PressOf(R, step.I, p).Got = n
+	end
+	-- (0 is the game's first choice, the one a tower starts on)
+	local aim = SR.AimState(e)
+	local act = aim ~= nil and aim ~= 0 and SR.AimStep(aim)
+	if act then
+		act.Ref, act.Start = step.I, true
+		SR.Add(R, act)
+	end
+	return true
 end
 -- towers you already have become the first steps, so a recording started mid-match is still whole
 function SR.TakeStart(R)
 	local have = 0
 	for _, e in ipairs(Reg.List) do
-		if e.Mine and e.Hash ~= nil and not e.Blocked then
-			local k = AR.Known[e.M]
-			local raw = (k and k.Raw) or (k and k.PlacePos) or AR.Ground(e.M) or D.Pivot(e.M)
-			if raw then
-				local step = SR.Add(R, { K = "place", Tower = (k and k.PlaceName) or e.Name, Pos = AR.Enc(raw), Rot = k and k.Rot or nil, Start = true })
-				R.ByHash[tostring(e.Hash)] = step.I
-				local lv = AR.ParseLevel(e.Level)
-				for p, n in ipairs(lv or {}) do
-					for _ = 1, n do SR.Add(R, { K = "upgrade", Ref = step.I, Path = p, Start = true }) end
-				end
-				have += 1
-			end
-		end
+		if e.Mine and e.Hash ~= nil and not e.Blocked and SR.TakeTower(R, e) then have += 1 end
 	end
 	return have
 end
@@ -3456,6 +3545,112 @@ function SR.AimOfStep(s)
 		return x
 	end)
 end
+-- WHAT A TOWER IS ON, from its own data. TDX keeps it in a field with "QueryType" in its name: where is looked up once,
+-- then only read. SR.AimSame: that number is the one the targeting call uses (seen on your own clicks). false: it
+-- counts differently, so it isn't used
+SR.AIM_FIELDS = { targeting = true, targetmode = true, targetingmode = true, targettype = true, targetingtype = true, targetpriority = true }
+SR.AimLook = setmetatable({}, { __mode = "k" })   -- [tower object] = when it was last searched without finding it
+SR.AimCalls = {}   -- [hash] = { V = the choice, At, Was = what the tower said before }: calls sent, yours and Wspr's
+SR.AimSeen = {}    -- [hash] = what the tower said last
+function SR.AimRead(e)
+	local obj = e and e.Obj
+	if type(obj) ~= "table" then return nil end
+	local function good(v)
+		if type(v) == "number" then return v >= 0 and v <= 20 and v % 1 == 0 end
+		return type(v) == "string" and #v <= 30 and string.match(v, "^%a+$") ~= nil
+	end
+	local at = SR.AimAt
+	if at then
+		local v = rawget(obj, at[1])
+		if at[2] then v = type(v) == "table" and rawget(v, at[2]) or nil end
+		if good(v) then return v end
+		return nil
+	end
+	local now = os.clock()
+	if now - (SR.AimLook[obj] or -99) < 10 then return nil end
+	SR.AimLook[obj] = now
+	local function named(k)
+		local l = type(k) == "string" and string.lower(k) or ""
+		if string.find(l, "default", 1, true) or string.find(l, "manual", 1, true) or string.find(l, "count", 1, true) or string.find(l, "last", 1, true) then return false end
+		return string.find(l, "querytype", 1, true) ~= nil or SR.AIM_FIELDS[l] == true
+	end
+	for k, v in next, obj do if named(k) and good(v) then SR.AimAt = { k } return v end end
+	for k, v in next, obj do
+		local l = type(k) == "string" and type(v) == "table" and string.lower(k) or ""
+		if string.find(l, "query", 1, true) or string.find(l, "target", 1, true) then
+			for k2, v2 in next, v do if named(k2) and good(v2) then SR.AimAt = { k, k2 } return v2 end end
+		end
+	end
+	return nil
+end
+-- the choice a tower is on, the way the call says it (nil: can't be told)
+function SR.AimState(e)
+	if SR.AimSame == false then return nil end
+	return SR.AimRead(e)
+end
+-- a step that sets a choice: like the last targeting call seen, else TDX's own ChangeQueryType(tower, choice)
+function SR.AimStep(v)
+	local t = SR.AimTpl
+	if not t then
+		local rem = S.ReplicatedStorage:FindFirstChild("Remotes")
+		local inst = rem and rem:FindFirstChild("ChangeQueryType")
+		if not inst then return nil end
+		t = { Remote = "ReplicatedStorage.Remotes.ChangeQueryType", Method = inst:IsA("RemoteFunction") and "InvokeServer" or "FireServer", N = 2, Idx = 1, Args = { { t = "tower" }, { t = "v", v = 0 } } }
+	end
+	local args, name = {}, string.match(t.Remote, "([^%.]+)$") or t.Remote
+	for i = 1, t.N do args[i] = i == t.Idx and { t = "tower" } or (t.Args[i].t == "nil" and { t = "nil" } or { t = "v", v = v }) end
+	return { K = "act", Remote = t.Remote, Method = t.Method, N = t.N, Args = args, Idx = t.Idx, Model = t.Model, Label = name .. "  " .. tostring(v) }
+end
+-- twice a second: does the tower's own number match the calls, and did one change without a call Wspr saw
+function SR.WatchAims()
+	local now = os.clock()
+	local recs
+	for _, e in ipairs(Reg.List) do
+		local h = e.Mine and e.Hash ~= nil and tostring(e.Hash) or nil
+		local v = h and SR.AimRead(e)
+		if v ~= nil then
+			local c, was = SR.AimCalls[h], SR.AimSeen[h]
+			if c and not c.Checked and now - c.At >= 1 then
+				c.Checked = true
+				if v == c.V then SR.AimSame = true elseif v ~= c.Was and SR.AimSame == nil then SR.AimSame = false end
+			end
+			if was == nil or v == was.V then
+				SR.AimSeen[h] = { V = v }
+			elseif c and (v == c.V or now - c.At < 5) then
+				SR.AimSeen[h] = { V = v }   -- that's the call's doing, and it's in the recording already
+			elseif SR.AimSame ~= false then
+				was.At = was.New == v and was.At or now
+				was.New = v
+				if now - was.At >= 1 then
+					SR.AimSeen[h] = { V = v }
+					recs = recs or SR.Recorders()
+					for _, R in ipairs(recs) do
+						local ref, act = R.ByHash[h], SR.AimStep(v)
+						if ref and act then
+							SR.PutAct(R, ref, act)
+							Con.Log("INFO", "recorded targeting " .. SR.AimText(v) .. " from the tower itself (" .. tostring(e.Name) .. ")")
+						end
+					end
+				end
+			end
+		end
+	end
+end
+-- a tower action into a recording. Clicking through First, Last, Strongest... to the one you want: only where you end
+-- up is a step
+function SR.PutAct(R, ref, act)
+	local last = R.Rec.Steps[#R.Rec.Steps]
+	local now = os.clock() - (R.Rec.Started or os.clock())
+	if SR.AimOfStep(act) ~= nil and last and last.K == "act" and last.Ref == ref and last.Remote == act.Remote and not last.Start
+		and SR.AimOfStep(last) ~= nil and now - (last.T or 0) < 4 then
+		last.Method, last.N, last.Args, last.Idx, last.Label = act.Method, act.N, act.Args, act.Idx, act.Label
+		last.T = math.floor(now * 10 + 0.5) / 10
+		R.Rev += 1
+		SR.Rev = (SR.Rev or 0) + 1
+		return last
+	end
+	return SR.Add(R, { K = "act", Ref = ref, Remote = act.Remote, Method = act.Method, N = act.N, Args = act.Args, Idx = act.Idx, Model = act.Model, Label = act.Label })
+end
 -- the game's own names for its targeting choices, from its Enums: { [1] = "First", ... }
 function SR.AimNames()
 	if SR.AimList then return SR.AimList end
@@ -3555,24 +3750,16 @@ function SR.OnAct(remote, method, args)
 	end
 	local label = SR.ActLabel(remote.Name, args, idx)
 	-- auto-replace gives a tower that died its targeting back
-	if aim ~= nil then AR.Aims[tostring(h)] = { K = "act", Remote = remote:GetFullName(), N = n, Args = enc, Idx = idx, Model = model or nil, Label = label } end
+	local act = { K = "act", Remote = remote:GetFullName(), Method = method, N = n, Args = enc, Idx = idx, Model = model or nil, Label = label }
+	if aim ~= nil then
+		AR.Aims[tostring(h)], SR.AimTpl = act, act
+		SR.AimCalls[tostring(h)] = { V = aim, At = os.clock(), Was = SR.AimRead(AR.FindByHash(h)) }
+	end
 	local any = false
 	for _, R in ipairs(SR.Recorders()) do
 		local ref = SR.RefOf(R, h)
 		if ref then
-			local path = remote:GetFullName()
-			-- clicking through First, Last, Strongest... to the one you want: only where you end up is a step
-			local last = R.Rec.Steps[#R.Rec.Steps]
-			local now = os.clock() - (R.Rec.Started or os.clock())
-			if aim ~= nil and last and last.K == "act" and last.Ref == ref and last.Remote == path and SR.AimOfStep(last) ~= nil
-				and now - (last.T or 0) < 4 then
-				last.Method, last.N, last.Args, last.Idx, last.Label = method, n, enc, idx, label
-				last.T = math.floor(now * 10 + 0.5) / 10
-				R.Rev += 1
-				SR.Rev = (SR.Rev or 0) + 1
-			else
-				SR.Add(R, { K = "act", Ref = ref, Remote = path, Method = method, N = n, Args = enc, Idx = idx, Model = model or nil, Label = label })
-			end
+			SR.PutAct(R, ref, act)
 			any = true
 		end
 	end
@@ -3584,7 +3771,8 @@ function SR.OnAct(remote, method, args)
 end
 -- send a tower action again, to this tower (auto-replace giving a tower its targeting back). It isn't part of your
 -- plan, so no recording keeps it
-function SR.SendAct(s, e, h)
+function SR.SendAct(s, e, h, who)
+	who = who or "auto-replace"
 	local inst = game
 	for part in string.gmatch(tostring(s.Remote or ""), "[^%.]+") do inst = inst and inst:FindFirstChild(part) end
 	if not (inst and inst ~= game and (inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction"))) then return false, "that call isn't in this game" end
@@ -3601,20 +3789,23 @@ function SR.SendAct(s, e, h)
 	end
 	if not idx or args[idx] == nil then return false, "its tower can't be found" end
 	local method = inst:IsA("RemoteFunction") and "InvokeServer" or "FireServer"
+	local aim = SR.AimOfStep(s)
+	if aim ~= nil then SR.AimCalls[tostring(h)] = { V = aim, At = os.clock(), Was = SR.AimRead(e) } end
 	task.spawn(function()
 		Perf.Sent()
-		AR.MarkOwn(inst, args, "auto-replace")
+		AR.MarkOwn(inst, args, who)
 		local ok, err = pcall(inst[method], inst, table.unpack(args, 1, n))
 		AR.Own = nil
-		if not ok then Con.Log("WARN", "auto-replace: " .. tostring(s.Label or inst.Name) .. ": " .. tostring(err)) end
+		if not ok then Con.Log("WARN", who .. ": " .. tostring(s.Label or inst.Name) .. ": " .. tostring(err)) end
 	end)
 	return true
 end
 -- "Place Farm", "Upgrade Farm (step 3) path 1", "Sell Farm (step 3)", "Vote to skip the wave", "Game speed: 1.5x"
 function SR.Describe(rec, s)
 	local function towerOf(ref) local p = rec.Steps[ref] return p and p.Tower or "?" end
-	if s.K == "place" then return "Place " .. tostring(s.Tower) end
-	if s.K == "upgrade" then return "Upgrade " .. towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. ")  path " .. tostring(s.Path) end
+	local no = s.Failed and "  (the game said no)" or ""
+	if s.K == "place" then return "Place " .. tostring(s.Tower) .. no end
+	if s.K == "upgrade" then return "Upgrade " .. towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. ")  path " .. tostring(s.Path) .. no end
 	if s.K == "sell" then return "Sell " .. towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. ")" end
 	if s.K == "skip" then return "Vote to skip the wave" end
 	if s.K == "act" then return towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. "): " .. SR.ActText(s) end
@@ -3680,9 +3871,9 @@ function SR.Export(rec)
 			else
 				pos = { round(p.x or 0, 3), round(p.y or 0, 3), round(p.z or 0, 3) }
 			end
-			table.insert(steps, { "p", s.Tower, pos, type(s.Rot) == "number" and s.Rot or false, w, s.Start and 1 or 0 })
+			table.insert(steps, { "p", s.Tower, pos, type(s.Rot) == "number" and s.Rot or false, w, s.Start and 1 or 0, s.Failed and 1 or nil })
 		elseif s.K == "upgrade" then
-			table.insert(steps, { "u", s.Ref, s.Path, w, s.Start and 1 or 0 })
+			table.insert(steps, { "u", s.Ref, s.Path, w, s.Start and 1 or 0, s.Failed and 1 or nil })
 		elseif s.K == "sell" then
 			table.insert(steps, { "s", s.Ref, w })
 		elseif s.K == "skip" then
@@ -3701,7 +3892,8 @@ function SR.Export(rec)
 		elseif s.K == "act" then
 			local args = {}
 			for i = 1, tonumber(s.N) or 0 do args[i] = (type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)])) or { t = "nil" } end
-			table.insert(steps, { "a", s.Ref, s.Remote, s.Method, tonumber(s.N) or 0, args, tonumber(s.Idx) or 1, w, s.Model and 1 or 0, s.Label or "" })
+			local wt = SR.StepWT(rec, s)
+			table.insert(steps, { "a", s.Ref, s.Remote, s.Method, tonumber(s.N) or 0, args, tonumber(s.Idx) or 1, w, s.Model and 1 or 0, s.Label or "", wt and (math.floor(wt * 10 + 0.5) / 10) or false, s.Start and 1 or 0 })
 		end
 	end
 	local notes
@@ -3761,14 +3953,14 @@ function SR.Decode(code)
 			else
 				return nil, "step " .. i .. " is damaged"
 			end
-			s = { K = "place", Tower = name, Pos = enc, Rot = num(a[4]) and a[4] or nil, Start = a[6] == 1 or nil }
+			s = { K = "place", Tower = name, Pos = enc, Rot = num(a[4]) and a[4] or nil, Start = a[6] == 1 or nil, Failed = a[7] == 1 or nil }
 		elseif k == "u" or k == "s" then
 			local ref = a[2]
 			if not (num(ref) and ref % 1 == 0 and ref >= 1 and ref < i and rec.Steps[ref] and rec.Steps[ref].K == "place") then return nil, "step " .. i .. " points at a tower that isn't there" end
 			if k == "u" then
 				local path = a[3]
 				if not (num(path) and path % 1 == 0 and path >= 1 and path <= 3) then return nil, "step " .. i .. " is damaged" end
-				s = { K = "upgrade", Ref = ref, Path = path, Start = a[5] == 1 or nil }
+				s = { K = "upgrade", Ref = ref, Path = path, Start = a[5] == 1 or nil, Failed = a[6] == 1 or nil }
 			else
 				s = { K = "sell", Ref = ref }
 			end
@@ -3801,7 +3993,8 @@ function SR.Decode(code)
 					return nil, "step " .. i .. " is damaged"
 				end
 			end
-			s = { K = "act", Ref = ref, Remote = remote, Method = method, N = n, Args = clean, Idx = idx, Model = a[9] == 1 or nil, Label = text(a[10], 80) }
+			s = { K = "act", Ref = ref, Remote = remote, Method = method, N = n, Args = clean, Idx = idx, Model = a[9] == 1 or nil, Label = text(a[10], 80),
+				WT = (num(a[11]) and a[11] >= 0 and a[11] <= 3600) and a[11] or nil, Start = a[12] == 1 or nil }
 		elseif k == "x" then
 			-- a game speed call: only plain values, and only a call that's clearly about the game speed
 			-- a call: its remote, method and plain-value arguments, or nil
@@ -4103,15 +4296,19 @@ function BL.Clock(secs)
 	return string.format("%d:%02d", secs // 60, secs % 60)
 end
 function BL.Counts(b)
-	local c = { place = 0, upgrade = 0, sell = 0, skip = 0, speed = 0, act = 0 }
-	for _, st in ipairs(b.Steps or {}) do if c[st.K] then c[st.K] += 1 end end
+	local c = { place = 0, upgrade = 0, sell = 0, skip = 0, speed = 0, act = 0, aim = 0 }
+	for _, st in ipairs(b.Steps or {}) do
+		local k = SR.AimOfStep(st) ~= nil and "aim" or st.K
+		if c[k] and not st.Failed then c[k] += 1 end
+	end
 	return c
 end
 function BL.Summary(b)
 	local c = BL.Counts(b)
 	local parts = { tostring(b.Created or "?"), BL.Clock(b.Duration), "wave " .. tostring(b.Waves or "?") }
 	if b.Result then table.insert(parts, b.Result) end
-	table.insert(parts, string.format("%s, %s, %s", U.Plural(c.place, "tower"), U.Plural(c.upgrade, "upgrade"), U.Plural(c.sell, "sell")) .. (c.act > 0 and (", " .. U.Plural(c.act, "ability", "abilities")) or ""))
+	table.insert(parts, string.format("%s, %s, %s", U.Plural(c.place, "tower"), U.Plural(c.upgrade, "upgrade"), U.Plural(c.sell, "sell")) 
+		.. (c.act > 0 and (", " .. U.Plural(c.act, "ability", "abilities")) or "") .. (c.aim > 0 and (", " .. U.Plural(c.aim, "targeting change")) or ""))
 	local sp = type(b.SpeedLog) == "table" and b.SpeedLog[#b.SpeedLog]
 	if sp then table.insert(parts, "speed " .. SR.SpeedText(sp.V)) end
 	return table.concat(parts, "  ·  ")
@@ -5629,6 +5826,7 @@ function AR.OnRemote(remote, method, args)
 			local levels = tonumber(args[pIdx + 1])
 			levels = levels and math.clamp(math.floor(levels), 1, 10) or 1
 			for _ = 1, levels do table.insert(AR.Hist[key], args[pIdx]) end
+			UQ.HandAt = now   -- the guide's auto upgrade lets your own click land first
 			pcall(SR.OnUpgrade, args[hIdx], args[pIdx], levels)
 		end
 		return
@@ -10955,7 +11153,8 @@ end
 -- a tower type you have equipped this match (in your loadout, or one you've placed). Before the loadout is
 -- found (or in the lobby) every type counts, so nothing disappears while Wspr is still looking
 function App.IsEquipped(name)
-	if #AR.Loadout == 0 then return true end
+	-- (when it couldn't be read, the list is only what you've placed so far: that says nothing about the rest)
+	if #AR.Loadout == 0 or AR.LoadoutFrom == "towers you've placed" then return true end
 	local key = AR.Key(name)
 	for _, n in ipairs(AR.Loadout) do if AR.Key(n) == key then return true end end
 	for _, e in ipairs(Reg.List) do if e.Mine and e.Name and AR.Key(e.Name) == key then return true end end
@@ -11218,7 +11417,7 @@ do
 	App.SRSteps = U.Frame({ Parent = cur, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Vertical, 2).Parent = App.SRSteps
 	local saved = U.Panel(sc, 3, 4)
-	local _, stools = U.Section(saved, "Saved strategies", 0, true, "Guide walks you through it step by step in a match: start it at the beginning, on the map it was recorded on. In the lobby, Equip puts its towers in your loadout. Notes puts your own notes on its steps. Share copies a code (notes and drawings included) a friend can paste in the box below. A battle from the Battle log can be saved here too. The star keeps one on top; ••• renames or copies it.")
+	local _, stools = U.Section(saved, "Saved strategies", 0, true, "Guide walks you through it step by step in a match: start it at the beginning, on the map it was recorded on. With Auto upgrade on its card you only place the towers: Wspr buys their levels and sets their targeting. In the lobby, Equip puts its towers in your loadout. Notes puts your own notes on its steps. Share copies a code (notes and drawings included) a friend can paste in the box below. A battle from the Battle log can be saved here too. The star keeps one on top; ••• renames or copies it.")
 	local speedCard, _, speedSt = App.TeachCard(20, "Game speed",
 		"The speed gamepass (0.5x / 1.5x) and its vote, so recordings keep your speed changes and the guide sees them.",
 		"In a match: press Learn, then press >>> in the game, pick 0.5x or 1.5x and vote. Then press Done. Learn again replaces it.")
@@ -11263,6 +11462,7 @@ do
 		end, 80, 2)
 		App.EQStatus = U.Text({ Parent = rs, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
 	end
+	App.OptionSwitch(saved, "Auto upgrade in guides", "You place the towers, Wspr buys their levels and sets their targeting, in the strategy's order. Also on the guide's card.", "GuideAuto", 1)
 	App.SRSaved = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.SRSaved
 	App.ListTools("Strategy", stools, App.SRSaved)
@@ -11286,7 +11486,7 @@ do
 	ib.Position = UDim2.fromScale(1, 0)
 	App.SRStepsRev, App.SRSavedSig = nil, nil
 end
-App.SR_HINT_REC = "Start at the beginning of a match. Every place, upgrade, sell, skip vote and game speed change is saved with its wave and cash. Auto-replace putting towers back isn't recorded; upgrades from the upgrade queue are. It saves as it goes, so a match that ends mid-recording keeps it."
+App.SR_HINT_REC = "Start at the beginning of a match. Every place, upgrade, targeting change, ability, sell, skip vote and game speed change is saved with its wave and cash. Auto-replace putting towers back isn't recorded; upgrades from the upgrade queue are. It saves as it goes, so a match that ends mid-recording keeps it."
 -- one recorded step
 function App.SRStepRow(parent, rec, s, order)
 	local r = U.Frame({ Parent = parent, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.6, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = order })
@@ -14840,7 +15040,7 @@ do
 		App.BLSig = nil
 	end, 200)
 	local list = U.Panel(sc, 2, 4)
-	local _, btools = U.Section(list, "Battles", 0, true, "Each battle keeps the map, mode, time, game speed, waves, cash and base health, and every place, upgrade, sell and skip vote. Open shows it all in order. Guide walks you through it step by step in a new match. Save as strategy keeps it on the Strategy page. Share copies a code a friend pastes on their Strategy page.")
+	local _, btools = U.Section(list, "Battles", 0, true, "Each battle keeps the map, mode, time, game speed, waves, cash and base health, and every place, upgrade, targeting change, sell and skip vote. Open shows it all in order. Guide walks you through it step by step in a new match. Save as strategy keeps it on the Strategy page. Share copies a code a friend pastes on their Strategy page.")
 	App.BLList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.BLList
 	App.ListTools("Battles", btools, App.BLList)
@@ -14880,6 +15080,7 @@ function App.BLRenderDetails(b)
 	if b.Cash then kv("Cash at the end", "$" .. U.Short(b.Cash)) end
 	kv("Loadout", (type(b.Loadout) == "table" and #b.Loadout > 0) and table.concat(b.Loadout, ", ") or "not found")
 	kv("Moves", string.format("%s, %s, %s, %s", U.Plural(c.place, "tower"), U.Plural(c.upgrade, "upgrade"), U.Plural(c.sell, "sell"), U.Plural(c.skip, "skip vote")))
+	kv("Tower actions", string.format("%s, %s", U.Plural(c.aim, "targeting change"), U.Plural(c.act, "ability", "abilities")))
 	local speeds = {}
 	for _, sp in ipairs(b.SpeedLog or {}) do table.insert(speeds, SR.SpeedText(sp.V) .. " at " .. BL.Clock(sp.T)) end
 	kv("Game speed", #speeds > 0 and table.concat(speeds, ", ") or "never changed (as far as Wspr could see)")
@@ -16285,7 +16486,8 @@ App.KEYS = {
 	{ Key = "ToggleKey", Label = "Show / hide Wspr", What = "show / hide Wspr" }, { Key = "UnloadKey", Label = "Quit Wspr", What = "quit Wspr" },
 	{ Key = "GuideKey", Label = "Guide: skip / next step", What = "go to the guide's next step" },
 	{ Key = "KeyReplace", Opt = true, Label = "Auto-replace on / off", What = "switch auto-replace" }, { Key = "KeyAbility", Opt = true, Label = "Auto-ability on / off", What = "switch auto-ability" },
-	{ Key = "KeySkip", Opt = true, Label = "Auto skip on / off", What = "switch auto skip" }, { Key = "KeyDraw", Opt = true, Label = "Start / stop drawing on the map", What = "draw on the map" },
+	{ Key = "KeySkip", Opt = true, Label = "Auto skip on / off", What = "switch auto skip" },
+	{ Key = "KeyGuideAuto", Opt = true, Label = "Guide: auto upgrade on / off", What = "switch the guide's auto upgrade" }, { Key = "KeyDraw", Opt = true, Label = "Start / stop drawing on the map", What = "draw on the map" },
 	{ Key = "KeyHide", Opt = true, Label = "Show / hide the drawings", What = "show or hide the drawings" },
 }
 function App.KeyName(key) return Cfg[key] or "Not set" end
@@ -16306,6 +16508,7 @@ function App.OnShortcut(name)
 		elseif hit == "KeySkip" then
 			App.SetOption("AutoSkip", not Cfg.AutoSkip)
 			App.Flash(Cfg.AutoSkip and "Auto skip is on" or "Auto skip is off", Cfg.AutoSkip and T.Good or T.Sub)
+		elseif hit == "KeyGuideAuto" then App.SetOption("GuideAuto", not Cfg.GuideAuto)
 		elseif hit == "KeyDraw" then App.Planner.W.KeyDraw()
 		elseif hit == "KeyHide" then App.Planner.W.KeyHide() end
 	end)
@@ -17470,6 +17673,8 @@ function App.Report()
 			end
 		end
 	end
+	table.insert(out, string.format("  read from the towers: field=%s  same number as the call=%s", SR.AimAt and table.concat(SR.AimAt, ".") or "not found", tostring(SR.AimSame)))
+	table.insert(out, string.format("GUIDE  on=%s  auto-upgrade=%s%s", tostring(GD.On), tostring(Cfg.GuideAuto), GD.On and string.format("  step %d of %d (%d settled)  levels bought=%d  targeting set=%d  now: %s", GD.I, #GD.Steps, GD.SettledN, GD.AutoN, GD.AimN, tostring(GD.AutoWhy)) or ""))
 	local blr = BL.R and BL.R.Rec
 	table.insert(out, string.format("BATTLE LOG  on=%s  saved=%d  keep=%s%s", tostring(Cfg.BattleLog), #BL.List, tostring(Cfg.BattleKeep),
 		blr and string.format("  now: %s, mode %s, wave %s, %d steps, %d speed changes", tostring(blr.Map), tostring(blr.Mode), tostring(blr.Waves), #blr.Steps, #blr.SpeedLog) or ""))
@@ -17786,9 +17991,10 @@ On(S.RunService.Heartbeat, function()
 end)
 
 --// ==========================================================
---// GUIDE MODE: a strategy shown as steps for YOU to do. Wspr sends nothing to the game here: it reads the match
---// (your towers, wave, cash) and shows the way: a card with the step to do now, a glowing ring on the spot to
---// place on, an outline on the tower to upgrade, and it moves on by itself when it sees you did it.
+--// GUIDE MODE: a strategy shown as steps for YOU to do. Wspr reads the match (your towers, wave, cash) and shows
+--// the way: a card with the step to do now, a glowing ring on the spot to place on, an outline on the tower to
+--// upgrade, and it moves on by itself when it sees you did it. It sends nothing to the game, unless you switch on
+--// Auto upgrade on the card: then you place the towers, and Wspr buys their levels and sets their targeting.
 --// ==========================================================
 GD.On, GD.Rev = false, 0
 GD.LIMIT_WAIT = 4   -- seconds a place step waits at the game's limit before it's skipped
@@ -17830,12 +18036,46 @@ function GD.Ghosts(rec)
 	end
 	return ghost
 end
+-- how far TDX lets a tower go: Max = the highest level of each path, Lock = the level only one path can reach (3: the
+-- other one stops at 2). nil when the game can't be asked
+GD.RuleOf = {}
+function GD.Rules(name)
+	local key = AR.Key(name)
+	if GD.RuleOf[key] then return GD.RuleOf[key] end
+	local g = AR.Game()
+	local ok, res = pcall(function()
+		local d = g.RM.GetTowerConfig(name).UpgradePathData
+		local one, two = d.Path1Data, d.Path2Data
+		if type(one) ~= "table" or #one == 0 then return nil end
+		return { Max = { #one, (d.OnePathOnly ~= true and type(two) == "table") and #two or 0 }, Lock = math.max(3, tonumber(d.PathLockLevel) or 3) }
+	end)
+	if ok and res then GD.RuleOf[key] = res return res end
+	return nil
+end
+-- can this path go one level up from here
+function GD.CanLevel(rules, lv, path)
+	if not rules then return true end
+	local to = (lv[path] or 0) + 1
+	if to > (rules.Max[path] or 0) then return false, "path " .. path .. " is at its highest level" end
+	if to >= rules.Lock then
+		for p, n in pairs(lv) do if p ~= path and n >= rules.Lock then return false, "path " .. path .. " is locked, path " .. p .. " is the higher one" end end
+	end
+	return true
+end
 -- a strategy's steps, ready to guide: upgrades in a row on the same tower become one goal ("Refractor to 2 · 4")
 function GD.Build(rec)
 	local out, cum = {}, {}
 	local ghost = GD.Ghosts(rec)
-	for i, s in ipairs(rec.Steps) do
+	-- a tower that died in that match and was put back on its spot is one tower here (Same: the place step it goes by).
+	-- Yours may well live, and then there's nothing to place. Had: its own levels, only the ones above the old one count
+	local stood, same, had = {}, {}, {}
+	for i, s0 in ipairs(rec.Steps) do
 		local n = #out
+		local s = s0
+		if same[s0.Ref] then
+			s = table.clone(s0)
+			s.Ref = same[s0.Ref]
+		end
 		local base = type(s.Ref) == "number" and rec.Steps[s.Ref]
 		local tower = base and base.Tower
 		if ghost[i] then
@@ -17843,29 +18083,46 @@ function GD.Build(rec)
 		elseif s.K == "place" then
 			local p = type(s.Pos) == "table" and AR.Dec(s.Pos)
 			local pos = typeof(p) == "CFrame" and p.Position or p
+			local twin
 			if typeof(pos) == "Vector3" then
+				for ref, o in pairs(stood) do
+					if AR.Key(o.Tower) == AR.Key(s.Tower) and math.abs(o.Pos.Y - pos.Y) < 4 and Vector2.new(o.Pos.X - pos.X, o.Pos.Z - pos.Z).Magnitude < 1.5 then twin = ref break end
+				end
+			end
+			if twin then
+				same[i], had[i] = twin, {}
+			elseif typeof(pos) == "Vector3" then
+				stood[i] = { Tower = s.Tower, Pos = pos }
 				table.insert(out, { K = "place", Ref = i, Tower = s.Tower, Key = AR.Key(s.Tower), Pos = pos, Wave = s.Wave, Start = s.Start })
 			end
+		elseif s.K == "upgrade" and had[s0.Ref] and not s.Failed and (had[s0.Ref][s.Path] or 0) < ((cum[s.Ref] or {})[s.Path] or 0) then
+			had[s0.Ref][s.Path] = (had[s0.Ref][s.Path] or 0) + 1   -- a level it had before it died
+		elseif s.K == "upgrade" and (s.Failed or not GD.CanLevel(GD.Rules(tower), cum[s.Ref] or {}, s.Path)) then
+			-- a click the game refused (its highest level, a locked path, no cash): not a level the tower had
 		elseif s.K == "upgrade" and type(s.Ref) == "number" and type(s.Path) == "number" then
 			cum[s.Ref] = cum[s.Ref] or {}
-			cum[s.Ref][s.Path] = (cum[s.Ref][s.Path] or 0) + 1
 			local last = out[#out]
 			if not (last and last.K == "upgrade" and last.Ref == s.Ref) then
-				last = { K = "upgrade", Ref = s.Ref, Tower = tower, Count = 0, Wave = s.Wave, Start = s.Start }
+				-- Base: its levels before this step, Ups: the paths in the order they were bought
+				last = { K = "upgrade", Ref = s.Ref, Tower = tower, Count = 0, Wave = s.Wave, Start = s.Start, Base = table.clone(cum[s.Ref]), Ups = {} }
 				table.insert(out, last)
 			end
+			cum[s.Ref][s.Path] = (cum[s.Ref][s.Path] or 0) + 1
+			if had[s0.Ref] then had[s0.Ref][s.Path] = cum[s.Ref][s.Path] end
+			table.insert(last.Ups, s.Path)
 			last.Count += 1
 			last.To = i
 			last.Want = table.clone(cum[s.Ref])
 		elseif s.K == "sell" and type(s.Ref) == "number" then
+			stood[s.Ref] = nil
 			table.insert(out, { K = "sell", Ref = s.Ref, Tower = tower, Wave = s.Wave })
 		elseif s.K == "act" and type(s.Ref) == "number" then
 			local aim, last = SR.AimOfStep(s), out[#out]
 			if aim ~= nil and last and last.K == "act" and last.Aim ~= nil and last.Ref == s.Ref and last.Wave == s.Wave
 				and not (s.T and last.T and s.T - last.T >= 4) then
-				last.Aim, last.T, last.To = aim, s.T, i   -- clicked through a few to get there: only the last one is the step
+				last.Aim, last.T, last.To, last.WT = aim, s.T, i, SR.StepWT(rec, s)   -- clicked through a few to get there: only the last one is the step
 			else
-				table.insert(out, { K = "act", Ref = s.Ref, Tower = tower, Remote = s.Remote, Label = s.Label, Aim = aim, T = s.T, Wave = s.Wave })
+				table.insert(out, { K = "act", Ref = s.Ref, Tower = tower, Remote = s.Remote, Label = s.Label, Aim = aim, T = s.T, Wave = s.Wave, WT = SR.StepWT(rec, s), Start = s.Start })
 			end
 		elseif s.K == "skip" then
 			table.insert(out, { K = "skip", Wave = s.Wave })
@@ -17893,10 +18150,16 @@ function GD.Target(st, paths)
 end
 -- levels the way players write them: 3-2
 function GD.LvText(t) return table.concat(t, "-") end
--- the path to press next for an upgrade goal, and how many levels are left on it
+-- the path to press next for an upgrade goal, and how many levels are left on it: in the order they were bought
 function GD.NextPath(st, lv)
 	if not lv then return nil end
 	local t = GD.Target(st, #lv)
+	local c = table.clone(st.Base or {})
+	for p = 1, #t do if (lv[p] or 0) < (c[p] or 0) then return p, t[p] - (lv[p] or 0) end end
+	for _, p in ipairs(st.Ups or {}) do
+		c[p] = (c[p] or 0) + 1
+		if (lv[p] or 0) < c[p] then return p, t[p] - (lv[p] or 0) end
+	end
 	for p = 1, #t do if (lv[p] or 0) < t[p] then return p, t[p] - (lv[p] or 0) end end
 	return nil
 end
@@ -17921,8 +18184,8 @@ function GD.Cost(st)
 		local e = GD.Tower(st)
 		local lv = e and AR.ParseLevel(e.Level)
 		if not lv then return nil end
-		local t = GD.Target(st, #lv)
-		for p = 1, #t do if (lv[p] or 0) < t[p] then return GD.UpCost(e, p) end end
+		local p = GD.NextPath(st, lv)
+		return p and GD.UpCost(e, p) or nil
 	end
 	return nil
 end
@@ -17933,6 +18196,7 @@ function GD.LinkTower(ref, e, loose)
 	GD.Link[ref] = h
 	GD.Linked[h] = ref
 	GD.Loose[ref] = loose or nil
+	GD.PosOf[ref] = D.Pivot(e.M) or GD.PosOf[ref]
 end
 -- mark a step: "done" (you did it, whenever that was) or "skipped"
 function GD.Settle(i, how)
@@ -17940,6 +18204,30 @@ function GD.Settle(i, how)
 	if GD.Settled[i] == nil then GD.SettledN += 1 end
 	if how == "done" then GD.DoneN += 1 end
 	GD.Settled[i] = how
+	-- a tower that got its levels or targeting is that step's tower for good, wherever it stands
+	local st = GD.Steps[i]
+	if how == "done" and st and st.K ~= "place" and st.Ref then GD.Loose[st.Ref] = nil end
+end
+function GD.Unsettle(i)
+	if GD.Settled[i] == nil then return end
+	if GD.Settled[i] == "done" then GD.DoneN -= 1 end
+	GD.SettledN -= 1
+	GD.Settled[i], GD.GoneDrop[i], GD.AutoTry[i] = nil, nil, nil
+end
+-- a tower that was put back starts from nothing: the levels it had are a step again, and its targeting too (keepAim:
+-- that one is taken care of), with the steps that were dropped because it was gone
+function GD.Redo(ref, keepAim)
+	local up, aim
+	for i, st in ipairs(GD.Steps) do
+		if st.Ref == ref and st.K ~= "place" then
+			if GD.GoneDrop[i] then GD.Unsettle(i)
+			elseif GD.Settled[i] == "done" then
+				if st.K == "upgrade" then up = i elseif st.Aim ~= nil then aim = i end
+			end
+		end
+	end
+	if up then GD.Unsettle(up) end
+	if aim and not keepAim then GD.Unsettle(aim) end
 end
 -- your towers right now, and since when a tower of the strategy is missing. An upgrade swaps a tower's model and
 -- the game's list can blink, so one missing look never counts as "gone"
@@ -17955,18 +18243,51 @@ function GD.Look()
 	end
 	for _, h in pairs(GD.Link) do
 		if GD.ByHash[h] or SR.BeingReplaced(h) then GD.GoneAt[h] = nil else GD.GoneAt[h] = GD.GoneAt[h] or now end
+		-- what it's on, from the tower itself: also what you set before the guide started. Right after your click the
+		-- tower can still say the old choice
+		local v = GD.ByHash[h] and SR.AimState(GD.ByHash[h])
+		local a = GD.AimNow[h]
+		if v ~= nil and (not a or (a.V ~= v and (a.Read or now - a.At > 3))) then GD.AimNow[h] = { V = v, At = now, Read = true } end
 	end
 end
 function GD.IsGone(h) return GD.GoneAt[h] ~= nil and os.clock() - GD.GoneAt[h] >= GD.GONE_WAIT end
+-- this tower's sell step is done, or you've just sold it for that
+function GD.SoldAt(ref, h)
+	for i, st in ipairs(GD.Steps) do if st.K == "sell" and st.Ref == ref then return GD.Settled[i] ~= nil or AR.Sold[h] ~= nil end end
+	return false
+end
 -- tie your towers to the strategy's place steps, in any order: a tower on a step's spot is that step's, however
 -- far ahead it is. One you put somewhere else counts as the next step of its kind, until one lands on that spot
 function GD.LinkTowers()
 	local free, any = {}, false
+	-- the strategy's towers that are missing right now, and where they stood
+	local missing
+	for ref, h in pairs(GD.Link) do
+		if not GD.ByHash[h] and GD.PosOf[ref] then missing = missing or {} missing[ref] = h end
+	end
 	for _, e in ipairs(Reg.List) do
 		if e.Mine and e.Hash ~= nil and e.Name and not GD.Linked[tostring(e.Hash)] then
 			local p = D.Pivot(e.M)
+			local k = AR.Key(e.Name)
+			-- a new one of the same kind right where a missing one stood is that one put back, not a later step's.
+			-- (when auto-replace is doing it, it says so itself: GD.OnRemap)
+			for ref, h in pairs(p and missing or {}) do
+				local at = GD.PosOf[ref]
+				if AR.Key((GD.Rec.Steps[ref] or {}).Tower) == k and Vector2.new(at.X - p.X, at.Z - p.Z).Magnitude < 2 then
+					if SR.BeingReplaced(h) then
+						p = nil
+					elseif not GD.SoldAt(ref, h) then
+						missing[ref], GD.GoneAt[h], GD.AimNow[h] = nil, nil, nil
+						GD.LinkTower(ref, e, GD.Loose[ref])
+						GD.Known[tostring(e.Hash)] = true
+						GD.Redo(ref)
+						Con.Log("INFO", "guide: " .. tostring(e.Name) .. " was put back, its steps count again")
+						p = nil
+					end
+					break
+				end
+			end
 			if p then
-				local k = AR.Key(e.Name)
 				free[k] = free[k] or {}
 				table.insert(free[k], { E = e, P = p, H = tostring(e.Hash) })
 				any = true
@@ -18072,7 +18393,7 @@ function GD.IsDone(st, front)
 	-- the rest are about one of the strategy's towers
 	local h = GD.Link[st.Ref]
 	if not h then
-		if front then return "drop", "its tower wasn't placed" end
+		if front then return "drop", "its tower wasn't placed", true end
 		return false
 	end
 	local e = GD.ByHash[h]
@@ -18097,7 +18418,7 @@ function GD.IsDone(st, front)
 		end
 	end
 	if not e then
-		if front and GD.IsGone(h) then return "drop", "its tower is gone" end
+		if front and GD.IsGone(h) then return "drop", "its tower is gone", true end
 		return false
 	end
 	if st.K == "upgrade" then
@@ -18127,11 +18448,15 @@ function GD.OnRemap(old, new)
 	if not ref then return end
 	-- the guide may have taken the new tower for another step's already: it belongs to this one
 	local other = GD.Linked[new]
-	if other and other ~= ref then GD.Link[other], GD.Loose[other] = nil, nil end
+	if other and other ~= ref then
+		GD.Link[other], GD.Loose[other], GD.PosOf[other] = nil, nil, nil
+		for i, st in ipairs(GD.Steps) do if st.K == "place" and st.Ref == other then GD.Unsettle(i) end end
+	end
 	GD.Link[ref], GD.Linked[old], GD.Linked[new] = new, nil, ref
 	GD.ActSeen[new], GD.ActSeen[old] = GD.ActSeen[old], nil
 	GD.AimNow[new], GD.AimNow[old] = GD.AimNow[old], nil   -- auto-replace sets its targeting back too
 	GD.GoneAt[old] = nil
+	if not Cfg.ReUpgrade then GD.Redo(ref, true) end   -- auto-replace leaves it at its first level: the guide brings it back up
 end
 function GD.Start(rec, title)
 	if Live.Lobby then return false, "join a match first" end
@@ -18141,7 +18466,8 @@ function GD.Start(rec, title)
 	GD.Rec, GD.Title, GD.Steps, GD.Edit = rec, title or rec.Name or "Strategy", steps, false
 	GD.I, GD.DoneN, GD.Settled, GD.SettledN, GD.Paused, GD.Hold, GD.Finished = 1, 0, {}, 0, false, false, false
 	GD.Link, GD.Linked, GD.Loose, GD.Known, GD.ActSeen, GD.SpeedSeen = {}, {}, {}, {}, {}, {}
-	GD.ByHash, GD.SeenAt, GD.GoneAt, GD.AimNow = {}, {}, {}, {}
+	GD.ByHash, GD.SeenAt, GD.GoneAt, GD.AimNow, GD.PosOf = {}, {}, {}, {}, {}
+	GD.GoneDrop, GD.AutoTry, GD.AutoN, GD.AimN, GD.AutoWhy = {}, {}, 0, 0, nil
 	GD.LimitHit, GD.LimitN, GD.Unequipped, GD.UnequippedNames = {}, 0, 0, {}
 	GD.NextCheck = 0
 	pcall(Reg.Rebuild)
@@ -18238,10 +18564,13 @@ end
 -- up: until then the card shows the next tower to place or upgrade (nil: nothing left)
 function GD.Pick()
 	local w = tonumber((App.Data or {}).Wave)
-	local wait
+	local auto = GD.AutoOn()
+	local wait, later
 	for i, st in ipairs(GD.Steps) do
 		if GD.Settled[i] == nil then
-			if (st.K == "skip" or st.K == "speed") and st.Wave and w and w < st.Wave then
+			if auto and st.Aim ~= nil then
+				later = later or i   -- Wspr sets it when its moment comes: the card goes on to what's yours
+			elseif (st.K == "skip" or st.K == "speed") and st.Wave and w and w < st.Wave then
 				wait = wait or i
 			elseif wait and st.K ~= "place" and st.K ~= "upgrade" then
 				return wait   -- a sell or an ability is about its moment: never early
@@ -18250,7 +18579,7 @@ function GD.Pick()
 			end
 		end
 	end
-	return wait
+	return wait or later
 end
 function GD.Next()
 	if not GD.On then return end
@@ -18282,10 +18611,20 @@ function GD.Back()
 		GD.Show(true, "back")
 	end
 end
+-- all steps done, and then a tower dies and you put it back: with auto upgrade on, its levels are steps again
+function GD.Again()
+	if not Cfg.GuideAuto then return false end
+	if os.clock() - (Reg.Last or 0) > 1 then pcall(Reg.Rebuild) end
+	GD.Look()
+	GD.LinkTowers()
+	if GD.SettledN >= #GD.Steps then return false end
+	GD.Finished = false
+	return true
+end
 -- look at every step that's left, not just the one on the card: what you did early counts the moment you do it.
 -- While paused or looking back it keeps counting, only the card stays put (force: move it anyway)
 function GD.Check(quiet, force)
-	if not GD.On or GD.Finished then return end
+	if not GD.On or (GD.Finished and not GD.Again()) then return end
 	if os.clock() - (Reg.Last or 0) > 1 then pcall(Reg.Rebuild) end
 	local was, had = GD.I, GD.SettledN
 	GD.Look()
@@ -18293,15 +18632,23 @@ function GD.Check(quiet, force)
 	for i, st in ipairs(GD.Steps) do
 		-- (a placement you skipped and then did after all counts too)
 		if GD.Settled[i] == nil or (GD.Settled[i] == "skipped" and st.K == "place") then
-			if GD.IsDone(st) == true then GD.Settle(i, "done") end
+			if GD.IsDone(st) == true then
+				-- skipped, and placed after all: the steps that went with it are back too
+				if GD.Settled[i] == "skipped" then
+					for j, o in ipairs(GD.Steps) do if o.Ref == st.Ref and GD.GoneDrop[j] then GD.Unsettle(j) end end
+				end
+				GD.Settle(i, "done")
+			end
 		end
 	end
+	if GD.AutoOn() then GD.PassOld() end
 	if force or not (GD.Paused or GD.Hold or GD.Edit) then
 		local i = GD.Pick()
 		while i do
-			local ok, why = GD.IsDone(GD.Steps[i], true)
+			local ok, why, gone = GD.IsDone(GD.Steps[i], true)
 			if ok == "drop" then
 				GD.Settle(i, "skipped")
+				GD.GoneDrop[i] = gone
 				Con.Log("INFO", "guide: skipped step " .. i .. " (" .. tostring(why) .. ")")
 			elseif ok then
 				GD.Settle(i, "done")
@@ -18320,7 +18667,162 @@ function GD.Check(quiet, force)
 		GD.Show(true, GD.Settled[was] == "done" and "done" or "skip")
 	elseif GD.SettledN > had then
 		GD.Show(false)   -- done ahead of the card: the count and "up next" change, the card stays
-		if GD.C then GD.Float(GD.C.Card, Vector2.new(46, 78), "+" .. (GD.SettledN - had) .. " ahead!", T.Good) end
+		if GD.C and not GD.AutoOn() then GD.Float(GD.C.Card, Vector2.new(46, 78), "+" .. (GD.SettledN - had) .. " ahead!", T.Good) end
+	end
+end
+
+-- ---------- auto upgrade: you place, Wspr buys the levels and sets the targeting ----------
+-- Buying runs in the upgrade queue's loop (UQ.Turn), so only one purchase is ever on its way. It goes through the
+-- steps in the strategy's order and stops at a tower you still have to place, so the money for that one is kept.
+function GD.AutoOn() return GD.On and Cfg.GuideAuto and not GD.Finished and not Live.Lobby and true or false end
+function GD.Say(why) GD.AutoWhy = why end
+-- an ability whose wave is long over doesn't hold up the card (nobody can do it any more)
+function GD.PassOld()
+	local w = tonumber((App.Data or {}).Wave)
+	if not w then return end
+	for i, st in ipairs(GD.Steps) do
+		if st.K == "act" and st.Aim == nil and GD.Settled[i] == nil and st.Wave and w > st.Wave + 1
+			and string.find(string.lower(tostring(st.Remote)), "ability", 1, true) then
+			GD.Settle(i, "skipped")
+		end
+	end
+end
+-- a step's moment: its wave, and as far into it as it was when it was recorded
+function GD.Due(st)
+	if st.Start or not st.Wave then return true end
+	local w = tonumber((App.Data or {}).Wave)
+	if not w or w > st.Wave then return true end
+	if w < st.Wave then return false end
+	local secs = SR.WaveSecs()
+	return not (st.WT and secs) or secs >= st.WT
+end
+-- the next thing to buy: its step, tower, path and levels. Without a tower: nil, the step and what it waits for.
+-- Votes, sells and abilities don't cost anything, so they don't hold up the upgrades after them
+function GD.AutoPick()
+	for i, st in ipairs(GD.Steps) do
+		if GD.Settled[i] == nil then
+			if st.K == "place" then
+				if not GD.Link[st.Ref] and App.IsEquipped(st.Tower) and not GD.LimitHit[st.Key] then return nil, i, "Waiting for you to place " .. tostring(st.Tower) end
+			elseif st.K == "upgrade" and GD.Link[st.Ref] then
+				local h = GD.Link[st.Ref]
+				local e = AR.FindByHash(h)
+				if e then
+					local lv = AR.ParseLevel(e.Level)
+					if not lv then return nil, i, "Can't read the level of " .. tostring(st.Tower) end
+					local path = GD.NextPath(st, lv)
+					if path then return e, i, path, lv end
+				elseif not GD.IsGone(h) then
+					return nil, i, "Waiting for " .. tostring(st.Tower) .. " to be back"
+				end
+			end
+		end
+	end
+	return nil, nil, "Nothing left to upgrade"
+end
+-- leave a step the game won't take, and say so once
+function GD.AutoDrop(i, st, why)
+	if GD.Steps[i] ~= st or GD.Settled[i] ~= nil then return end
+	GD.Settle(i, "skipped")
+	local text = tostring(st.Tower) .. ": " .. (st.Aim ~= nil and ("targeting " .. SR.AimText(st.Aim)) or ("upgrade to " .. GD.LvText(GD.Target(st)))) .. " skipped, " .. why
+	Con.Log("WARN", "guide: " .. text)
+	Con.Event("warn", text)
+	App.Flash(text, T.Warn)
+end
+-- buy one level. Returns how long to wait before the next look
+function GD.AutoStep()
+	if GD.Paused then GD.Say("Paused") return 0.3 end
+	local e, i, path, lv = GD.AutoPick()
+	if not e then GD.Say(path) return 0.25 end
+	if AR.PlacingFirst() or AR.UpBusy() then GD.Say("Auto-replace goes first") return 0.5 end
+	if os.clock() - (UQ.HandAt or -99) < 1 then return 0.2 end   -- you're upgrading one yourself: that comes first
+	local st = GD.Steps[i]
+	local fits, no = GD.CanLevel(GD.Rules(e.Name), lv, path)
+	if not fits then GD.AutoDrop(i, st, no) return 0.1 end
+	local can, why = AR.UpCheck(e.Obj, e.Name, path)
+	if can == false then
+		GD.Say(tostring(st.Tower) .. ": " .. tostring(why))
+		return 0.25
+	end
+	GD.Say("Upgrading " .. tostring(st.Tower) .. ", path " .. path)
+	if UQ.Buy(e, path, "guide") then
+		GD.AutoN += 1
+		GD.AutoTry[i], GD.Loose[st.Ref] = nil, nil
+		GD.NextCheck = 0   -- the card moves on right away
+		return 0.05
+	end
+	if GD.Steps[i] ~= st then return 0.25 end   -- another guide was started meanwhile
+	local n = (GD.AutoTry[i] or 0) + 1
+	GD.AutoTry[i] = n
+	if can == true then
+		if n >= 4 then GD.AutoDrop(i, st, "the game didn't take path " .. path) return 0.1 end
+		GD.Say(tostring(st.Tower) .. ": the game didn't take it, trying again")
+		return 1.5
+	end
+	GD.Say(tostring(st.Tower) .. ": waiting for cash")   -- the game couldn't be asked first
+	return math.min(1 + n, 6)
+end
+-- targeting is free, so it doesn't wait in line with the upgrades: it's set when the tower has what came before it
+-- (its levels) and its moment in the match has come. Several choices that are due: only the last one is sent
+function GD.AutoAim()
+	if not GD.AutoOn() or GD.Paused then return end
+	local held, turn = {}, nil
+	for i, st in ipairs(GD.Steps) do
+		local ref = st.Ref
+		if ref and GD.Settled[i] == nil and not held[ref] then
+			if st.Aim ~= nil and GD.Due(st) and GD.Link[ref] and GD.ByHash[GD.Link[ref]] then
+				turn = turn or {}
+				if turn[ref] then GD.Settle(turn[ref], "done") end
+				turn[ref] = i
+			elseif st.K ~= "act" or st.Aim ~= nil then
+				held[ref] = true
+			end
+		end
+	end
+	for ref, i in pairs(turn or {}) do GD.SetAim(i, GD.Steps[i], GD.Link[ref]) end
+end
+function GD.SetAim(i, st, h)
+	local now, a, e = os.clock(), GD.AimNow[h], GD.ByHash[h]
+	if a and a.V == st.Aim then return end   -- it's on it: the next look ticks it off
+	local try = GD.AutoTry[i] or { N = 0, At = -99 }
+	if now - try.At < 1.5 then return end
+	if try.N >= 3 then
+		-- the tower never said it's on it. When its number is known to be the call's, the game refused it
+		if SR.AimSame then GD.AutoDrop(i, st, "the game didn't take it") else GD.AimNow[h] = { V = st.Aim, At = now } end
+		return
+	end
+	try.N, try.At = try.N + 1, now
+	GD.AutoTry[i] = try
+	local act = GD.Rec.Steps[st.To]
+	local ok, why = SR.SendAct(act, e, e.Hash, "guide")
+	if not ok then
+		act = SR.AimStep(st.Aim)   -- recorded with a call this match doesn't have: the game's own one
+		if act then ok, why = SR.SendAct(act, e, e.Hash, "guide") end
+	end
+	if not ok then GD.AutoDrop(i, st, tostring(why)) return end
+	-- can the tower say what it's on? Then that's what counts, else the call is trusted
+	GD.AimNow[h] = SR.AimState(e) == nil and { V = st.Aim, At = now } or nil
+	if try.N > 1 then return end
+	GD.AimN += 1
+	AR.Aims[h] = act   -- auto-replace gives it back when the tower dies
+	for _, R in ipairs(SR.Recorders()) do
+		local ref = SR.RefOf(R, h)
+		if ref then SR.PutAct(R, ref, act) end
+	end
+	Con.Log("INFO", "guide: " .. tostring(st.Tower) .. " #" .. h .. " targeting set to " .. SR.AimText(st.Aim))
+end
+-- what the switch on the card says under its name
+function GD.AutoText()
+	if not Cfg.GuideAuto then return "You place the towers, Wspr upgrades them and sets their targeting" end
+	if GD.Finished then return "All done: " .. U.Plural(GD.AutoN, "level") .. " bought, " .. U.Plural(GD.AimN, "targeting change") end
+	return GD.Paused and "Paused" or GD.AutoWhy or "Getting ready"
+end
+function App.SwitchAfter.GuideAuto(v)
+	GD.AutoWhy = nil
+	if v and GD.On then for i in pairs(GD.AutoTry) do GD.AutoTry[i] = nil end end
+	App.Flash(v and "Auto upgrade is on: place the towers, Wspr upgrades them and sets their targeting" or "Auto upgrade is off: every step is yours", v and T.Good or T.Sub)
+	if GD.On and GD.C then
+		if not GD.Edit and not GD.Hold then GD.Check(true) end
+		GD.Show(false)
 	end
 end
 
@@ -18526,18 +19028,33 @@ function GD.BuildUI()
 	C.NoteB, C.NoteLoad, C.NoteKeep = GD.NoteField(card, W - 28, function() return GD.Edit and GD.Steps[GD.I] or nil end, function() GD.Lay() end)
 	C.NoteB.Position, C.NoteB.Visible, C.NoteB.ZIndex = UDim2.fromOffset(14, 186), false, 12
 	C.Low = U.Frame({ Parent = card, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, H), ZIndex = 11 })
-	-- up next
-	U.Text({ Parent = C.Low, Text = "UP NEXT", Font = T.Black, TextSize = 10, TextColor3 = T.Muted, Position = UDim2.fromOffset(16, 188), Size = UDim2.fromOffset(100, 12), ZIndex = 11 })
+	-- auto upgrade: the whole row is the button
+	local auto = U.Text({ Class = "TextButton", Parent = C.Low, Name = "AutoUpgrade", Text = "", BackgroundColor3 = T.Raised, BackgroundTransparency = 0, Position = UDim2.fromOffset(14, 186), Size = UDim2.new(1, -28, 0, 56), ZIndex = 11 })
+	U.Corner(11).Parent = auto
+	C.AutoB, C.AutoS = auto, U.Stroke(0.89)
+	C.AutoS.Parent = auto
+	C.AutoT = U.Text({ Parent = auto, Text = "Auto upgrade", Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(12, 7), Size = UDim2.new(1, -76, 0, 15), ZIndex = 12 })
+	C.AutoD = U.Text({ Parent = auto, Text = "", Font = T.Regular, TextSize = 11, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextTruncate = Enum.TextTruncate.None,
+		Position = UDim2.fromOffset(12, 24), Size = UDim2.new(1, -76, 0, 27), ZIndex = 12 })
+	local function flip() App.SetOption("GuideAuto", not Cfg.GuideAuto) GD.Buttons() end
+	local sw
+	C.AutoSet, sw = U.Switch(auto, Cfg.GuideAuto, flip)
+	sw.AnchorPoint, sw.Position, sw.ZIndex = Vector2.new(1, 0.5), UDim2.new(1, -12, 0.5, 0), 12
+	auto.MouseButton1Click:Connect(flip)
+	-- up next (a low screen has no room for it: GD.Lay)
+	C.NextF = U.Frame({ Parent = C.Low, Position = UDim2.fromOffset(0, 62), Size = UDim2.new(1, 0, 0, 0), ZIndex = 11 })
+	U.Text({ Parent = C.NextF, Text = "UP NEXT", Font = T.Black, TextSize = 10, TextColor3 = T.Muted, Position = UDim2.fromOffset(16, 188), Size = UDim2.fromOffset(100, 12), ZIndex = 11 })
 	C.Next = {}
 	for i = 1, 2 do
 		local y = 204 + (i - 1) * 22
-		local dot = U.Frame({ Parent = C.Low, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, Position = UDim2.fromOffset(18, y + 6), Size = UDim2.fromOffset(7, 7), ZIndex = 11 })
+		local dot = U.Frame({ Parent = C.NextF, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, Position = UDim2.fromOffset(18, y + 6), Size = UDim2.fromOffset(7, 7), ZIndex = 11 })
 		U.Corner(UDim.new(1, 0)).Parent = dot
-		local txt = U.Text({ Parent = C.Low, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(32, y), Size = UDim2.new(1, -46, 0, 18), ZIndex = 11 })
+		local txt = U.Text({ Parent = C.NextF, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(32, y), Size = UDim2.new(1, -46, 0, 18), ZIndex = 11 })
 		C.Next[i] = { Dot = dot, Text = txt }
 	end
 	-- buttons
-	local more = U.Frame({ Parent = C.Low, Position = UDim2.fromOffset(14, 254), Size = UDim2.new(1, -28, 0, 30), ZIndex = 11 })
+	C.BtnF = U.Frame({ Parent = C.Low, Position = UDim2.fromOffset(0, 62), Size = UDim2.new(1, 0, 0, 0), ZIndex = 11 })
+	local more = U.Frame({ Parent = C.BtnF, Position = UDim2.fromOffset(14, 254), Size = UDim2.new(1, -28, 0, 30), ZIndex = 11 })
 	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = more
 	C.EditB = U.Button(more, "Notes & drawings", nil, function() GD.SetEdit(not GD.Edit) end, 154, 1)
 	C.SpotsB = U.Button(more, "", nil, function()
@@ -18546,7 +19063,7 @@ function GD.BuildUI()
 		GD.Buttons()
 		GD.PaintMarks()
 	end, 154, 2)
-	local bar = U.Frame({ Parent = C.Low, Position = UDim2.fromOffset(14, 292), Size = UDim2.new(1, -28, 0, 30), ZIndex = 11 })
+	local bar = U.Frame({ Parent = C.BtnF, Position = UDim2.fromOffset(14, 292), Size = UDim2.new(1, -28, 0, 30), ZIndex = 11 })
 	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = bar
 	U.Button(bar, "Back", "ghost", function() GD.Back() end, 72, 1)
 	C.PauseB = U.Button(bar, "Pause", nil, function()
@@ -18598,6 +19115,11 @@ function GD.BuildUI()
 				GD.Err = err
 				Con.Log("WARN", "guide: " .. tostring(err))
 			end
+			ok, err = pcall(GD.AutoAim)
+			if not ok and GD.Err ~= err then
+				GD.Err = err
+				Con.Log("WARN", "guide targeting: " .. tostring(err))
+			end
 			pcall(GD.Refresh)
 		end
 	end)
@@ -18624,6 +19146,28 @@ function GD.StepText(st)
 	if st.K == "skip" then return "Vote to skip" .. wave end
 	if st.K == "speed" then return "Speed " .. tostring(st.Speed) .. wave end
 	return "?"
+end
+-- what to do, in words. With auto upgrade on it says what Wspr does itself
+function GD.Detail(st)
+	if GD.Hold then return "An earlier step - press Next to go on." end
+	if GD.Paused then return "Paused - press Resume." end
+	local auto = GD.AutoOn() and not GD.Edit
+	if st.K == "place" then
+		if not st.Limit then return "Place it on the glowing ring." end
+		return "Can't place: " .. st.Limit .. ". Skipping it in " .. math.max(0, math.ceil(GD.LIMIT_WAIT - (os.clock() - (st.LimitAt or os.clock())))) .. "s."
+	elseif st.K == "upgrade" then
+		local e = GD.Tower(st)
+		local lv = e and AR.ParseLevel(e.Level)
+		local np, left = GD.NextPath(st, lv)
+		return (auto and "Wspr upgrades it to " or "Upgrade to ") .. GD.LvText(GD.Target(st, lv and #lv)) .. (lv and ("  (now " .. GD.LvText(lv) .. ")") or "")
+			.. (np and ("\nNext: path " .. np .. (left > 1 and (", " .. left .. " levels") or "")) or "")
+	elseif st.K == "sell" then return "Sell the outlined tower."
+	elseif st.Aim ~= nil then
+		return auto and ("Wspr sets its targeting to " .. SR.AimText(st.Aim) .. (GD.Due(st) and "." or (" in wave " .. tostring(st.Wave) .. "."))) or ("Set its targeting to " .. SR.AimText(st.Aim) .. ".")
+	elseif st.K == "act" then return "Use: " .. tostring(st.Label or "its ability")
+	elseif st.K == "skip" then return "Skip wave " .. tostring(st.Wave or "?") .. " when the vote comes up."
+	elseif st.K == "speed" then return "Press >>>, pick " .. tostring(st.Speed) .. ", then vote." end
+	return ""
 end
 -- fill the card with the current step (animate: slide the old one out first)
 function GD.Show(animate, how)
@@ -18666,30 +19210,8 @@ function GD.Show(animate, how)
 			U.Text({ Parent = tile, Text = st.K == "skip" and "»" or tostring(st.Speed or "x"), Font = T.Black, TextSize = st.K == "skip" and 26 or 16, TextColor3 = col:Lerp(T.White, 0.3),
 				TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), TextTruncate = Enum.TextTruncate.None })
 		end
-		if st.K == "place" then
-			C.Title.Text = tostring(st.Tower)
-			C.Detail.Text = "Place it on the glowing ring."
-		elseif st.K == "upgrade" then
-			C.Title.Text = tostring(st.Tower)
-			local e = GD.Tower(st)
-			local lv = e and AR.ParseLevel(e.Level)
-			local np, left = GD.NextPath(st, lv)
-			C.Detail.Text = "Upgrade to " .. GD.LvText(GD.Target(st, lv and #lv)) .. (lv and ("  (now " .. GD.LvText(lv) .. ")") or "")
-				.. (np and ("\nNext: path " .. np .. (left > 1 and (", " .. left .. " levels") or "")) or "")
-		elseif st.K == "sell" then
-			C.Title.Text = tostring(st.Tower)
-			C.Detail.Text = "Sell the outlined tower."
-		elseif st.K == "act" then
-			C.Title.Text = tostring(st.Tower)
-			C.Detail.Text = st.Aim ~= nil and ("Set its targeting to " .. SR.AimText(st.Aim) .. ".") or ("Use: " .. tostring(st.Label or "its ability"))
-		elseif st.K == "skip" then
-			C.Title.Text = "Vote to skip"
-			C.Detail.Text = "Skip wave " .. tostring(st.Wave or "?") .. " when the vote comes up."
-		elseif st.K == "speed" then
-			C.Title.Text = "Speed " .. tostring(st.Speed)
-			C.Detail.Text = "Press >>>, pick " .. tostring(st.Speed) .. ", then vote."
-		end
-		if GD.Hold then C.Detail.Text = "An earlier step - press Next to go on." elseif GD.Paused then C.Detail.Text = "Paused - press Resume." end
+		C.Title.Text = st.K == "skip" and "Vote to skip" or (st.K == "speed" and "Speed " .. tostring(st.Speed)) or tostring(st.Tower)
+		C.Detail.Text = GD.Detail(st)
 		C.NextB.Text = (GD.Hold or GD.Edit) and "Next" or "Skip"
 		GD.Buttons()
 		local up = GD.Upcoming(2)
@@ -18745,15 +19267,13 @@ function GD.Refresh()
 		C.WaveT.Text = "Wave " .. st.Wave
 	end
 	U.Look(C.WaveDot, { BackgroundColor3 = waveOk and T.Good or T.Warn }, true)
-	-- a place step at the game's limit says so, and when it'll be skipped
-	if st and st.K == "place" and not GD.Hold and not GD.Paused then
-		local txt = "Place it on the glowing ring."
-		if st.Limit then
-			local left = math.max(0, math.ceil(GD.LIMIT_WAIT - (os.clock() - (st.LimitAt or os.clock()))))
-			txt = "Can't place: " .. st.Limit .. ". Skipping it in " .. left .. "s."
-		end
+	-- the words follow what happens: the level a tower is at, a place step at the game's limit, what Wspr is buying
+	if st then
+		local txt = GD.Detail(st)
 		if C.Detail.Text ~= txt then C.Detail.Text = txt end
 	end
+	local at = GD.AutoText()
+	if C.AutoD.Text ~= at then C.AutoD.Text = at end
 	-- cash
 	local cost = st and GD.Cost(st)
 	local cash = AR.Cash()
@@ -18828,7 +19348,7 @@ end
 -- ---------- notes and drawings: what you add to a guide's steps yourself ----------
 -- They're kept in the strategy: rec.Steps[i].Note, and rec.World, things drawn on the real map with the planner's
 -- tools (S = the recorded step it's shown on; without it, it's shown all through the guide). A shared code has both.
-GD.CARD_H, GD.MAX_NOTE, GD.MAX_SPOTS = 336, 300, 80
+GD.CARD_H, GD.MAX_NOTE, GD.MAX_SPOTS = 398, 300, 80
 function GD.CleanNote(v)
 	v = App.Planner.Text(v, GD.MAX_NOTE)
 	return v and string.find(v, "%S") and v or nil
@@ -18949,13 +19469,18 @@ function GD.Lay()
 		C.NoteF.Size = UDim2.new(1, -28, 0, h)
 		h += 8
 	end
+	-- a low screen (a phone): "up next" makes room for the buttons
+	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
+	local low = not small and vp and vp.Y > 0 and GD.CARD_H + h > vp.Y - 8
+	C.NextF.Visible = not low
+	C.BtnF.Position = UDim2.fromOffset(0, low and 0 or 62)
+	if low then h -= 62 end
 	if C.NoteH == h then return end
 	C.NoteH = h
-	C.Low.Position = UDim2.fromOffset(0, small and 0 or h)
+	C.Low.Position = UDim2.fromOffset(0, small and 0 or (low and h + 62 or h))
 	U.Tween(C.Card, C.Laid and 0.3 or 0, { Size = UDim2.fromOffset(344, GD.CARD_H + h) })
 	C.Laid = true
 	-- grown past the bottom of the screen: up a little, and back where you put it when it's smaller again
-	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
 	local at = vp and Vector2.new(C.Home.X, math.max(0, math.min(C.Home.Y, vp.Y - GD.CARD_H - h - 4))) or C.Home
 	if C.At ~= at then
 		C.At = at
@@ -18968,6 +19493,11 @@ function GD.Buttons()
 	C.EditB.Text = GD.Edit and "Done" or "Notes & drawings"
 	C.SpotsB.Text = Cfg.GuideSpots and "Hide tower spots" or "Show all spots"
 	C.PauseB.Visible = not GD.Edit
+	C.AutoSet(Cfg.GuideAuto)
+	U.Look(C.AutoB, { BackgroundColor3 = Cfg.GuideAuto and T.Raised:Lerp(T.Accent, 0.28) or T.Raised }, true)
+	U.Look(C.AutoS, { Color = Cfg.GuideAuto and T.AccentHi or T.White, Transparency = Cfg.GuideAuto and 0.5 or 0.89 }, true)
+	C.AutoD.Text = GD.AutoText()
+	U.Look(C.AutoD, { TextColor3 = Cfg.GuideAuto and T.Sub:Lerp(T.White, 0.5) or T.Sub }, true)
 	C.NextB.Size = UDim2.fromOffset(344 - 28 - 72 - 8 - (GD.Edit and 0 or 104), 30)
 	C.Name.Text = GD.Edit and "Back and Next pick the step" or GD.Title
 	-- a long name gets smaller letters, then a second line, so all of it shows
@@ -19640,7 +20170,7 @@ function App.StartGuide(rec, title)
 	App.Planner.W.SetHidden(false)
 	local ok, why = GD.Start(rec, title)
 	if not ok then App.Flash("Can't guide: " .. tostring(why), T.Warn) return end
-	App.Flash("Guide on: do each step yourself, Wspr follows along. " .. Cfg.GuideKey .. " skips a step.", T.Good)
+	App.Flash((Cfg.GuideAuto and "Guide on: place the towers, Wspr upgrades them and sets their targeting. " or "Guide on: do each step yourself, Wspr follows along. ") .. Cfg.GuideKey .. " skips a step.", T.Good)
 end
 
 --// ==========================================================

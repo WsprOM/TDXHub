@@ -21,7 +21,7 @@ Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any
 - **Loadout**: your loadout towers, which ones auto-replace may place, and the least money to have before it replaces each type.
 - **Auto-replace** and **Abilities**: the switches, this session's numbers and what's waiting and why.
 - **Upgrades**: the upgrade queue. Line up towers and the levels you want, and Wspr buys them as soon as you can afford them. **Upgrade by tower type** sets levels for a whole type (say every Refractor to 2 · 5, all of them to 2 · 4 first), towers you place later included.
-- **Strategy** (beta): record a match (every place, upgrade, sell, skip vote and game speed change, with its wave and cash), follow a saved strategy step by step with **Guide**, add your own notes and map drawings to its steps, and share strategies with friends as a code. Wspr never plays a strategy by itself: every move is yours.
+- **Strategy** (beta): record a match (every place, upgrade, targeting change, ability, sell, skip vote and game speed change, with its wave and cash), follow a saved strategy step by step with **Guide**, add your own notes and map drawings to its steps, and share strategies with friends as a code. Every move is yours, unless you switch on **Auto upgrade** on the guide card: then you place the towers, and Wspr buys their levels and sets their targeting.
 - **Planner** (beta): plan a strategy on a picture of the map from above, alone or for a team of 2 to 4. Draw areas, place tower pictures, add arrows, text and icons, write the strategy as text wave by wave, and share the plan as a code or a screenshot. In a match you can also draw on the real map. It only draws: nothing is sent to the game.
 - **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to follow it again with Guide.
 - **Match** and **Players**: the match right now, auto skip, your cash goals, and everyone in your server with their loadout as tower pictures.
@@ -52,6 +52,31 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.23.0
+Auto upgrade in guides, and recordings that don't miss your targeting.
+
+**New**
+- **Auto upgrade** on the guide card. You place the towers, Wspr upgrades them and sets their targeting, for any strategy: your recordings, battles from the battle log and codes from friends.
+  - Levels are bought in the strategy's order, one at a time, as soon as you have the cash. Wspr stops at a tower you still have to place, so the money for it isn't spent.
+  - Targeting is set once the tower has the levels that came before it, at the same wave and second as in the recording. (Recordings made before this version know the wave, not always the second.)
+  - The card says what it's doing or waiting for: "Waiting for you to place Farm", "Sniper: waiting for cash ($250 more)".
+  - Selling, abilities, skip votes and game speed stay yours.
+  - It works together with auto-replace, and your own clicks always count. If you took another path on a tower, the levels it can't have any more are skipped and Wspr tells you.
+  - The switch is on the card and on the Strategy page. You can give it a key in Settings > Keyboard shortcuts.
+- **Targeting is counted on its own** in the battle log ("6 targeting changes"), no longer as abilities.
+
+**Changed**
+- **A tower that dies and is put back by you** is the same tower for the guide: its levels are steps again. Before, the new one could be taken for a later step's tower.
+- A tower that died and was put back in the recorded match is one tower in the guide, so you aren't asked to place it twice.
+- On a small screen the guide card hides "Up next", so its buttons stay on the screen.
+
+**Fixed**
+- **Recordings missed some targeting:** what a tower was already on when the recording started, and changes Wspr didn't see you make. Wspr now also reads it from the tower itself.
+- **Towers and upgrades Wspr didn't see you make** are added to the recording a few seconds later.
+- **Upgrade clicks the game refused** (highest level, locked path, no cash) were recorded as real levels, so guides asked for levels like 6-3. They're marked now and left out of guides, in old recordings too.
+- **Guides skipped towers you had equipped** when Wspr couldn't read your loadout.
+- Placing a tower you skipped in the guide brings its upgrades back too.
 
 ### 1.22.2
 New window buttons.
