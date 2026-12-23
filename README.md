@@ -16,18 +16,28 @@ Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any
 
 ## The window
 
+The sidebar has five entries. The pages that belong together are **tabs** of one entry, in a row at the top, and an entry opens on the tab you used last.
+
 - **Overview**: wave, cash, base health and your towers at a glance, auto-replace and auto-ability with their switches, recent activity, and whether Wspr found the game's tower list and remotes.
-- **Towers**: your towers with level, health and stats. Sort by hash, name, level or stats, search by name or `#hash`, and click a row to open the inspector.
-- **Loadout**: your loadout towers, which ones auto-replace may place, and the least money to have before it replaces each type.
-- **Auto-replace** and **Abilities**: the switches, this session's numbers and what's waiting and why.
-- **Upgrades**: the upgrade queue. Line up towers and the levels you want, and Wspr buys them as soon as you can afford them. **Upgrade by tower type** sets levels for a whole type (say every Refractor to 2 · 5, all of them to 2 · 4 first), towers you place later included.
-- **Strategy** (beta): record a match (every place, upgrade, targeting change, ability, sell, skip vote and game speed change, with its wave and cash), follow a saved strategy step by step with **Guide**, add your own notes and map drawings to its steps, and share strategies with friends as a code. Every move is yours, unless you switch on **Auto upgrade** on the guide card: then you place the towers, and Wspr buys their levels and sets their targeting.
-- **Planner** (beta): plan a strategy on a picture of the map from above, alone or for a team of 2 to 4. Draw areas, place tower pictures, add arrows, text and icons, write the strategy as text wave by wave, and share the plan as a code or a screenshot. In a match you can also draw on the real map. It only draws: nothing is sent to the game.
-- **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to follow it again with Guide.
-- **Match** and **Players**: the match right now, auto skip, your cash goals, and everyone in your server with their loadout as tower pictures.
-- **Theme**: 8 colour themes (Midnight, Graphite, OLED, Abyss, Forest, Nebula, Ember, Mocha), 8 gradient themes (Aurora, Sunset, Ocean, Synthwave, Emerald, Inferno, Twilight, Glacier) and 8 accent colours. They change straight away.
-- **Settings**: **Back to the lobby**, interface size, tower pictures, tags, glow, notifications, the **status card** (what it shows, its size, how see-through it is), your **shortcut keys**, troubleshooting and reset.
-- **About**: version, what your executor supports, and **Copy report**.
+- **Towers**
+  - **My towers**: your towers with level, health and stats. Sort by hash, name, level or stats, search by name or `#hash`, and click a row to open the inspector.
+  - **Loadout**: your loadout towers, which ones auto-replace may place, and the least money to have before it replaces each type.
+  - **Upgrades**: the upgrade queue. Line up towers and the levels you want, and Wspr buys them as soon as you can afford them. **Upgrade by tower type** sets levels for a whole type (say every Refractor to 2 · 5, all of them to 2 · 4 first), towers you place later included.
+  - **Auto-replace**: the switches, this session's numbers and what's waiting and why.
+  - **Abilities**: every ability your towers have, which ones Wspr uses for you, and what the aimed ones go for (biggest crowd, first, last, strongest, closest or your own spot).
+  - **Targeting**: pick what each kind of tower goes for, or one tower on its own, and Wspr sets it when you place it.
+- **Strategy**
+  - **Strategies** (beta): record a match (every place, upgrade, targeting change, ability, sell, skip vote and game speed change, with its wave and cash), follow a saved strategy step by step with **Guide**, add your own notes and map drawings to its steps, and share strategies with friends as a code. Every move is yours, unless you switch on **Auto upgrade** on the guide card: then you place the towers, and Wspr buys their levels and sets their targeting.
+  - **Planner** (beta): plan a strategy on a picture of the map from above, alone or for a team of 2 to 4. Draw areas, place tower pictures, add arrows, text and icons, write the strategy as text wave by wave, and share the plan as a code or a screenshot. In a match you can also draw on the real map. It only draws: nothing is sent to the game.
+  - **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to follow it again with Guide.
+- **Match**
+  - **This match**: the match right now, auto skip and your cash goals.
+  - **Players**: everyone in your server with their loadout as tower pictures.
+- **Settings**
+  - **General**: **Back to the lobby**, interface size, tower pictures, tags, glow, notifications, the **status card** (what it shows, its size, how see-through it is), your **shortcut keys**, troubleshooting and reset.
+  - **Theme**: 8 colour themes (Midnight, Graphite, OLED, Abyss, Forest, Nebula, Ember, Mocha), 8 gradient themes (Aurora, Sunset, Ocean, Synthwave, Emerald, Inferno, Twilight, Glacier) and 8 accent colours. They change straight away.
+  - **Profiles**: a setup per strategy, switched in one click.
+  - **About**: version, what your executor supports, and **Copy report**.
 
 **Minimise** (–) folds the window into a small square with the logo. Drag it anywhere, click it to open Wspr again. A dot on it says what's going on: red while recording, amber while a tower waits to be replaced, green while something runs by itself.
 
@@ -35,7 +45,7 @@ Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any
 
 Saved strategies, plans and battles have their own **search** and a **map** button, and in a match the ones for the map you're on come first. The **star** keeps a strategy or plan on top, **•••** renames or copies it, and **Delete** shows an **Undo** button for 8 seconds.
 
-In the lobby the window only has the pages that make sense there:
+In the lobby the window only has what makes sense there: **Auto join**, **Strategy** and **Settings**.
 
 - **Auto join** (beta): pick Matchmaking, Party or Solo and a mode, and Wspr joins for you after a short countdown. Teach it once, step by step, or use a join someone shared as a code.
 - **Strategy** (beta): look at, share and import strategies, and **Equip** a strategy's towers. Recording and the guide need a match.
@@ -43,7 +53,7 @@ In the lobby the window only has the pages that make sense there:
 - **Battle log**: your last matches, to look through or save as strategies.
 - **Theme**, **Settings** and **About**.
 
-The buttons at the top right work like a Windows window: **–** folds Wspr into a small bar with live numbers (drag it anywhere, click it to open Wspr again), **⛶** makes the window bigger, and **×** closes Wspr (click it twice). Drag the window by the strip along the top, the sidebar or any page header.
+The buttons at the top right work like a Windows window: **–** folds Wspr into a small square with the logo, **⛶** makes the window bigger, and **×** closes Wspr (click it twice). Drag the window by the strip along the top, the sidebar or any page header.
 
 ## Changelog
 
@@ -52,6 +62,35 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.24.0
+A tidier window, auto targeting, a new Abilities page, and Hangar's Patrol aimed at the enemies.
+
+**New**
+- **Five entries in the sidebar instead of sixteen:** Overview, Towers, Strategy, Match and Settings. The pages that belong together are tabs at the top now.
+  - **Towers:** My towers, Loadout, Upgrades, Auto-replace, Abilities, Targeting.
+  - **Strategy:** Strategies, Planner, Battle log. **Match:** This match, Players. **Settings:** General, Theme, Profiles, About.
+  - An entry opens on the tab you used last. A tab shows a green dot while it does something by itself, and a number when something is waiting.
+  - Search still finds every page and switch, and says where it is.
+- **Targeting page.** Pick a tower and what it goes for (First, Last, Strongest...). Wspr sets it about a second after you place one, and on the ones already placed.
+  - **One by one** gives a single tower its own pick, for this match. It's in the tower's details on the Towers page too.
+  - Change a tower by hand in the game and Wspr leaves that one alone. **Set again** puts them all back on your pick.
+  - A guide's own targeting steps go first, and a tower that's put back by auto-replace keeps what it was on.
+- **Hangar's Patrol goes where the enemies are.** With "Use abilities automatically" on, Wspr sends the jets by itself and moves them when the enemies move on.
+  - Pick what it goes for: **Biggest crowd**, **First**, **Last**, **Strongest**, **Closest** or **Your spot**.
+  - Several Hangars spread out over different groups.
+  - Set how many enemies have to be together, and from which wave.
+- **Other abilities that need a spot** can be aimed the same way. They start switched off, because many cost cash. For one that's aimed along a line, like Hangar's Tan Bomber, use it once yourself first: Wspr sees how it's sent.
+
+**Changed**
+- **The Abilities page is sorted by tower.** Each tower shows all the abilities it has: which ones Wspr can use, which are aimed, and which are always on by themselves. Towers you have equipped show up before you place them.
+- An ability's key aims it at the enemies too, while Wspr is aiming that ability.
+- Copy Report has the enemies Wspr sees and what auto targeting did.
+- **Larger minimise:** a click on the top bar only minimises on pages without tabs, so a click beside a tab doesn't fold the window.
+
+**Fixed**
+- Targeting names could be one off when the game's list starts at 1.
+- The line at the bottom of the window cut off the base health, and so were "How many" in Upgrades and a text on the number tiles.
 
 ### 1.23.0
 Auto upgrade in guides, and recordings that don't miss your targeting.

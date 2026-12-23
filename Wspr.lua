@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.23.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.24.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -102,7 +102,7 @@ local Cfg = {
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideAuto = false, PlanPos = false, GuideKey = "RightBracket",
 	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyGuideAuto = false, KeyDraw = false, KeyHide = false, HudHide = {}, HudScale = 1, HudClear = "Off",
 	Dust = "Calm", Motion = true, Intro = true, GuideSmall = false,
-	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, Profile = "Default", Profiles = {},
+	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, SpotCalls = {}, SpotRules = {}, AbilitySeen = {}, AimAuto = true, AimPicks = {}, Profile = "Default", Profiles = {},
 	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, AutoLobby = false, EquipCall = false, UnequipCall = false, InvOpen = false,
 }
 local DEFAULTS = {}
@@ -155,6 +155,40 @@ function Store.Accept(k, v)
 			if type(name) ~= "string" or type(c) ~= "table" or type(c.Remote) ~= "string" or type(c.N) ~= "number" or type(c.Args) ~= "table"
 				or type(c.Target) ~= "number" then return false end
 			for _, x in pairs(c.Args) do if type(x) ~= "table" or type(x.t) ~= "string" then return false end end
+		end
+		return true
+	end
+	if k == "SpotCalls" then
+		-- "Hangar · Patrol" -> how the game sends it: { Remote, Method, N, Args, Self, NumAt, Num, Spot, To, Len, Foe }
+		if type(v) ~= "table" then return false end
+		for name, c in pairs(v) do
+			if type(name) ~= "string" or type(c) ~= "table" or type(c.Remote) ~= "string" or type(c.N) ~= "number" or type(c.Args) ~= "table" or type(c.Self) ~= "number" then return false end
+			for _, f in ipairs({ "NumAt", "Num", "Spot", "To", "Len", "Foe" }) do if c[f] ~= nil and type(c[f]) ~= "number" then return false end end
+			for _, x in pairs(c.Args) do if type(x) ~= "table" or type(x.t) ~= "string" then return false end end
+		end
+		return true
+	end
+	if k == "SpotRules" then
+		-- "Hangar · Patrol" -> { On = true, Aim = "crowd", Wave = 0, Min = 1 }
+		if type(v) ~= "table" then return false end
+		for name, r in pairs(v) do
+			if type(name) ~= "string" or type(r) ~= "table" or type(r.On) ~= "boolean" or type(r.Aim) ~= "string"
+				or (r.Wave ~= nil and type(r.Wave) ~= "number") or (r.Min ~= nil and type(r.Min) ~= "number") then return false end
+		end
+		return true
+	end
+	if k == "AimPicks" then
+		-- "sniper" -> { Name = "Sniper", To = "Strongest" }
+		if type(v) ~= "table" then return false end
+		for name, p in pairs(v) do if type(name) ~= "string" or type(p) ~= "table" or type(p.Name) ~= "string" or type(p.To) ~= "string" then return false end end
+		return true
+	end
+	if k == "AbilitySeen" then
+		-- "hangar" -> { Name = "Hangar", List = { Patrol = { Kind = "ground" } } }
+		if type(v) ~= "table" then return false end
+		for name, t in pairs(v) do
+			if type(name) ~= "string" or type(t) ~= "table" or type(t.Name) ~= "string" or type(t.List) ~= "table" then return false end
+			for n, a in pairs(t.List) do if type(n) ~= "string" or type(a) ~= "table" or type(a.Kind) ~= "string" then return false end end
 		end
 		return true
 	end
@@ -1637,6 +1671,7 @@ function Hash.InstallSpy()
 			pcall(SR.OnRemoteCall, remote, method, args)   -- skip votes and game speed changes, for recordings
 			if G.WsprSpeedTeach then pcall(SR.OnTeachCall, remote, method, args) end
 			if G.WsprAimTeach then pcall(AB.OnAimTeachCall, remote, method, args) end   -- learning an aimed ability (Uber)
+			pcall(AB.SeeUse, remote, method, args)   -- how the game sends the abilities you use
 			if G.WsprTeach then pcall(AJ.OnCall, remote, method, args, res) end
 			if G.WsprEquipTeach and App.EQ then pcall(App.EQ.OnCall, remote, method, args) end   -- learning to equip a tower
 			if G.WsprJoinWatch and AJ.Seen then AJ.Seen[remote] = { T = os.clock(), Res = res } end
@@ -3623,12 +3658,13 @@ function SR.WatchAims()
 				was.New = v
 				if now - was.At >= 1 then
 					SR.AimSeen[h] = { V = v }
+					pcall(AB.TG.Changed, h)
 					recs = recs or SR.Recorders()
 					for _, R in ipairs(recs) do
 						local ref, act = R.ByHash[h], SR.AimStep(v)
 						if ref and act then
 							SR.PutAct(R, ref, act)
-							Con.Log("INFO", "recorded targeting " .. SR.AimText(v) .. " from the tower itself (" .. tostring(e.Name) .. ")")
+							Con.Log("INFO", "recorded targeting " .. SR.AimText(v, e.Name) .. " from the tower itself (" .. tostring(e.Name) .. ")")
 						end
 					end
 				end
@@ -3678,11 +3714,29 @@ function SR.AimNames()
 			end
 		end
 	end)
+	-- the calls count from 0: a list that starts at 1 is moved down
+	if best then
+		local low = math.huge
+		for v in pairs(best) do low = math.min(low, v) end
+		if low == 1 then
+			local moved = {}
+			for v, n in pairs(best) do moved[v - 1] = n end
+			best = moved
+		end
+	end
 	SR.AimList = best
 	return best or {}
 end
-function SR.AimText(v)
+-- "FirstWithAbility" -> "First with ability"
+function SR.Spaced(name)
+	local t = string.lower((string.gsub(tostring(name), "(%l)(%u)", "%1 %2")))
+	return string.upper(string.sub(t, 1, 1)) .. string.sub(t, 2)
+end
+function SR.AimText(v, tower)
 	if type(v) == "string" then return v end
+	if tower then
+		for _, c in ipairs(AB.TG.Choices(tower)) do if c.V == v and not c.Guess then return c.Text end end
+	end
 	local name = SR.AimNames()[v]
 	return name and tostring(name) or ("option " .. tostring(v))
 end
@@ -3753,6 +3807,7 @@ function SR.OnAct(remote, method, args)
 	local act = { K = "act", Remote = remote:GetFullName(), Method = method, N = n, Args = enc, Idx = idx, Model = model or nil, Label = label }
 	if aim ~= nil then
 		AR.Aims[tostring(h)], SR.AimTpl = act, act
+		pcall(AB.TG.Yours, h)
 		SR.AimCalls[tostring(h)] = { V = aim, At = os.clock(), Was = SR.AimRead(AR.FindByHash(h)) }
 	end
 	local any = false
@@ -6174,6 +6229,7 @@ function AR.RestoreAim(oldHash, e)
 	if oldHash == nil or e.Hash == nil then return end
 	local old, new = tostring(oldHash), tostring(e.Hash)
 	local aim = AR.Aims[old]
+	if old ~= new then AB.TG.Pass(old, new) end
 	if not aim or old == new then return end
 	AR.Aims[old], AR.Aims[new] = nil, aim
 	task.delay(0.5, function()
@@ -7096,7 +7152,7 @@ do
 				end
 			end
 			if not root then
-				App.Flash("Open your inventory: Wspr equips the strategy's towers there. Teach it the button once (Strategy page, Inventory button) and it opens it itself.", T.Accent)
+				App.Flash("Open your inventory: Wspr equips the strategy's towers there. Teach it the button once (Strategies tab, Inventory button) and it opens it itself.", T.Accent)
 				EQ.Why = "waiting for you to open the inventory"
 				for _ = 1, 40 do
 					task.wait(0.5)
@@ -7747,10 +7803,20 @@ end
 AB.Used = 0
 AB.Busy = setmetatable({}, { __mode = "k" })
 AB.AutoFired = {}   -- [hash] = when auto ability last used one of this tower's abilities (recordings leave those out)
-AB.AIM_KEYS = {
-	"IsManualAimRetargeting", "IsManualAimAtPath", "IsManualAimAtGround", "IsManualAimAtGroundDirectional",
-	"IsManualRelocation", "IsManualAimAtTower", "IsManualAimAtEnemy", "IsManualRotation", "IsDirectControl",
+-- what an ability has to be aimed at, by the game's own flags on it (the first one that's set counts)
+AB.KIND_FLAGS = {
+	{ "IsManualAimAtTower", "tower" }, { "IsManualAimAtEnemy", "enemy" }, { "IsManualAimAtGroundDirectional", "line" },
+	{ "IsManualAimAtPath", "path" }, { "IsManualAimAtGround", "ground" }, { "IsManualRelocation", "move" },
+	{ "IsManualRotation", "turn" }, { "IsDirectControl", "drive" }, { "IsManualAimRetargeting", "ground" },
 }
+-- the kinds Wspr can aim by itself, at the enemies
+AB.SPOT = { ground = true, path = true, line = true, enemy = true }
+-- what's known of a tower before you've ever placed it: { ability, kind, cooldown }
+AB.KNOWN = { hangar = { Name = "Hangar", { "Patrol", "ground", 3 }, { "Tan Bomber", "line", 45 } } }
+AB.PARTS = { "Config", "Data", "AbilityConfig", "AbilityData", "Settings", "Stats", "Info" }
+AB.NUM_KEYS = { "Index", "AbilityIndex", "AbilityNumber", "Number", "Slot", "AbilityId", "Id", "ID" }
+AB.COST_KEYS = { "Cost", "CashCost", "AbilityCost", "UseCost", "Price" }
+AB.CD_KEYS = { "Cooldown", "MaxCooldown", "CooldownTime", "CooldownDuration", "CooldownLength" }
 function AB.Num(obj, k)
 	local v = type(obj) == "table" and rawget(obj, k)
 	return type(v) == "number" and v or nil
@@ -7762,22 +7828,72 @@ function AB.StatText(obj)
 	if d then return U.Short(d) .. " dmg" end
 	return "–"
 end
--- the abilities of one tower object. Passive and game-triggered ones are left out; ones that need
--- aiming are listed but never fired automatically.
-function AB.List(obj)
+-- a value of an ability: on the ability itself, or in the table with its settings
+function AB.Get(ab, k)
+	local v = rawget(ab, k)
+	if v ~= nil then return v end
+	for _, p in ipairs(AB.PARTS) do
+		local t = rawget(ab, p)
+		if type(t) == "table" then
+			v = rawget(t, k)
+			if v ~= nil then return v end
+		end
+	end
+	return nil
+end
+-- the first of these that's a number between lo and hi
+function AB.NumOf(ab, keys, lo, hi)
+	for _, k in ipairs(keys) do
+		local v = AB.Get(ab, k)
+		if type(v) == "number" and v >= lo and v <= hi then return v end
+	end
+	return nil
+end
+-- what one ability is: name, kind (nil = it needs no aiming), its number in the game's calls, cost
+AB.InfoAt = setmetatable({}, { __mode = "k" })
+function AB.Info(ab, key, tower)
+	local c = AB.InfoAt[ab]
+	if c and os.clock() - c.At < 5 then return c end
+	c = { At = os.clock(), Name = tostring(AB.Get(ab, "DisplayName") or AB.Get(ab, "Name") or key) }
+	if AB.Get(ab, "Passive") or AB.Get(ab, "CustomTriggered") then
+		c.Kind = "passive"
+	else
+		for _, f in ipairs(AB.KIND_FLAGS) do if AB.Get(ab, f[1]) then c.Kind = f[2] break end end
+		-- (Patrol is always a spot, whatever the game calls it: moving the jets is what it does)
+		if not AB.SPOT[c.Kind or ""] and c.Kind ~= "tower" then
+			local known = AB.KNOWN[AR.Key(tower or "")]
+			for _, k in ipairs(known or {}) do if AR.Key(k[1]) == AR.Key(c.Name) then c.Kind = k[2] end end
+		end
+	end
+	local n = AB.NumOf(ab, AB.NUM_KEYS, 1, 20)
+	c.Num = (n and n % 1 == 0) and n or (type(key) == "number" and key or nil)
+	c.Cost = AB.NumOf(ab, AB.COST_KEYS, 1, 1e9)
+	AB.InfoAt[ab] = c
+	return c
+end
+-- every ability one tower object has, the ones that work by themselves too (Kind "passive")
+function AB.All(obj, tower)
 	local out = {}
 	local h = type(obj) == "table" and rawget(obj, "AbilityHandler")
 	local abs = type(h) == "table" and rawget(h, "Abilities")
 	if type(abs) ~= "table" then return out end
+	tower = tower or rawget(obj, "Type")
+	local used = 0
 	for key, ab in pairs(abs) do
-		if type(ab) == "table" and not rawget(ab, "Passive") and not rawget(ab, "CustomTriggered") then
-			local aim = false
-			for _, k in ipairs(AB.AIM_KEYS) do if rawget(ab, k) then aim = true break end end
-			local name = rawget(ab, "DisplayName") or rawget(ab, "Name") or key
-			table.insert(out, { Name = tostring(name), Ab = ab, Auto = not aim })
+		if type(ab) == "table" then
+			local i = AB.Info(ab, key, tower)
+			table.insert(out, { Name = i.Name, Ab = ab, Kind = i.Kind, Auto = i.Kind == nil, Num = i.Num, Cost = i.Cost })
+			if i.Kind ~= "passive" then used += 1 end
 		end
 	end
+	if used == 1 then for _, a in ipairs(out) do if a.Kind ~= "passive" then a.Num = a.Num or 1 end end end   -- its only one
 	table.sort(out, function(a, b) return a.Name < b.Name end)
+	return out
+end
+-- the abilities of one tower object that can be used: ones that need aiming are in it, but never fired blindly
+function AB.List(obj, tower)
+	local out = {}
+	for _, a in ipairs(AB.All(obj, tower)) do if a.Kind ~= "passive" then table.insert(out, a) end end
 	return out
 end
 function AB.Cooldown(ab)
@@ -7803,11 +7919,11 @@ function AB.Collect()
 	local groups, order = {}, {}
 	for _, e in ipairs(Reg.List) do
 		if e.Mine and e.Obj and not e.Blocked then
-			for _, a in ipairs(AB.List(e.Obj)) do
+			for _, a in ipairs(AB.List(e.Obj, e.Name)) do
 				local key = AB.Key(e.Name, a.Name)
 				local g = groups[key]
 				if not g then
-					g = { Key = key, Tower = e.Name, Name = a.Name, Auto = a.Auto, Items = {}, Hashes = {} }
+					g = { Key = key, Tower = e.Name, Name = a.Name, Auto = a.Auto, Kind = a.Kind, Num = a.Num, Items = {}, Hashes = {} }
 					groups[key] = g
 					table.insert(order, g)
 				end
@@ -7824,12 +7940,11 @@ end
 -- the whole cooldown. The full cooldown is read from the ability if the game has it there, else learned from the
 -- countdown right after a use.
 AB.FullCd, AB.ChainLast = {}, {}
-AB.CD_KEYS = { "Cooldown", "MaxCooldown", "CooldownTime", "CooldownDuration", "CooldownLength" }
 function AB.FullCooldown(g)
 	local best = AB.FullCd[g.Key] or 0
 	for _, ab in ipairs(g.Items) do
 		for _, k in ipairs(AB.CD_KEYS) do
-			local v = rawget(ab, k)
+			local v = AB.Get(ab, k)
 			if type(v) == "number" and v > best and v < 900 then best = v end
 		end
 		local r = AB.Cooldown(ab)
@@ -7888,20 +8003,6 @@ function AB.Step()
 		end
 	end
 end
--- "ready" / "12s" / "needs aiming" for a group of the same ability
-function AB.Status(g)
-	if not g.Auto then return "needs aiming - use it yourself" end
-	local ready, soonest = 0, math.huge
-	for _, ab in ipairs(g.Items) do
-		if AB.Ready(ab) then ready += 1 else soonest = math.min(soonest, AB.Cooldown(ab)) end
-	end
-	local n = #g.Items
-	local towers = n .. (n == 1 and " tower" or " towers")
-	if ready > 0 then return towers .. "  ·  ready" end
-	if soonest < math.huge and soonest > 0 then return towers .. "  ·  ready in " .. math.ceil(soonest) .. "s" end
-	return towers .. "  ·  not usable right now"
-end
-
 
 --// ==========================================================
 --// APP ROOT
@@ -8663,7 +8764,7 @@ function U.Stat(parent, label, order, size)
 	U.Text({ Parent = c, Text = string.upper(label), Font = T.Bold, TextSize = 11, TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 14) })
 	local v = U.Text({ Parent = c, Text = "–", Font = T.Black, TextSize = 26, TextColor3 = T.Text, Position = UDim2.fromOffset(0, 20), Size = UDim2.new(1, 0, 0, 30) })
 	local sub = U.Text({ Parent = c, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(0, 52), Size = UDim2.new(1, 0, 0, 14) })
-	local setBar, bar = U.Progress(c, { Position = UDim2.new(0, 0, 1, -4), Size = UDim2.new(1, 0, 0, 4), Visible = false })
+	local setBar, bar = U.Progress(c, { Position = UDim2.new(0, 0, 1, 3), Size = UDim2.new(1, 0, 0, 4), Visible = false })
 	return { Card = c, Value = v, Sub = sub, SetBar = setBar, Bar = bar }
 end
 -- key / value row
@@ -8905,6 +9006,9 @@ function App.ICONS.towers(b) return { iconPart(b, 1, 8, 4, 8, 1), iconPart(b, 6,
 function App.ICONS.loadout(b) return { iconPart(b, 0, 1, 3, 3, 1), iconPart(b, 5, 1, 11, 3, 1), iconPart(b, 0, 6.5, 3, 3, 1), iconPart(b, 5, 6.5, 11, 3, 1), iconPart(b, 0, 12, 3, 3, 1), iconPart(b, 5, 12, 11, 3, 1) } end
 function App.ICONS.replace(b) return { iconPart(b, 1.5, 1.5, 13, 13, UDim.new(1, 0), 2), iconPart(b, 10, 0, 6, 6, UDim.new(1, 0)) } end
 function App.ICONS.abilities(b) return { iconPart(b, 0.5, 0.5, 15, 15, UDim.new(1, 0), 1.5), iconPart(b, 4.5, 4.5, 7, 7, UDim.new(1, 0)) } end
+function App.ICONS.targeting(b)
+	return { iconPart(b, 2, 2, 12, 12, UDim.new(1, 0), 1.5), iconPart(b, 7.25, 0, 1.5, 4, 0), iconPart(b, 7.25, 12, 1.5, 4, 0), iconPart(b, 0, 7.25, 4, 1.5, 0), iconPart(b, 12, 7.25, 4, 1.5, 0), iconPart(b, 6.5, 6.5, 3, 3, UDim.new(1, 0)) }
+end
 function App.ICONS.upgrades(b) return { iconPart(b, 0.75, 0.75, 14.5, 14.5, 4, 1.5), iconPart(b, 7, 3.5, 2, 9, 1), iconPart(b, 3.5, 7, 9, 2, 1) } end
 function App.ICONS.strategy(b) return { iconPart(b, 0, 0.5, 6, 6, UDim.new(1, 0)), iconPart(b, 8.5, 2.5, 7.5, 2, 1), iconPart(b, 0, 9, 16, 2, 1), iconPart(b, 0, 13.5, 11, 2, 1) } end
 function App.ICONS.planner(b) return { iconPart(b, 0.75, 2, 14.5, 12, 3, 1.5), iconPart(b, 3.5, 5, 4, 3, 1), iconPart(b, 9, 7, 4, 4, UDim.new(1, 0)) } end
@@ -8977,7 +9081,7 @@ App.Content = U.Frame({ Parent = App.Win, Position = UDim2.fromOffset(App.SIDE +
 App.TitleBar = U.Text({ Class = "TextButton", Parent = App.Content, Text = "", Size = UDim2.new(1, 0, 0, App.TITLE), ZIndex = 5 })
 App.Status = U.Frame({ Parent = App.Content, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, App.BAR) })
 U.Line(App.Status, false, { BackgroundTransparency = 0.93 })
-App.StatusL = U.Text({ Parent = App.Status, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, RichText = true, Position = UDim2.fromOffset(20, 0), Size = UDim2.new(0.4, -20, 1, 0) })
+App.StatusL = U.Text({ Parent = App.Status, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, RichText = true, Position = UDim2.fromOffset(20, 0), Size = UDim2.new(0.45, -20, 1, 0) })
 App.StatusR = U.Text({
 	Parent = App.Status, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, RichText = true, TextXAlignment = Enum.TextXAlignment.Right,
 	AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -18, 0, 0), Size = UDim2.new(0.6, -18, 1, 0),
@@ -9036,7 +9140,7 @@ On(S.UserInputService.InputChanged, function(input)
 end)
 U.Drag(App.SideHead)
 -- Larger minimise: a click on the top bar (not a drag) minimises
-U.Drag(App.TitleBar, function() if Cfg.BigMinimize then App.Minimize() end end)
+U.Drag(App.TitleBar, function() if App.TopFree() then App.Minimize() end end)
 
 -- fit to the screen, times the interface size you picked in Settings
 function App.Fit()
@@ -9140,8 +9244,15 @@ App.CloseHint, App.CloseHintAway = U.Hint(App.CloseBtn, function() return os.clo
 App.TopHandle = U.Frame({ Parent = App.TitleBar, BackgroundColor3 = T.White, BackgroundTransparency = 0.8, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(56, 5), Visible = false, ZIndex = 6 })
 U.Corner(UDim.new(1, 0)).Parent = App.TopHandle
 App.TopHint = U.Text({ Parent = App.TitleBar, Text = "Click to minimise", Font = T.Regular, TextSize = 11, TextColor3 = T.Sub, TextTransparency = 1, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, 46, 0.5, 0), Size = UDim2.fromOffset(130, 14), Visible = false, ZIndex = 6 })
+-- (only where there are no tabs: a click beside a tab shouldn't fold the window)
+function App.TopFree() return Cfg.BigMinimize and not (App.TabRows and App.TabRows[App.GroupOf[App.TabOf(Cfg.Page)] or ""]) and true or false end
+function App.ApplyTopHandle()
+	local free = App.TopFree()
+	App.TopHandle.Visible, App.TopHint.Visible = free, free
+	if not free then App.TopHint.TextTransparency = 1 end
+end
 function App.TopHover(on)
-	if not Cfg.BigMinimize then return end
+	if not App.TopFree() then return end
 	local q, o = Enum.EasingStyle.Quint, Enum.EasingDirection.Out
 	U.Tween(App.TopHandle, 0.18, { Size = UDim2.fromOffset(on and 76 or 56, 5), BackgroundColor3 = on and T.Accent or T.White, BackgroundTransparency = on and 0.25 or 0.8 }, q, o)
 	U.Tween(App.TopHint, 0.18, { TextTransparency = on and 0.1 or 1, Position = UDim2.new(0.5, on and 50 or 46, 0.5, 0) }, q, o)
@@ -9157,8 +9268,9 @@ function App.ApplyBigMin(animate)
 	U.Tween(App.WinDock, t, { Size = UDim2.fromOffset(bw + 82, 36) }, q, o)
 	U.Tween(App.MinBtn, t, { Size = UDim2.fromOffset(bw, 26) }, q, o)
 	U.Tween(App.MinBox(), t, { Size = UDim2.fromOffset(big and 18 or 14, big and 18 or 14) }, q, o)
-	App.TopHandle.Visible, App.TopHint.Visible = big, big
-	if not big then App.TopHint.TextTransparency = 1 end
+	if not App.TabRows then return end   -- the window is still being built
+	App.ApplyTopHandle()
+	App.TabLayout(App.GroupOf[App.TabOf(Cfg.Page)] or "", animate)
 end
 App.ApplyBigMin(false)
 function App.SetZoom(z)
@@ -9201,97 +9313,202 @@ function App.TagPill(parent, text, x, y, z)
 	Theme.Paint(l, function() l.TextColor3 = T.Warn l.BackgroundColor3 = T.Warn end)
 	return l
 end
-App.NAV = {
-	{ "Overview", "overview", "General" }, { "Towers", "towers" }, { "Loadout", "loadout" },
-	{ "Auto-replace", "replace", "Automation" }, { "Abilities", "abilities" }, { "Upgrades", "upgrades" }, { "Strategy", "strategy", nil, "BETA" }, { "Planner", "planner", nil, "BETA" }, { "Battle log", "battles" },
-	{ "Match", "match", "Match" }, { "Players", "players" },
-	{ "Profiles", "profiles", "Wspr" }, { "Theme", "theme" }, { "Settings", "settings" }, { "About", "about" },
+-- The sidebar has a few entries; the pages that belong together are tabs of one entry, in a row at the top.
+-- { Name, icon, what's in it, tabs, tag }; a tab: { page, its label if that's another word, tag, quiet }
+-- (quiet: its dot says something that's always so, the entry in the sidebar doesn't repeat it)
+App.GROUPS = {
+	{ "Overview", "overview", "Your match at a glance" },
+	{ "Towers", "towers", "Upgrades, abilities", { { "Towers", "My towers" }, { "Loadout" }, { "Upgrades" }, { "Auto-replace" }, { "Abilities" }, { "Targeting" } } },
+	{ "Strategy", "strategy", "Guides, plans, battles", { { "Strategy", "Strategies", "BETA" }, { "Planner", nil, "BETA" }, { "Battle log", nil, nil, true } } },
+	{ "Match", "match", "Waves and players", { { "Match", "This match" }, { "Players" } } },
+	{ "Settings", "settings", "Theme and profiles", { { "Settings", "General" }, { "Theme" }, { "Profiles" }, { "About" } } },
 }
 if Live.Lobby then
 	-- the lobby has no towers or waves: just what's useful before a match
-	App.NAV = {
-		{ "Auto join", "join", "Lobby", "BETA" }, { "Strategy", "strategy", nil, "BETA" }, { "Planner", "planner", nil, "BETA" }, { "Battle log", "battles" },
-		{ "Profiles", "profiles", "Wspr" }, { "Theme", "theme" }, { "Settings", "settings" }, { "About", "about" },
-	}
+	App.GROUPS = { { "Auto join", "join", "Joins a match for you", nil, "BETA" }, App.GROUPS[3], App.GROUPS[5] }
 end
-App.NavList = U.Frame({ Parent = App.Side, Position = UDim2.fromOffset(10, 90), Size = UDim2.new(1, -20, 1, -166), ClipsDescendants = true })
-App.NavSel = U.Frame({ Parent = App.NavList, BackgroundColor3 = T.Accent, BackgroundTransparency = 0.84, Size = UDim2.new(1, 0, 0, 26), ZIndex = 1 })
-U.Corner(8).Parent = App.NavSel
+-- every page: the sidebar entry it's under, its label, and where it comes in the whole order
+App.NAV, App.GroupOf, App.TabName, App.PageRank, App.LastTab = {}, {}, {}, {}, {}
+for i, g in ipairs(App.GROUPS) do
+	for j, t in ipairs(g[4] or { { g[1] } }) do
+		table.insert(App.NAV, { t[1] })
+		App.GroupOf[t[1]], App.TabName[t[1]], App.PageRank[t[1]] = g[1], t[2] or t[1], i * 100 + j
+	end
+end
+-- pages reached from another page, not a tab: their parent stays lit
+App.SubPages = { Teach = "Settings" }
+function App.TabOf(page) return App.SubPages[page] or page end
+
+App.NavList = U.Frame({ Parent = App.Side, Position = UDim2.fromOffset(10, 92), Size = UDim2.new(1, -20, 1, -168), ClipsDescendants = true })
+App.NavSel = U.Frame({ Parent = App.NavList, BackgroundColor3 = T.Accent, BackgroundTransparency = 0.84, Size = UDim2.new(1, 0, 0, 46), ZIndex = 1 })
+U.Corner(10).Parent = App.NavSel
 Theme.Bind(App.NavSel, "BackgroundColor3", function() return T.Accent end)
+-- a small count and a dot, for a sidebar entry or a tab
+function App.NavMarks(parent, z)
+	local badge = U.Text({
+		Parent = parent, Text = "", Font = T.Bold, TextSize = 11, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center,
+		BackgroundColor3 = T.White, BackgroundTransparency = 0.92, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(0, 18), AutomaticSize = Enum.AutomaticSize.X, Visible = false, ZIndex = z, TextTruncate = Enum.TextTruncate.None,
+	})
+	U.Corner(UDim.new(1, 0)).Parent = badge
+	U.Pad(0, 6, 0, 6).Parent = badge
+	local dot = U.Frame({ Parent = parent, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0), Size = UDim2.fromOffset(7, 7), Visible = false, ZIndex = z })
+	U.Corner(UDim.new(1, 0)).Parent = dot
+	return badge, dot
+end
 do
-	local bar = U.Frame({ Parent = App.NavSel, BackgroundColor3 = T.Accent, BackgroundTransparency = 0, Position = UDim2.new(0, 0, 0.5, -7), Size = UDim2.fromOffset(3, 14) })
+	local bar = U.Frame({ Parent = App.NavSel, BackgroundColor3 = T.Accent, BackgroundTransparency = 0, Position = UDim2.new(0, 0, 0.5, -11), Size = UDim2.fromOffset(3, 22) })
 	U.Corner(UDim.new(1, 0)).Parent = bar
 	App.NavBar = bar
 	Theme.Bind(bar, "BackgroundColor3", function() return T.Accent end)
 	U.New("UIGradient", { Parent = App.NavSel, Transparency = NumberSequence.new(0, 0.75) })   -- fades out to the right
-	local y = 0
-	local step = 28
-	do
-		local groups = 0
-		for _, spec in ipairs(App.NAV) do if spec[3] then groups += 1 end end
-		local room = App.SIZES[1][2] - 166
-		local need = #App.NAV * 28 + groups * 20 - 3
-		if need > room then step = math.max(24, math.floor((room - groups * 20 + 3) / #App.NAV)) end
-	end
-	App.NavSel.Size = UDim2.new(1, 0, 0, math.min(26, step))
-	for i, spec in ipairs(App.NAV) do
-		local name, icon, group = spec[1], spec[2], spec[3]
-		if group then
-			if i > 1 then y += 3 end
-			U.Text({ Parent = App.NavList, Text = string.upper(group), Font = T.Bold, TextSize = 10, TextColor3 = T.Muted, Position = UDim2.fromOffset(10, y), Size = UDim2.new(1, -20, 0, 16), ZIndex = 2 })
-			y += 17
-		end
-		local b = U.Text({ Class = "TextButton", Parent = App.NavList, Text = "", BackgroundColor3 = T.White, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, math.min(26, step)), ZIndex = 2 })
-		U.Corner(8).Parent = b
-		local _, setIcon = App.Icon(icon, b, { Position = UDim2.new(0, 11, 0.5, -8), ZIndex = 3 })
-		local label = U.Text({ Parent = b, Text = name, Font = T.Font, TextSize = 13, TextColor3 = T.Sub, Position = UDim2.fromOffset(36, 0), Size = UDim2.new(1, -84, 1, 0), ZIndex = 3 })
-		if spec[4] then App.TagPill(b, spec[4], 36 + U.TextWidth(name, 13, T.Bold) + 6, 13, 3) end
-		local badge = U.Text({
-			Parent = b, Text = "", Font = T.Bold, TextSize = 11, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center,
-			BackgroundColor3 = T.White, BackgroundTransparency = 0.92, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
-			Size = UDim2.fromOffset(0, 18), AutomaticSize = Enum.AutomaticSize.X, Visible = false, ZIndex = 3, TextTruncate = Enum.TextTruncate.None,
-		})
-		U.Corner(UDim.new(1, 0)).Parent = badge
-		U.Pad(0, 6, 0, 6).Parent = badge
-		local dot = U.Frame({ Parent = b, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(7, 7), Visible = false, ZIndex = 3 })
-		U.Corner(UDim.new(1, 0)).Parent = dot
+	for i, g in ipairs(App.GROUPS) do
+		local name, y = g[1], (i - 1) * 51
+		local b = U.Text({ Class = "TextButton", Parent = App.NavList, Text = "", BackgroundColor3 = T.White, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 46), ZIndex = 2 })
+		U.Corner(10).Parent = b
+		local _, setIcon = App.Icon(g[2], b, { Position = UDim2.new(0, 13, 0.5, -8), ZIndex = 3 })
+		local label = U.Text({ Parent = b, Text = name, Font = T.Font, TextSize = 14, TextColor3 = T.Sub, Position = UDim2.fromOffset(41, 6), Size = UDim2.new(1, -84, 0, 18), ZIndex = 3 })
+		U.Text({ Parent = b, Text = g[3], Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, Position = UDim2.fromOffset(41, 24), Size = UDim2.new(1, -41 - (g[4] and 32 or 8), 0, 14), ZIndex = 3 })
+		if g[5] then App.TagPill(b, g[5], 41 + U.TextWidth(name, 14, T.Bold) + 6, 15, 3) end
+		local badge, dot = App.NavMarks(b, 3)
 		local item = { Btn = b, Label = label, Badge = badge, Dot = dot, SetIcon = setIcon, Y = y }
 		App.Nav[name] = item
 		b.MouseEnter:Connect(function() item.Hover = true App.PaintNav(true) end)
 		b.MouseLeave:Connect(function() item.Hover = false App.PaintNav(true) end)
-		b.MouseButton1Click:Connect(function() App.Go(name) end)
-		y += step
+		-- back to the tab you were on last
+		b.MouseButton1Click:Connect(function() if App.GroupOf[App.TabOf(Cfg.Page)] ~= name then App.Go(App.LastTab[name] or name) end end)
 	end
-	App.NavHeight = y
 end
--- pages reached from another page, not the sidebar: the sidebar keeps their parent lit
-App.SubPages = { Teach = "Settings" }
+
+-- the tabs: on the strip at the top of the window, left of the window buttons
+App.TabBar = U.Frame({ Parent = App.Content, Position = UDim2.fromOffset(16, 7), Size = UDim2.new(1, -142, 0, 30), ZIndex = 6 })
+App.TabRows, App.Tabs = {}, {}
+for _, g in ipairs(App.GROUPS) do
+	if g[4] then
+		local row = { Items = {}, F = U.Frame({ Parent = App.TabBar, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 6 }) }
+		row.Lit = U.Frame({ Parent = row.F, BackgroundColor3 = T.Accent, BackgroundTransparency = 0.8, Size = UDim2.fromOffset(60, 30), ZIndex = 6 })
+		U.Corner(9).Parent = row.Lit
+		Theme.Bind(row.Lit, "BackgroundColor3", function() return T.Accent end)
+		local line = U.Frame({ Parent = row.Lit, BackgroundColor3 = T.Accent, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 0), Size = UDim2.new(1, -20, 0, 2), ZIndex = 7 })
+		U.Corner(UDim.new(1, 0)).Parent = line
+		Theme.Bind(line, "BackgroundColor3", function() return T.Accent end)
+		for _, t in ipairs(g[4]) do
+			local page, text = t[1], t[2] or t[1]
+			local b = U.Text({ Class = "TextButton", Parent = row.F, Text = "", BackgroundColor3 = T.White, BackgroundTransparency = 1, Size = UDim2.fromOffset(60, 30), ZIndex = 8 })
+			U.Corner(9).Parent = b
+			local wide = {}
+			for z = 11, 13 do wide[z] = math.ceil(U.TextWidth(text, z, T.Bold)) + 2 end
+			local tab = { Page = page, Btn = b, Wide = wide, Tag = t[3] and App.TagPill(b, t[3], 0, 15, 9), TagW = t[3] and math.ceil(U.TextWidth(t[3], 9, T.Bold)) + 16 or 0, Quiet = t[4] }
+			tab.Label = U.Text({ Parent = b, Text = text, Font = T.Font, TextSize = 13, TextColor3 = T.Sub, Size = UDim2.new(0, wide[13], 1, 0), ZIndex = 9 })
+			tab.Badge, tab.Dot = App.NavMarks(b, 9)
+			b.MouseEnter:Connect(function() tab.Hover = true App.PaintNav(true) end)
+			b.MouseLeave:Connect(function() tab.Hover = false App.PaintNav(true) end)
+			b.MouseButton1Click:Connect(function() if Cfg.Page ~= page then App.Go(page) end end)
+			table.insert(row.Items, tab)
+			App.Tabs[page] = tab
+		end
+		App.TabRows[g[1]] = row
+	end
+end
+-- puts a row's tabs side by side: as wide as what's in them. When it gets full they move closer together, then the
+-- text gets a little smaller: it's never cut off
+function App.TabLayout(group, animate)
+	local row = App.TabRows[group]
+	if not row then return end
+	local n, marks = #row.Items, 0
+	for _, t in ipairs(row.Items) do
+		t.Mark = t.Badge.Visible and (math.ceil(U.TextWidth(t.Badge.Text, 11, T.Bold)) + 17) or (t.Dot.Visible and 13 or 0)
+		marks += t.TagW + t.Mark
+	end
+	local room = App.SIZES[1][1] - App.SIDE - 1 - 16 - (Cfg.BigMinimize and 164 or 126)
+	local size, pad, x = 14, 0, 0
+	repeat
+		size -= 1
+		local sum = marks
+		for _, t in ipairs(row.Items) do sum += t.Wide[size] end
+		pad = math.floor((room - sum - (n - 1) * 2) / (2 * n))
+	until pad >= 5 or size == 11
+	pad = math.clamp(pad, 2, 12)
+	for _, t in ipairs(row.Items) do
+		t.W = t.Wide[size]
+		if t.Label.TextSize ~= size then t.Label.TextSize = size end
+		t.Label.Size = UDim2.new(0, t.W, 1, 0)
+		local w = t.W + t.TagW + t.Mark + 2 * pad
+		t.X, t.Full = x, w
+		t.Btn.Position, t.Btn.Size = UDim2.fromOffset(x, 0), UDim2.fromOffset(w, 30)
+		t.Label.Position = UDim2.fromOffset(pad, 0)
+		if t.Tag then t.Tag.Position = UDim2.new(0, pad + t.W + 4, 0.5, 0) end
+		t.Badge.Position, t.Dot.Position = UDim2.new(1, -pad, 0.5, 0), UDim2.new(1, -pad, 0.5, 0)
+		x += w + 2
+	end
+	row.Width = x - 2
+	local on = App.Tabs[App.TabOf(Cfg.Page)]
+	if on and App.GroupOf[on.Page] == group then
+		local to = { Position = UDim2.fromOffset(on.X, 0), Size = UDim2.fromOffset(on.Full, 30) }
+		if animate then U.Tween(row.Lit, 0.36, to, Enum.EasingStyle.Quint) else for k, v in pairs(to) do row.Lit[k] = v end end
+	end
+end
 function App.PaintNav(animate)
+	local page = App.TabOf(Cfg.Page)
 	for n, item in pairs(App.Nav) do
-		local sel = n == (App.SubPages[Cfg.Page] or Cfg.Page)
+		local sel = n == App.GroupOf[page]
 		U.Look(item.Btn, { BackgroundTransparency = (not sel and item.Hover) and 0.95 or 1 }, animate)
-		U.Look(item.Label, { TextColor3 = sel and T.Text or (item.Hover and T.Text or T.Sub) }, animate)
+		U.Look(item.Label, { TextColor3 = (sel or item.Hover) and T.Text or T.Sub }, animate)
 		item.Label.Font = sel and T.Bold or T.Font
-		U.Look(item.Label, { Position = UDim2.fromOffset((item.Hover and not sel) and 39 or 36, 0) }, animate)
 		item.SetIcon(sel and T.AccentHi or (item.Hover and T.Text or T.Muted))
+	end
+	for n, t in pairs(App.Tabs) do
+		local sel = n == page
+		U.Look(t.Btn, { BackgroundTransparency = (not sel and t.Hover) and 0.94 or 1 }, animate)
+		U.Look(t.Label, { TextColor3 = (sel or t.Hover) and T.Text or T.Sub }, animate)
+		t.Label.Font = sel and T.Bold or T.Font
 	end
 end
 Theme.Paint(App.NavList, App.PaintNav)
--- badge text / colour, or a status dot
-function App.NavBadge(name, text, color)
-	local item = App.Nav[name]
-	if not item then return end
+-- badge text / colour, or a status dot, for a page: on its tab, and the one that matters most on its sidebar entry
+function App.PaintBadge(item, text, color)
 	item.Badge.Visible = text ~= nil and text ~= ""
 	if text and item.Badge.Text ~= text then item.Badge.Text = text end
 	item.Badge.TextColor3 = color or T.Sub
 	item.Badge.BackgroundColor3 = color or T.White
 	item.Badge.BackgroundTransparency = color and 0.84 or 0.92
 end
-function App.NavDot(name, color)
-	local item = App.Nav[name]
-	if not item then return end
+function App.PaintDot(item, color)
 	item.Dot.Visible = color ~= nil and not item.Badge.Visible
 	if color then item.Dot.BackgroundColor3 = color end
+end
+function App.NavSum(page)
+	local group = App.GroupOf[page]
+	local item, row, t = App.Nav[group], App.TabRows[group], App.Tabs[page]
+	if not (item and row and t) then return end
+	local sig = tostring(t.Badge.Visible and t.Badge.Text) .. tostring(t.Dot.Visible)
+	if t.Sig ~= sig then t.Sig = sig App.TabLayout(group) end
+	-- something waiting comes first, else the first tab's own number
+	local text, color, dot = row.Items[1].BadgeT, row.Items[1].BadgeC, nil
+	for _, x in ipairs(row.Items) do
+		if x.BadgeT and x.BadgeC == T.Warn then text, color = x.BadgeT, x.BadgeC break end
+	end
+	for _, x in ipairs(row.Items) do
+		if not x.Quiet and (x.DotC == T.Bad or (x.DotC == T.Good and not dot)) then dot = x.DotC end
+	end
+	App.PaintBadge(item, text, color)
+	App.PaintDot(item, dot)
+end
+function App.NavBadge(page, text, color)
+	local item = App.Tabs[page] or App.Nav[page]
+	if not item then return end
+	if text == "" then text = nil end
+	item.BadgeT, item.BadgeC = text, color
+	App.PaintBadge(item, text, color)
+	App.NavSum(page)
+end
+function App.NavDot(page, color)
+	local item = App.Tabs[page] or App.Nav[page]
+	if not item then return end
+	if App.Tabs[page] and color == T.Muted then color = nil end   -- off: a tab has no dot then
+	item.DotC = color
+	App.PaintDot(item, color)
+	App.NavSum(page)
 end
 
 -- live status card at the bottom of the sidebar
@@ -9351,11 +9568,16 @@ function App.Go(name)
 	U.TipHide(true)
 	App.MenuClose()
 	if name == "Teach" and not Cfg.DevMode then name = "Settings" end
-	if not (App.Pages[name] and (App.Nav[name] or App.Nav[App.SubPages[name] or ""])) then name = App.NAV[1][1] end
+	if not (App.Pages[name] and App.GroupOf[App.TabOf(name)]) then name = App.NAV[1][1] end
 	local changed = Cfg.Page ~= name
 	Cfg.Page = name
 	if Live.Lobby then Cfg.LobbyPage = name end
 	if changed then Store.Save() end
+	local tab = App.TabOf(name)
+	local group, was = App.GroupOf[tab], App.PageAt
+	local sideways = was ~= nil and was.Group == group and tab ~= was.Tab   -- another tab of the same entry
+	local on = was == nil or App.PageRank[tab] >= App.PageRank[was.Tab]
+	App.LastTab[group] = tab
 	App.FitSub(App.Pages[name])
 	-- fill the page before it moves: building rows takes a frame or two, and doing it after the slide
 	-- started made the slide jump
@@ -9364,10 +9586,8 @@ function App.Go(name)
 	for n, p in pairs(App.Pages) do
 		local show = n == name
 		if show and (changed or not p.Frame.Visible) then
-			local now = App.Nav[App.SubPages[name] or name]
-			local down = not (App.PageAt and now) or now.Y >= App.PageAt
-			App.PageAt = now and now.Y or 0
-			p.Frame.Position = UDim2.fromOffset(0, App.TITLE + (down and 22 or -22))
+			App.PageAt = { Group = group, Tab = tab }
+			p.Frame.Position = UDim2.fromOffset(sideways and (on and 22 or -22) or 0, App.TITLE + (sideways and 0 or (on and 22 or -22)))
 			p.Frame.Visible = true
 			App.VeilF.BackgroundColor3, App.VeilF.BackgroundTransparency = T.GlassMid or T.GlassBottom or T.Bg, 0.1
 			task.defer(function()
@@ -9377,13 +9597,16 @@ function App.Go(name)
 		end
 		p.Frame.Visible = show
 	end
-	local item = App.Nav[App.SubPages[name] or name]
+	for g, row in pairs(App.TabRows) do row.F.Visible = g == group end
+	App.TabLayout(group, sideways)
+	App.ApplyTopHandle()
+	local item = App.Nav[group]
 	if item then
-		if changed then
+		if changed and not (was and was.Group == group) then
 			U.Tween(App.NavSel, 0.4, { Position = UDim2.fromOffset(0, item.Y) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-			App.NavBar.Size, App.NavBar.Position = UDim2.fromOffset(3, 4), UDim2.new(0, 0, 0.5, -2)
-			U.Tween(App.NavBar, 0.45, { Size = UDim2.fromOffset(3, 14), Position = UDim2.new(0, 0, 0.5, -7) }, Enum.EasingStyle.Back)
-		else
+			App.NavBar.Size, App.NavBar.Position = UDim2.fromOffset(3, 8), UDim2.new(0, 0, 0.5, -4)
+			U.Tween(App.NavBar, 0.45, { Size = UDim2.fromOffset(3, 22), Position = UDim2.new(0, 0, 0.5, -11) }, Enum.EasingStyle.Back)
+		elseif not changed then
 			App.NavSel.Position = UDim2.fromOffset(0, item.Y)
 		end
 	end
@@ -9604,19 +9827,21 @@ function App.IsRenaming() return App.Renaming ~= nil and App.Renaming.Parent ~= 
 --// ----------------------------------------------------------
 App.FindWords = {
 	Overview = "home status wave cash health", Towers = "list hash level stats inspect", Loadout = "equipped slots min money", ["Auto-replace"] = "place again dead towers rebuild",
-	Abilities = "skills cooldown keys hotbar aim", Upgrades = "queue buy levels path", Strategy = "record guide share code notes speed", Planner = "draw map plan write picture",
+	Abilities = "skills cooldown keys hotbar aim patrol hangar uber enemies crowd", Targeting = "aim first last strongest closest weakest target", Upgrades = "queue buy levels path", Strategy = "record guide share code notes speed", Planner = "draw map plan write picture",
 	["Battle log"] = "history matches record", Match = "skip waves vote base health goals reminders", Players = "team teammates", ["Auto join"] = "matchmaking party solo mode",
 	Profiles = "setups save switch", Theme = "colour color look dark light accent", Settings = "options keys keyboard shortcuts size", About = "version keys credits", Teach = "learn relearn",
 }
+-- "Towers  ·  Loadout"
+function App.PageWhere(n) return App.Tabs[n] and (App.GroupOf[n] .. "  ·  " .. App.TabName[n]) or n end
 -- everything there is to find, read from the pages themselves
 function App.FindList()
 	local out = {}
 	for _, spec in ipairs(App.NAV) do
 		local n = spec[1]
-		table.insert(out, { Title = n, Where = "Page", Page = n, Rank = 0, Text = string.lower(n .. " " .. (App.FindWords[n] or "")) })
+		table.insert(out, { Title = App.TabName[n], Where = App.Tabs[n] and ("Tab in " .. App.GroupOf[n]) or "Page", Page = n, Rank = 0, Text = string.lower(App.TabName[n] .. " " .. n .. " " .. App.GroupOf[n] .. " " .. (App.FindWords[n] or "")) })
 	end
 	for n, p in pairs(App.Pages) do
-		if App.Nav[n] or (n == "Teach" and Cfg.DevMode) then
+		if App.GroupOf[n] or (n == "Teach" and Cfg.DevMode) then
 			for _, d in ipairs(p.Frame:GetDescendants()) do
 				local title = d:IsA("Frame") and d:GetAttribute("WsprFind")
 				if title then
@@ -9628,7 +9853,7 @@ function App.FindList()
 					if seen then
 						for _, c in ipairs(d.Parent:GetChildren()) do sec = sec or (c ~= d and c:GetAttribute("WsprSec")) end
 						local isSec = d:GetAttribute("WsprSec") ~= nil
-						table.insert(out, { Title = title, Where = n .. ((sec and not isSec) and ("  ·  " .. sec) or ""), Page = n, Row = d, Rank = isSec and 2 or 1,
+						table.insert(out, { Title = title, Where = App.PageWhere(n) .. ((sec and not isSec) and ("  ·  " .. sec) or ""), Page = n, Row = d, Rank = isSec and 2 or 1,
 							Text = string.lower(title .. " " .. (d:GetAttribute("WsprFindMore") or "") .. " " .. (isSec and "" or (sec or "")) .. " " .. n) })
 					end
 				end
@@ -9886,7 +10111,7 @@ function App.NextAbility()
 	local soon, any, ready = math.huge, false, 0
 	local groups = AB.Collect()
 	for _, g in ipairs(groups) do
-		if g.Auto and AB.Allowed(g.Key) then
+		if AB.IsOn(g) then
 			any = true
 			for _, ab in ipairs(g.Items) do
 				if AB.Ready(ab) then ready += 1 else soon = math.min(soon, AB.Cooldown(ab)) end
@@ -9901,7 +10126,7 @@ App.PageUpdate.Overview = function()
 	local u = Tele.WaveUsed
 	App.OWave.Sub.Text = u and (u.Kind == "screen" and "from the screen" or "from game data") or "not found yet"
 	App.OCash.Value.Text = d.Cash ~= nil and ("$" .. U.Short(d.Cash)) or "–"
-	App.OCash.Sub.Text = AR.GameCash() and "exact, from the game" or (d.Cash ~= nil and "read from the screen" or "not found yet")
+	App.OCash.Sub.Text = AR.GameCash() and "from the game" or (d.Cash ~= nil and "from the screen" or "not found yet")
 	if d.Hp then
 		local f = (d.Max and d.Max > 0) and d.Hp / d.Max or nil
 		App.OBase.Value.Text = f and (math.floor(f * 100 + 0.5) .. "%") or U.Short(d.Hp)
@@ -9975,8 +10200,14 @@ App.PageUpdate.Overview = function()
 end
 -- "Ready" / "8s" / "Needs aiming" for an ability group
 function App.AbilityState(g)
-	if not g.Auto then return "needs aiming", T.Muted end
-	if not AB.Allowed(g.Key) then return "off", T.Muted end
+	if AB.SpotBad[g.Key] and AB.SPOT[g.Kind] and AB.SpotRule(g.Key).On then return "stopped", T.Bad end
+	if g.Auto or AB.SPOT[g.Kind] then
+		if not AB.IsOn(g) then return "off", T.Muted end
+	elseif not AB.RuleOwns(g.Key) then
+		local r = g.Kind == "tower" and AB.AimRules()[g.Key]
+		if r and r.On then return "set it up", T.Warn end
+		return "yours", T.Muted
+	end
 	local ready, soonest = 0, math.huge
 	for _, ab in ipairs(g.Items) do
 		if AB.Ready(ab) then ready += 1 else soonest = math.min(soonest, AB.Cooldown(ab)) end
@@ -9989,7 +10220,7 @@ end
 --// ==========================================================
 --// PAGE: TOWERS  (table + inspector)
 --// ==========================================================
-App.PT = App.NewPage("Towers", "Towers", "")
+App.PT = App.NewPage("Towers", "My towers", "")
 App.SetSort = U.Segmented(App.PT.Tools, { "Hash", "Name", "Level", "Stats" }, Cfg.Sort, function(v) Cfg.Sort = v Store.Save() Reg.Dirty = true end, 236, 1)
 App.Search = U.Field(App.PT.Tools, "Search name or #hash", 180, 2)
 App.Search:GetPropertyChangedSignal("Text"):Connect(function()
@@ -10174,7 +10405,7 @@ function App.Inspect(m)
 	Reg.Dirty = true
 end
 function App.RenderInspector(e)
-	local sig = table.concat({ tostring(e.Hash), e.Name, tostring(e.Level), tostring(e.Mine), e.Src, tostring(e.Blocked), tostring(App.InspDetails) }, "|")
+	local sig = table.concat({ tostring(e.Hash), e.Name, tostring(e.Level), tostring(e.Mine), e.Src, tostring(e.Blocked), tostring(App.InspDetails), tostring(AB.TG.Rev) }, "|")
 	if sig == App.SelSig then return end
 	App.SelSig = sig
 	local m = e.M
@@ -10262,18 +10493,30 @@ function App.RenderInspector(e)
 	if e.Mine and e.Hash ~= nil then
 		local rp = U.Panel(App.InspScroll, 4, 4, 14)
 		local typeOn = AR.Allowed(e.Name)
-		local desc = not typeOn and ("All " .. e.Name .. " towers are off (Auto-replace page)")
+		local desc = not typeOn and ("All " .. e.Name .. " towers are off (Auto-replace tab)")
 			or "Off: when this one dies it stays gone. This match only."
 		local _, slot = U.OptionRow(rp, "Replace this tower", desc, 1, 44)
 		local h, name = e.Hash, e.Name
 		U.Switch(slot, typeOn and AR.TowerAllowed(h), function(v)
 			AR.SetTowerAllowed(h, v)
 			if v and not AR.Allowed(name) then
-				App.Flash(name .. " is off for its whole type: switch it on under Choose which towers (Auto-replace page)", T.Warn)
+				App.Flash(name .. " is off for its whole type: switch it on under Choose which towers (Auto-replace tab)", T.Warn)
 			else
 				App.Flash(name .. " #" .. tostring(h) .. (v and " will be replaced when it dies" or " won't be replaced this match"), v and T.Good or T.Sub)
 			end
 		end)
+	end
+	-- what this one tower goes for
+	if e.Mine and e.Hash ~= nil then
+		local tp = U.Panel(App.InspScroll, 4, 8, 14)
+		U.Section(tp, "Targeting", 0)
+		local h, name = tostring(e.Hash), e.Name
+		App.TGChips(tp, 1, name, AB.TG.Picks()[AR.Key(name)] and "Like the rest" or "As it is", AB.TG.One[h], function(to)
+			AB.TG.SetOne(h, to)
+			if to and not Cfg.AimAuto then App.Flash("Auto targeting is off: switch it on under Targeting", T.Warn) end
+			App.SelSig = nil
+			if App.SelEntry then App.RenderInspector(App.SelEntry) end
+		end, AB.TG.Hand[h])
 	end
 	-- live stats (updated twice a second by App.UpdateInspStats)
 	local st = U.Panel(App.InspScroll, 5, 2, 14)
@@ -10285,7 +10528,7 @@ function App.RenderInspector(e)
 	App.InspAbil = {}
 	for i, a in ipairs(AB.List(e.Obj)) do
 		local v = U.KV(st, a.Name, "", 10 + i)
-		table.insert(App.InspAbil, { Label = v, Ab = a.Ab, Auto = a.Auto })
+		table.insert(App.InspAbil, { Label = v, Ab = a.Ab })
 	end
 	App.UpdateInspStats(e)
 	local info = U.Panel(App.InspScroll, 6, 2, 14)
@@ -10353,10 +10596,7 @@ function App.UpdateInspStats(e)
 		App.InspHp.Text = "–"
 	end
 	for _, x in ipairs(App.InspAbil or {}) do
-		if not x.Auto then
-			x.Label.Text = "needs aiming"
-			x.Label.TextColor3 = T.Muted
-		elseif AB.Ready(x.Ab) then
+		if AB.Ready(x.Ab) then
 			x.Label.Text = "ready"
 			x.Label.TextColor3 = T.Good
 		else
@@ -10565,7 +10805,7 @@ do
 	-- which towers: by type (saved), and single towers switched off this match
 	local ch = U.Panel(sc, 3, 6)
 	local chSec, cslot = U.Section(ch, "Choose which towers", 0, true,
-		"Switch a tower type off and it's never put back (saved for every match). For a single tower, open it on the Towers page and switch off Replace this tower (this match only). Min money per type is on the Loadout page.")
+		"Switch a tower type off and it's never put back (saved for every match). For a single tower, open it on the My towers tab and switch off Replace this tower (this match only). Min money per type is on the Loadout tab.")
 	U.Button(cslot, "Min money", "ghost", function() App.Go("Loadout") end, nil, 1)
 	U.Button(cslot, "All off", "ghost", function()
 		for _, n in ipairs(AR.Loadout) do AR.SetAllowed(n, false) end
@@ -10796,273 +11036,431 @@ end
 --// PAGE: ABILITIES
 --// ==========================================================
 App.Boot.Step("Charging abilities", 0.74)
-App.PB = App.ScrollPage("Abilities", "Abilities", "Fires your towers' abilities the moment they're ready.")
+-- a row of choices that goes on to the next line when it's full. items: { { Text, On, Do } }
+function App.Chips(parent, order, label, items, labelW)
+	local f = U.Frame({ Parent = parent, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order })
+	local l = U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+	pcall(function() l.Wraps = true end)
+	l.Parent = f
+	if label then U.Text({ Parent = f, Text = label, Font = T.Bold, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(labelW or (U.TextWidth(label, 12, T.Bold) + 6), 30), LayoutOrder = 0 }) end
+	for i, x in ipairs(items) do U.Button(f, x[1], x[2] and "primary" or "ghost", x[3], nil, i) end
+	return f
+end
+-- "label  -  5  +" on a row that's there already
+function App.StepBox(row, order, label, text, step, big)
+	U.Text({ Parent = row, Text = label, Font = T.Bold, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(U.TextWidth(label, 12, T.Bold) + 6, 30), LayoutOrder = order })
+	U.Button(row, "-", "ghost", function() step(-1) end, 30, order + 1)
+	U.Text({ Parent = row, Text = text, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(math.max(34, U.TextWidth(text, 13, T.Bold) + 8), 30), LayoutOrder = order + 2 })
+	U.Button(row, "+", "ghost", function() step(1) end, 30, order + 3)
+	if big then U.Button(row, "+10", "ghost", function() step(10) end, 44, order + 4) end
+end
+App.PB = App.ScrollPage("Abilities", "Abilities", "Every ability your towers have, and which ones Wspr uses for you.")
 do
 	local sc = App.PB.Scroll
 	local hero = U.Panel(sc, 1, 10)
-	local _, slot = U.OptionRow(hero, "Use abilities automatically", "Uses each ability as soon as it's off cooldown and you can afford it.", 1, 44)
+	local _, slot = U.OptionRow(hero, "Use abilities automatically", "Uses each ability that's switched on below as soon as it's ready and you can afford it. Ones that need a spot are aimed at the enemies.", 1, 44)
 	App.BindSwitch("AutoAbility", (U.Switch(slot, Cfg.AutoAbility, function(v) App.SetOption("AutoAbility", v, true) end)))
 	App.OptionSwitch(hero, "Chain the same ability", "Towers with the same ability take turns over its cooldown, so the effect never drops.", "ChainAbilities", 2)
-	App.ABCount = U.Text({ Parent = hero, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 3 })
-	App.OptionSwitch(hero, "Ability hotbar", "Your abilities with a key, at the bottom of the screen: cooldowns, how many are ready, click to use. Drag it by its handle.", "AbilityBar", 4)
-	local list = U.Panel(sc, 2, 4)
-	U.Section(list, "Your towers' abilities", 0, nil, "Set key, then press a key: in a match it uses that ability right away, no tower to click. One: the next tower that's ready; All: every ready one. An ability you aim starts the game's own aiming, then you click the spot. Backspace clears a key.")
+	App.OptionSwitch(hero, "Ability hotbar", "Your abilities with a key, at the bottom of the screen: cooldowns, how many are ready, click to use. Drag it by its handle.", "AbilityBar", 3)
+	App.ABCount = U.Text({ Parent = hero, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4 })
+	local list = U.Panel(sc, 2, 10)
+	U.Section(list, "Your towers' abilities", 0, nil, "Wspr reads these from your towers, and keeps them for the next match. Aimed at enemies: switch it on and pick where it goes: the biggest crowd, the first or strongest enemy, or the spot you used last. Aimed at a tower (a Medic's Uber): pick the towers it goes on, first pick first. Set key, then press a key: it uses that ability right away. One: the next tower that's ready; All: every ready one. With Wspr's aiming off, the key starts the game's own aiming. Backspace clears a key.")
 	App.ABList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
-	U.List(Enum.FillDirection.Vertical, 4).Parent = App.ABList
+	U.List(Enum.FillDirection.Vertical, 16).Parent = App.ABList
 	App.ABRows, App.ABSig = {}, nil
 end
-function App.RenderAbilities(groups)
-	for _, x in ipairs(App.ABRows) do x.Row:Destroy() end
-	App.ABRows = {}
-	if #groups == 0 then
-		local f = U.Empty(App.ABList, "No abilities yet", "None of your towers have an ability right now.", 1, 92)
-		table.insert(App.ABRows, { Row = f })
-		return
-	end
-	for i, g in ipairs(groups) do
-		local r = U.Frame({ Parent = App.ABList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = i })
-		U.Corner(10).Parent = r
-		U.HoverBorder(r)
-		App.TowerIcon(r, g.Tower, 30, { Position = UDim2.new(0, 10, 0.5, -15) })
-		U.Text({ Parent = r, Text = g.Name, Font = T.Bold, TextSize = 13, TextColor3 = g.Auto and T.Text or T.Sub, Position = UDim2.fromOffset(50, 7), Size = UDim2.new(1, -370, 0, 17) })
-		local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(50, 25), Size = UDim2.new(1, -370, 0, 15) })
-		local right = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(330, 30) })
-		U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
-		local pill = U.Pill(right, "", T.Sub, 1)
-		do
-			local key = g.Key
-			local b = AB.BindOf(key)
-			local kb
-			kb = U.Button(right, b and ("Key  " .. AB.KeyShort(b.K)) or "Set key", b and "primary" or nil, function()
-				if App.ABBind and App.ABBind.Key == key then
-					App.ABBind = nil
-					App.ABSig = nil
-					pcall(App.PageUpdate.Abilities)
-					return
-				end
-				App.ABBind = { Key = key, At = os.clock() }
-				kb.Text = "Press a key"
-				App.Flash("Press the key for " .. g.Name .. " (Esc cancels, Backspace clears)", T.Accent)
-			end, 92, 5)
-			U.Button(right, (b and b.All) and "All" or "One", "ghost", function()
+App.AB_KINDS = {
+	auto = { "Used when it's ready", "Good" }, ground = { "Aimed at enemies", "Info" }, path = { "Aimed at enemies, on the path", "Info" }, line = { "Aimed along a line of enemies", "Info" },
+	enemy = { "Aimed at one enemy", "Info" }, tower = { "Aimed at a tower", "Violet" }, move = { "Moves the tower: yours to use", "Muted" }, turn = { "Turns the tower: yours to use", "Muted" },
+	drive = { "You steer it yourself", "Muted" },
+}
+function App.ABDraw()
+	App.ABSig = nil
+	pcall(App.PageUpdate.Abilities)
+end
+-- one ability of a tower: x = { Name, Key, Kind, G }
+function App.ABBlock(parent, order, t, x)
+	local key, kind = x.Key, x.Kind
+	local spot, rule = AB.SPOT[kind] and AB.SpotRule(key) or nil, kind == "tower" and AB.AimRules()[key] or nil
+	local on
+	if kind == "auto" then on = AB.Allowed(key) elseif spot then on = spot.On elseif kind == "tower" then on = rule ~= nil and rule.On end
+	local r = U.Frame({ Parent = parent, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order })
+	U.Corner(10).Parent = r
+	U.Pad(8, 12, 10, 12).Parent = r
+	U.List(Enum.FillDirection.Vertical, 6).Parent = r
+	U.HoverBorder(r)
+	local top = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 1 })
+	U.Text({ Parent = top, Text = x.Name, Font = T.Bold, TextSize = 13, TextColor3 = on == nil and T.Sub or T.Text, Size = UDim2.new(1, -300, 1, 0) })
+	local right = U.Frame({ Parent = top, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(300, 30) })
+	U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+	local pill = U.Pill(right, "", T.Sub, 1)
+	do
+		local b = AB.BindOf(key)
+		local kb
+		kb = U.Button(right, b and ("Key  " .. AB.KeyShort(b.K)) or "Set key", b and "primary" or nil, function()
+			if App.ABBind and App.ABBind.Key == key then
+				App.ABBind = nil
+				App.ABDraw()
+				return
+			end
+			App.ABBind = { Key = key, At = os.clock() }
+			kb.Text = "Press a key"
+			App.Flash("Press the key for " .. x.Name .. " (Esc cancels, Backspace clears)", T.Accent)
+		end, 92, 5)
+		if b then
+			U.Button(right, b.All and "All" or "One", "ghost", function()
 				local cur = AB.BindOf(key)
-				if not cur then App.Flash("Set a key first", T.Sub) return end
+				if not cur then return end
 				AB.SetBind(key, cur.K, not cur.All)
-				App.ABSig = nil
-				pcall(App.PageUpdate.Abilities)
-				App.Flash(g.Name .. ": " .. (cur.All and "one tower per press (the next one that's ready)" or "every ready tower at once"), T.Good)
+				App.ABDraw()
+				App.Flash(x.Name .. ": " .. (cur.All and "one tower per press (the next one that's ready)" or "every ready tower at once"), T.Good)
 			end, 44, 6)
 		end
-		if g.Auto then
-			local key = g.Key
-			U.Switch(right, AB.Allowed(key), function(v)
+	end
+	if on ~= nil then
+		local _, sw = U.Switch(right, on, function(v)
+			if kind == "auto" then
 				AB.SetAllowed(key, v)
-				App.Flash(g.Name .. (v and " will be used automatically" or " won't be used automatically"), v and T.Good or T.Sub)
-			end)
+				App.Flash(x.Name .. (v and " will be used automatically" or " won't be used automatically"), v and T.Good or T.Sub)
+			elseif spot then
+				AB.SetSpot(key, "On", v)
+				App.Flash(x.Name .. (v and (": Wspr aims it at " .. AB.SpotName(spot.Aim)) or ": you aim it yourself"), v and T.Good or T.Sub)
+			else
+				AB.Rule(key).On = v
+				Store.Save()
+				App.Flash(x.Name .. (v and " goes on the towers you pick" or ": you use it yourself"), v and T.Good or T.Sub)
+			end
+			App.ABDraw()
+		end)
+		sw.LayoutOrder = 9
+	end
+	local sub = U.Text({ Parent = r, Text = "", RichText = true, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
+	local function wave(row, n, cur, set)
+		App.StepBox(row, n, "From wave", cur > 0 and tostring(cur) or "any", function(d) set(math.clamp(cur + d, 0, 200)) App.ABDraw() end, true)
+	end
+	if spot and on then
+		local items = {}
+		for _, s in ipairs(AB.SPOTS) do
+			table.insert(items, { s[2], spot.Aim == s[1], function()
+				AB.SetSpot(key, "Aim", s[1])
+				App.ABDraw()
+				App.Flash(x.Name .. " goes on " .. s[3] .. ((s[1] == "mine" and not AB.MySpot[key]) and ". Use it once yourself so Wspr knows where" or ""), T.Good)
+			end })
 		end
-		table.insert(App.ABRows, { Row = r, Sub = sub, Pill = pill, Key = g.Key })
+		App.Chips(r, 3, "Aim at", items, 48)
+		local row = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 4 })
+		U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = row
+		if spot.Aim == "crowd" or spot.Aim == "mine" then
+			local min = math.max(tonumber(spot.Min) or 1, 1)
+			App.StepBox(row, 1, "Enemies together, at least", tostring(min), function(d) AB.SetSpot(key, "Min", math.clamp(min + d, 1, 50)) App.ABDraw() end)
+			U.Frame({ Parent = row, Size = UDim2.fromOffset(14, 1), LayoutOrder = 9 })
+		end
+		wave(row, 10, tonumber(spot.Wave) or 0, function(v) AB.SetSpot(key, "Wave", v) end)
+	elseif kind == "tower" and (on or (AB.AimTeach and AB.AimTeach.Key == key)) then
+		rule = AB.Rule(key)
+		local call, teaching = AB.AimCalls()[key], AB.AimTeach and AB.AimTeach.Key == key
+		if not call or Cfg.DevMode then
+			local row = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = 3 })
+			local txt = teaching and "Watching: use it by hand on any tower now." or (call and "Learned " .. (call.Learned or "") .. "." or "Use it once by hand on any tower: Wspr sees how it's sent.")
+			U.Text({ Parent = row, Text = txt, Font = T.Regular, TextSize = 12, TextColor3 = teaching and T.Accent or (call and T.Good or T.Warn), TextWrapped = true, Size = UDim2.new(1, -100, 1, 0) })
+			local b = U.Button(row, teaching and "Cancel" or (call and "Relearn" or "Learn"), "ghost", function()
+				if teaching then
+					AB.StopAimTeach()
+				else
+					local ok, why = AB.StartAimTeach({ Key = key, Tower = t.Name })
+					App.Flash(ok and ("Use " .. x.Name .. " by hand on any tower now (60s)") or ("Can't learn now: " .. tostring(why)), ok and T.Accent or T.Warn)
+				end
+				App.ABDraw()
+			end, 88)
+			b.AnchorPoint, b.Position = Vector2.new(1, 0.5), UDim2.new(1, 0, 0.5, 0)
+		end
+		-- the towers it goes on: click to add (it gets the next number) or take off
+		local items, shown = {}, {}
+		for pass = 1, 2 do
+			for _, n in ipairs(pass == 1 and rule.Targets or App.UQGroupTypes()) do
+				local k = AR.Key(n)
+				if not shown[k] then
+					shown[k] = true
+					local at
+					for j, y in ipairs(rule.Targets) do if AR.Key(y) == k then at = j break end end
+					table.insert(items, { at and (at .. "   " .. n) or n, at ~= nil, function()
+						if at then table.remove(rule.Targets, at) else table.insert(rule.Targets, n) end
+						Store.Save()
+						App.ABDraw()
+					end })
+				end
+			end
+		end
+		App.Chips(r, 4, "Goes on", items, 58)
+		local row = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 5 })
+		U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = row
+		wave(row, 1, tonumber(rule.Wave) or 0, function(v) rule.Wave = v Store.Save() end)
+	end
+	table.insert(App.ABRows, { Row = r, Sub = sub, Pill = pill, Key = key, Kind = kind })
+end
+function App.RenderAbilities(towers)
+	for _, c in ipairs(App.ABList:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+	App.ABRows, App.ABHeads = {}, {}
+	if #towers == 0 then
+		U.Empty(App.ABList, "No abilities yet", "Place a tower that has one (a Medic, EDJ, Hangar...) and it shows here with everything it can do.", 1, 92)
+		return
+	end
+	for i, t in ipairs(towers) do
+		local f = U.Frame({ Parent = App.ABList, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = i })
+		U.List(Enum.FillDirection.Vertical, 6).Parent = f
+		local head = U.Frame({ Parent = f, Size = UDim2.new(1, 0, 0, 36), LayoutOrder = 0 })
+		App.TowerIcon(head, t.Name, 34, { Position = UDim2.fromOffset(0, 1) }, t.Placed == 0)
+		U.Text({ Parent = head, Text = t.Name, Font = T.Black, TextSize = 14, TextColor3 = T.Text, Position = UDim2.fromOffset(44, 1), Size = UDim2.new(1, -44, 0, 18) })
+		local info = U.Text({ Parent = head, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(44, 19), Size = UDim2.new(1, -44, 0, 15) })
+		local always, n = {}, 0
+		for j, x in ipairs(t.Abs) do
+			if x.Kind == "passive" then table.insert(always, x.Name) else
+				n += 1
+				App.ABBlock(f, j, t, x)
+			end
+		end
+		if #always > 0 then
+			U.Text({ Parent = f, Text = "Always on by itself: " .. table.concat(always, ", "), Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y,
+				Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 99 })
+		end
+		App.ABHeads[AR.Key(t.Name)] = { Info = info, N = n }
 	end
 end
+-- the line under an ability: what kind it is, how many towers, what it costs, what it's doing now
+function App.ABLine(x, g)
+	local k = App.AB_KINDS[x.Kind] or App.AB_KINDS.auto
+	local bits = { '<font color="' .. T.Hex(T[k[2]]) .. '">' .. k[1] .. "</font>" }
+	local rule = AB.SPOT[x.Kind] and AB.SpotRule(x.Key)
+	if not g then
+		table.insert(bits, (rule and rule.On) and ("goes on " .. AB.SpotName(rule.Aim) .. " once it's placed") or "not placed, or not at that level yet")
+		return table.concat(bits, "  ·  ")
+	end
+	local cd, gap = AB.FullCooldown(g), g.Auto and AB.ChainGap(g)
+	if #g.Items > 1 then table.insert(bits, U.Plural(#g.Items, "tower")) end
+	if cd > 0 then table.insert(bits, math.ceil(cd) .. "s cooldown" .. (gap and (", one every " .. math.ceil(gap) .. "s") or "")) elseif gap then table.insert(bits, "taking turns") end
+	local cost = g.Items[1] and AB.InfoAt[g.Items[1]] and AB.InfoAt[g.Items[1]].Cost
+	if cost then table.insert(bits, "$" .. U.Short(cost) .. " each time") end
+	if rule and rule.On then
+		local n = AB.SpotGone[x.Key] or 0
+		if n > 0 then table.insert(bits, "aimed " .. n .. (n == 1 and " time" or " times")) end
+		local why = Cfg.AutoAbility and (AB.SpotWhy[x.Key] or AB.SpotHit[x.Key]) or (not Cfg.AutoAbility and "waiting for the switch at the top" or nil)
+		if why then table.insert(bits, '<font color="' .. T.Hex(AB.SpotBad[x.Key] and T.Bad or T.Text) .. '">' .. U.Esc(why) .. "</font>") end
+	elseif x.Kind == "tower" then
+		local r = AB.AimRules()[x.Key]
+		if r and r.On then
+			local from = tonumber(r.Wave) or 0
+			local txt = (#r.Targets == 0 and "pick the towers it goes on") or (not AB.AimCalls()[x.Key] and "not learned yet")
+				or (from > (tonumber((App.Data or {}).Wave) or 0) and ("waiting for wave " .. from)) or ("goes on " .. table.concat(r.Targets, ", then "))
+			table.insert(bits, U.Esc(txt) .. ((AB.AimDone[x.Key] or 0) > 0 and ("  ·  used " .. AB.AimDone[x.Key] .. "x") or ""))
+		end
+	end
+	return table.concat(bits, "  ·  ")
+end
 App.PageUpdate.Abilities = function()
-	local groups = AB.Collect()
-	local keys = {}
-	for _, g in ipairs(groups) do
-		local b = AB.BindOf(g.Key)
-		table.insert(keys, g.Key .. (g.Auto and "+" or "-") .. (b and (b.K .. (b.All and "a" or "")) or ""))
+	local towers = AB.Towers()
+	local keys = { tostring(AB.AimTeach and AB.AimTeach.Key), tostring(Cfg.DevMode), table.concat(App.UQGroupTypes(), ",") }
+	for _, t in ipairs(towers) do
+		table.insert(keys, t.Name .. (t.Placed > 0 and "*" or ""))
+		for _, x in ipairs(t.Abs) do
+			local b = AB.BindOf(x.Key)
+			table.insert(keys, x.Key .. ":" .. x.Kind .. ":" .. (b and (b.K .. (b.All and "a" or "")) or "") .. ":" .. tostring(AB.AimCalls()[x.Key] ~= nil))
+		end
 	end
 	local sig = table.concat(keys, "|")
 	if sig ~= App.ABSig then
 		App.ABSig = sig
-		App.RenderAbilities(groups)
+		App.RenderAbilities(towers)
 	end
-	local byKey = {}
-	for _, g in ipairs(groups) do byKey[g.Key] = g end
-	for _, x in ipairs(App.ABRows) do
-		local g = x.Key and byKey[x.Key]
-		if g and x.Sub then
-			local gap = g.Auto and AB.ChainGap(g)
-			x.Sub.Text = g.Tower .. "  ·  " .. U.Plural(#g.Items, "tower")
-				.. (gap and (AB.FullCd[g.Key] or 0) > 0 and ("  ·  chained, one every " .. math.ceil(gap) .. "s") or (gap and "  ·  chained" or ""))
-			local st, col = App.AbilityState(g)
-			U.SetPill(x.Pill, st, col)
+	local groups = {}
+	for _, t in ipairs(towers) do
+		local h = App.ABHeads and App.ABHeads[AR.Key(t.Name)]
+		if h then
+			local txt = (t.Placed > 0 and (t.Placed .. " placed") or "not placed yet") .. "  ·  " .. U.Plural(h.N, "ability", "abilities")
+			if h.Info.Text ~= txt then h.Info.Text = txt end
 		end
+		for _, x in ipairs(t.Abs) do groups[x.Key] = x.G end
 	end
-	local any, ready, soon = App.NextAbility()
-	local nextTxt = (any and soon < math.huge and soon > 0 and ready == 0) and ("  ·  next ready in " .. math.ceil(soon) .. "s") or (ready > 0 and ("  ·  " .. ready .. " ready now") or "")
-	App.ABCount.Text = AB.Used .. " used this session" .. (Cfg.AutoAbility and nextTxt or "")
-	App.ARuleUpdate(groups)
+	for _, x in ipairs(App.ABRows) do
+		local g = groups[x.Key]
+		local txt = App.ABLine(x, g)
+		if x.Sub.Text ~= txt then x.Sub.Text = txt end
+		x.Pill.Visible = g ~= nil
+		if g then U.SetPill(x.Pill, App.AbilityState(g)) end
+	end
+	local any, ready, soon, all = App.NextAbility()
+	local bits, aimed = { AB.Used .. " used this session" }, false
+	if Cfg.AutoAbility then
+		if ready > 0 then table.insert(bits, ready .. " ready now") elseif any and soon < math.huge and soon > 0 then table.insert(bits, "next ready in " .. math.ceil(soon) .. "s") end
+	end
+	for _, g in ipairs(all) do aimed = aimed or (AB.SPOT[g.Kind] and AB.SpotRule(g.Key).On) end
+	if aimed and not Live.Lobby then
+		local n = #AB.Foes()
+		table.insert(bits, AB.FoeFrom and (U.Plural(n, "enemy", "enemies") .. " on the map") or "still looking for the enemies")
+	end
+	App.ABCount.Text = table.concat(bits, "  ·  ")
 end
-
--- ---------- ability rules (an ability you aim at a tower: a Medic's Uber) ----------
 do
 	local c, slot, st = App.TeachCard(30, "Aimed abilities",
-		"Abilities you aim at a tower, like a Medic's Uber, so a rule can use them on the right tower.",
-		"On the Abilities page, under Ability rules: press Learn (Relearn once learned) and use the ability by hand on any tower.")
+		"Abilities you aim at a tower, like a Medic's Uber, so Wspr can use them on the right tower. Ones aimed at the enemies need no teaching.",
+		"Just use it once by hand on any tower: Wspr sees how it's sent. Or press Learn on the Abilities tab, next to an ability that's switched on, and use it then.")
 	App.TeachAim = st
 	U.Button(slot, "Open Abilities", "ghost", function() App.Go("Abilities") end, nil, 1)
 end
+
+--// ==========================================================
+--// PAGE: TARGETING (which enemies each tower goes for)
+--// ==========================================================
+App.PG = App.ScrollPage("Targeting", "Targeting", "Pick a tower and what it goes for. Wspr sets it on every one you place.")
 do
-	local p = U.Panel(App.PB.Scroll, 3, 8)
-	U.Section(p, "Ability rules", 0, nil, "For an ability you aim at a tower, like a Medic's Uber. Press Learn and use it once by hand on any tower. Then pick the towers it goes on, first pick first (1 Phaser, 2 Refractor), and switch the rule on: it's used the moment it's ready, from the wave you set, on the nearest tower of the first kind you have. Its key works once it's learned: it goes on the rule's towers in your order; with none picked or none free, point your mouse at a tower and press it.")
-	App.ARuleList = U.Frame({ Parent = p, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
-	U.List(Enum.FillDirection.Vertical, 6).Parent = App.ARuleList
-	App.ARuleRows, App.ARuleSig = {}, nil
+	local hero = U.Panel(App.PG.Scroll, 1, 10)
+	App.OptionSwitch(hero, "Set targeting automatically", "A second after a tower is placed it goes on what you picked for it. Change one by hand in the game and Wspr leaves that one alone.", "AimAuto", 1, function() App.TGDraw() end)
+	App.TGCount = U.Text({ Parent = hero, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
+	local p = U.Panel(App.PG.Scroll, 2, 10)
+	U.Section(p, "Your towers", 0, nil, "The choices come from the game, so a tower with its own kinds of targeting shows those. As it is: Wspr doesn't touch it. One by one: put a single tower on something else, for this match. A guide with auto upgrade on sets the targeting of its own towers, and auto-replace gives a tower that died its targeting back.")
+	App.TGList = U.Frame({ Parent = p, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
+	U.List(Enum.FillDirection.Vertical, 8).Parent = App.TGList
+	App.TGRows, App.TGOpen, App.TGSig = {}, {}, nil
 end
--- the abilities to show: ones you aim at a tower, and any with a rule or a learned call saved
-function App.AimGroups(groups)
-	local out, seen = {}, {}
-	local aimed = {}
-	for _, g in ipairs(groups) do
-		if not g.Auto then
-			table.insert(aimed, g)
-			local ab = g.Items[1]
-			if ab and rawget(ab, "IsManualAimAtTower") then seen[g.Key] = true table.insert(out, { Key = g.Key, Tower = g.Tower, Name = g.Name, G = g }) end
-		end
+function App.TGDraw()
+	App.TGSig = nil
+	pcall(App.PageUpdate.Targeting)
+end
+-- the choices as buttons: first the "nothing" one, then the tower's own list
+function App.TGChips(parent, order, name, none, cur, pick, hand)
+	local items = { { none, cur == nil and not hand, function() pick(nil) end } }   -- hand: it's on what you (or the guide) set, no button is lit
+	for _, c in ipairs(AB.TG.Choices(name)) do
+		table.insert(items, { c.Text, cur ~= nil and AR.Key(cur) == AR.Key(c.Name), function() pick(c.Name) end })
 	end
-	-- the game didn't say which ones aim at a tower: show every aimed one
-	if #out == 0 then
-		for _, g in ipairs(aimed) do seen[g.Key] = true table.insert(out, { Key = g.Key, Tower = g.Tower, Name = g.Name, G = g }) end
-	end
-	local saved = {}
-	for k, r in pairs(AB.AimRules()) do if r.On or #(r.Targets or {}) > 0 then saved[k] = true end end
-	for k in pairs(AB.AimCalls()) do saved[k] = true end
-	for k in pairs(saved) do
-		if not seen[k] and App.IsEquipped(string.match(k, "^(.-)%s*·") or k) then
-			seen[k] = true
-			table.insert(out, { Key = k, Tower = string.match(k, "^(.-)%s*·") or k, Name = string.match(k, "·%s*(.+)$") or k })
-		end
-	end
-	table.sort(out, function(a, b) return a.Key < b.Key end)
+	return App.Chips(parent, order, nil, items)
+end
+-- your placed towers of a kind, oldest first
+function App.TGPlaced(name)
+	local out, k = {}, AR.Key(name)
+	for _, e in ipairs(Reg.List) do if e.Mine and e.Hash ~= nil and e.Name and AR.Key(e.Name) == k then table.insert(out, e) end end
+	table.sort(out, function(a, b)
+		local x, y = tonumber(a.Hash), tonumber(b.Hash)
+		if x and y then return x < y end
+		return tostring(a.Hash) < tostring(b.Hash)
+	end)
 	return out
 end
-function App.ARuleRender(list)
-	for _, x in ipairs(App.ARuleRows) do x.Row:Destroy() end
-	App.ARuleRows = {}
-	if #list == 0 then
-		local f = U.Empty(App.ARuleList, "No aimed abilities yet", "Place a tower with an ability you aim at a tower (a Medic) and it shows here.", 1, 92)
-		table.insert(App.ARuleRows, { Row = f })
+function App.TGRender(types)
+	for _, c in ipairs(App.TGList:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+	App.TGRows = {}
+	if #types == 0 then
+		U.Empty(App.TGList, "No towers yet", "Your equipped towers show here once a match has started.", 1, 92)
 		return
 	end
-	local types = App.UQGroupTypes()
-	for i, a in ipairs(list) do
-		local key = a.Key
-		local rule = AB.Rule(key)
-		local call = AB.AimCalls()[key]
-		local teaching = AB.AimTeach and AB.AimTeach.Key == key
-		local r = U.Frame({ Parent = App.ARuleList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = i })
+	for i, name in ipairs(types) do
+		local k = AR.Key(name)
+		local pick = AB.TG.Picks()[k]
+		local placed = App.TGPlaced(name)
+		local r = U.Frame({ Parent = App.TGList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = i })
 		U.Corner(10).Parent = r
-		U.Pad(10).Parent = r
+		U.Pad(10, 12, 10, 12).Parent = r
 		U.List(Enum.FillDirection.Vertical, 8).Parent = r
-		U.Stroke((rule.On and call) and 0.55 or 1, T.Violet).Parent = r
-		-- top: icon, name, what it knows; Learn and the switch on the right
-		local top = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = 1 })
-		App.TowerIcon(top, a.Tower, 30, { Position = UDim2.new(0, 0, 0.5, -15) })
-		U.Text({ Parent = top, Text = a.Name .. "  ·  " .. a.Tower, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(40, 0), Size = UDim2.new(1, -230, 0, 17) })
-		local status, scol
-		if teaching then status, scol = "Watching: use it by hand on any tower now", T.Accent
-		elseif call then status, scol = "Learned" .. (call.Learned and (" " .. call.Learned) or "") .. "  ·  " .. (string.match(call.Remote, "([^%.]+)$") or call.Remote), T.Good
-		else status, scol = "Not learned yet: press Learn, then use it once by hand", T.Warn end
-		U.Text({ Parent = top, Text = status, Font = T.Regular, TextSize = 12, TextColor3 = scol, Position = UDim2.fromOffset(40, 17), Size = UDim2.new(1, -230, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })
-		local right = U.Frame({ Parent = top, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(180, 30) })
-		U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
-		local learnB = U.Button(right, teaching and "Cancel" or (call and "Relearn" or "Learn"), (teaching or call) and "ghost" or "primary", function()
-			if teaching then
-				AB.StopAimTeach()
-				App.Flash("Stopped learning", T.Sub)
-			else
-				local g = a.G or { Key = key, Tower = a.Tower }
-				local ok, why = AB.StartAimTeach(g)
-				if not ok then App.Flash("Can't learn now: " .. tostring(why), T.Warn) return end
-				App.Flash("Use " .. a.Name .. " by hand on any tower now (60s)", T.Accent)
-			end
-			App.ARuleSig = nil
-		end, 78, 1)
-		learnB.Visible = teaching or not call or Cfg.DevMode
-		local _, sw = U.Switch(right, rule.On, function(v)
-			if v and not call then App.Flash("Learn it first: press Learn and use it once by hand", T.Warn) end
-			if v and #rule.Targets == 0 then App.Flash("Pick the towers it goes on", T.Warn) end
-			rule.On = v
-			Store.Save()
-			App.ARuleSig = nil
-			if v and call and #rule.Targets > 0 then App.Flash(a.Name .. " goes on " .. table.concat(rule.Targets, ", then ") .. " when it's ready", T.Good) end
+		U.HoverBorder(r)
+		local top = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 36), LayoutOrder = 1 })
+		App.TowerIcon(top, name, 34, { Position = UDim2.fromOffset(0, 1) }, #placed == 0)
+		U.Text({ Parent = top, Text = name, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(44, 1), Size = UDim2.new(1, -270, 0, 17) })
+		local sub = U.Text({ Parent = top, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(44, 19), Size = UDim2.new(1, -44, 0, 15) })
+		local right = U.Frame({ Parent = top, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(220, 30) })
+		U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+		local again = U.Button(right, "Set again", "ghost", function()
+			AB.TG.Set(name, (AB.TG.Picks()[k] or {}).To)
+			App.TGDraw()
+			App.Flash("Every " .. name .. " goes back on what you picked", T.Good)
+		end, 84, 1)
+		again.Visible = false
+		if #placed > 0 then
+			U.Button(right, App.TGOpen[k] and "Fold up" or "One by one", "ghost", function()
+				App.TGOpen[k] = not App.TGOpen[k] or nil
+				App.TGDraw()
+			end, 96, 2)
+			sub.Size = UDim2.new(1, -270, 0, 15)
+		end
+		App.TGChips(r, 2, name, "As it is", pick and pick.To, function(to)
+			AB.TG.Set(name, to)
+			App.TGDraw()
+			App.Flash(to and (name .. " goes for: " .. SR.Spaced(to) .. (Cfg.AimAuto and "" or ". Switch it on at the top")) or (name .. ": Wspr leaves its targeting alone"), to and T.Good or T.Sub)
 		end)
-		sw.LayoutOrder = 2
-		-- the towers it goes on: click to add (it gets the next number) or take off
-		local chips = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
-		local cl = U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
-		pcall(function() cl.Wraps = true end)
-		cl.Parent = chips
-		U.Text({ Parent = chips, Text = "Goes on", Font = T.Bold, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(58, 30), LayoutOrder = 0 })
-		local shown = {}
-		local all = {}
-		for _, n in ipairs(rule.Targets) do table.insert(all, n) end
-		for _, n in ipairs(types) do table.insert(all, n) end
-		for _, n in ipairs(all) do
-			local k = AR.Key(n)
-			if not shown[k] then
-				shown[k] = true
-				local at
-				for j, t in ipairs(rule.Targets) do if AR.Key(t) == k then at = j break end end
-				U.Button(chips, at and (at .. "   " .. n) or n, at and "primary" or "ghost", function()
-					local cur
-					for j, t in ipairs(rule.Targets) do if AR.Key(t) == k then cur = j break end end
-					if cur then table.remove(rule.Targets, cur) else table.insert(rule.Targets, n) end
-					Store.Save()
-					App.ARuleSig = nil
-				end, nil, at or (100 + #shown))
+		local row = { Name = name, Sub = sub, Again = again, Ones = {} }
+		table.insert(App.TGRows, row)
+		if App.TGOpen[k] then
+			for j, e in ipairs(placed) do
+				local h = tostring(e.Hash)
+				local o = U.Frame({ Parent = r, BackgroundColor3 = T.White, BackgroundTransparency = 0.96, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 10 + j })
+				U.Corner(8).Parent = o
+				U.Pad(8, 10, 8, 10).Parent = o
+				U.List(Enum.FillDirection.Vertical, 6).Parent = o
+				local head = U.Frame({ Parent = o, Size = UDim2.new(1, 0, 0, 26), LayoutOrder = 1 })
+				local line = U.Text({ Parent = head, Text = "", Font = T.Font, TextSize = 12, TextColor3 = T.Text, Size = UDim2.new(1, -90, 1, 0) })
+				local show = U.Button(head, "Show me", "ghost", function()
+					local now = AR.FindByHash(h)
+					if now and now.M then App.Focus(now.M) end
+				end, 82)
+				show.AnchorPoint, show.Position, show.Size = Vector2.new(1, 0), UDim2.new(1, 0, 0, 0), UDim2.fromOffset(82, 26)
+				App.TGChips(o, 2, name, "Like the rest", AB.TG.One[h], function(to)
+					AB.TG.SetOne(h, to)
+					App.TGDraw()
+					App.Flash(name .. " #" .. j .. (to and (" goes for: " .. SR.Spaced(to) .. " (this match)") or " is like the rest again"), T.Good)
+				end, AB.TG.Hand[h])
+				table.insert(row.Ones, { H = h, J = j, Line = line })
 			end
 		end
-		-- from wave
-		local wrow = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
-		U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = wrow
-		U.Text({ Parent = wrow, Text = "From wave", Font = T.Bold, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(70, 30), LayoutOrder = 0 })
-		local function setWave(d)
-			rule.Wave = math.clamp((tonumber(rule.Wave) or 0) + d, 0, 200)
-			Store.Save()
-			App.ARuleSig = nil
-		end
-		U.Button(wrow, "-", "ghost", function() setWave(-1) end, 30, 1)
-		U.Text({ Parent = wrow, Text = (tonumber(rule.Wave) or 0) > 0 and tostring(rule.Wave) or "any", Font = T.Bold, TextSize = 13, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(40, 30), LayoutOrder = 2 })
-		U.Button(wrow, "+", "ghost", function() setWave(1) end, 30, 3)
-		U.Button(wrow, "+10", "ghost", function() setWave(10) end, 44, 4)
-		local note = U.Text({ Parent = wrow, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(260, 30), LayoutOrder = 5 })
-		table.insert(App.ARuleRows, { Row = r, Key = key, Note = note })
 	end
 end
-function App.ARuleUpdate(groups)
-	local list = App.AimGroups(groups)
-	local parts = { tostring(AB.AimTeach and AB.AimTeach.Key), table.concat(App.UQGroupTypes(), ",") }
-	for _, a in ipairs(list) do
-		local rule = AB.AimRules()[a.Key] or {}
-		local call = AB.AimCalls()[a.Key]
-		table.insert(parts, a.Key .. ":" .. tostring(rule.On) .. ":" .. table.concat(rule.Targets or {}, ",") .. ":" .. tostring(rule.Wave)
-			.. ":" .. tostring(call and call.Learned or call ~= nil))
+App.PageUpdate.Targeting = function()
+	local types = App.UQGroupTypes()
+	local keys = {}
+	for _, n in ipairs(types) do
+		local placed, p = App.TGPlaced(n), AB.TG.Picks()[AR.Key(n)]
+		local s = n .. ":" .. tostring(p and p.To) .. ":" .. #AB.TG.Choices(n) .. ":" .. (#placed > 0 and "y" or "")
+		if App.TGOpen[AR.Key(n)] then for _, e in ipairs(placed) do s = s .. "," .. tostring(e.Hash) .. tostring(AB.TG.One[tostring(e.Hash)]) .. (AB.TG.Hand[tostring(e.Hash)] and "h" or "") end end
+		table.insert(keys, s)
 	end
-	local sig = table.concat(parts, "|")
-	if sig ~= App.ARuleSig then
-		App.ARuleSig = sig
-		App.ARuleRender(list)
+	local sig = table.concat(keys, "|")
+	if sig ~= App.TGSig then
+		App.TGSig = sig
+		App.TGRender(types)
 	end
-	-- the live line: how many it has been used on, who's next
-	local byKey = {}
-	for _, g in ipairs(groups) do byKey[g.Key] = g end
-	for _, x in ipairs(App.ARuleRows) do
-		if x.Note then
-			local g, rule = byKey[x.Key], AB.AimRules()[x.Key]
-			local txt = ""
-			if rule and rule.On and AB.AimCalls()[x.Key] then
-				local ready = 0
-				if g then for _, ab in ipairs(g.Items) do if AB.Ready(ab) then ready += 1 end end end
-				local wv = tonumber((App.Data or {}).Wave) or 0
-				if (tonumber(rule.Wave) or 0) > wv then txt = "waiting for wave " .. rule.Wave
-				elseif not g then txt = "no " .. (string.match(x.Key, "^(.-)%s*·") or "tower") .. " placed"
-				elseif ready > 0 then txt = ready .. " ready  ·  looking for a target"
-				else txt = "on cooldown" end
-				txt = txt .. ((AB.AimDone[x.Key] or 0) > 0 and ("  ·  used " .. AB.AimDone[x.Key] .. "x") or "")
-			end
-			x.Note.Text = txt
+	for _, r in ipairs(App.TGRows) do
+		local placed, p = App.TGPlaced(r.Name), AB.TG.Picks()[AR.Key(r.Name)]
+		local n = { on = 0, wait = 0, no = 0, hand = 0, guide = 0, one = 0, none = 0 }
+		for _, e in ipairs(placed) do
+			local h = tostring(e.Hash)
+			local d = AB.TG.Done[h]
+			if AB.TG.Hand[h] == "guide" then n.guide += 1 elseif AB.TG.Hand[h] then n.hand += 1
+			elseif AB.TG.One[h] then n.one += 1
+			elseif d and d.Ok == "none" then n.none += 1
+			elseif d and d.Ok == "no" then n.no += 1 elseif d and d.Ok then n.on += 1 else n.wait += 1 end
+		end
+		local bits = { #placed > 0 and (#placed .. " placed") or "not placed yet" }
+		if p then
+			if #placed == 0 then table.insert(bits, "goes on " .. SR.Spaced(p.To) .. " when you place it") end
+			if n.on > 0 then table.insert(bits, n.on .. " on " .. SR.Spaced(p.To)) end
+			if n.wait > 0 then table.insert(bits, n.wait .. (Cfg.AimAuto and " being set" or " waiting for the switch at the top")) end
+			if n.no > 0 then table.insert(bits, n.no .. " didn't take it") end
+			if n.none > 0 then table.insert(bits, "it can't go on " .. SR.Spaced(p.To)) end
+		end
+		if n.one > 0 then table.insert(bits, n.one .. " with its own pick") end
+		if n.guide > 0 then table.insert(bits, n.guide .. " set by the guide") end
+		if n.hand > 0 then table.insert(bits, n.hand .. " changed by you") end
+		local txt = table.concat(bits, "  ·  ")
+		if r.Sub.Text ~= txt then r.Sub.Text = txt end
+		r.Again.Visible = p ~= nil and n.hand + n.no > 0
+		for _, o in ipairs(r.Ones) do
+			local e = AR.FindByHash(o.H)
+			local now = e and AB.TG.Now(e)
+			local hand = AB.TG.Hand[o.H]
+			local t2 = "#" .. o.J .. (e and ("  ·  level " .. App.LevelText(e.Level)) or "") .. (now and ("  ·  on " .. now) or "") .. (hand == "guide" and "  ·  set by the guide" or (hand and "  ·  changed by you" or ""))
+			if o.Line.Text ~= t2 then o.Line.Text = t2 end
 		end
 	end
+	local set = 0
+	for _ in pairs(AB.TG.Picks()) do set += 1 end
+	App.TGCount.Text = (set > 0 and (U.Plural(set, "kind of tower", "kinds of tower") .. " with a pick") or "Nothing picked yet: choose what a tower goes for below")
+		.. (AB.TG.N > 0 and ("  ·  " .. U.Plural(AB.TG.N, "tower") .. " set this session") or "")
 end
 
 --// ==========================================================
@@ -11076,7 +11474,7 @@ do
 	App.BindSwitch("UpgradeQueue", (U.Switch(slot, Cfg.UpgradeQueue, function(v) App.SetOption("UpgradeQueue", v, true) end)))
 	App.UQCount = U.Text({ Parent = hero, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
 	local list = U.Panel(sc, 2, 4)
-	local _, qslot = U.Section(list, "Queue", 0, true, "Open one of your towers on the Towers page, pick the level you want on each path under Upgrade queue, then press Add to queue. A tower that's sold or dies leaves the queue. A tower you add yourself keeps your levels for the match, even after it's done: no group takes it.")
+	local _, qslot = U.Section(list, "Queue", 0, true, "Open one of your towers on the My towers tab, pick the level you want on each path under Upgrade queue, then press Add to queue. A tower that's sold or dies leaves the queue. A tower you add yourself keeps your levels for the match, even after it's done: no group takes it.")
 	U.Button(qslot, "Clear", "ghost", function()
 		if #UQ.List == 0 then return end
 		local n = #UQ.List
@@ -11101,7 +11499,7 @@ function App.RenderUpgradeQueue()
 	for _, x in ipairs(App.UQRows) do x.Row:Destroy() end
 	App.UQRows = {}
 	if #UQ.List == 0 then
-		local f = U.Empty(App.UQList, "Nothing queued", "Open a tower on the Towers page and add it from there.", 1, 92)
+		local f = U.Empty(App.UQList, "Nothing queued", "Open a tower on the My towers tab and add it from there.", 1, 92)
 		table.insert(App.UQRows, { Row = f })
 		return
 	end
@@ -11285,7 +11683,7 @@ function App.RenderUQGroups()
 			-- How many, Split, Remove
 			local third = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 63), Size = UDim2.fromOffset(W, 30) })
 			U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = third
-			U.Text({ Parent = third, Text = "How many", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(60, 30), LayoutOrder = 0 })
+			U.Text({ Parent = third, Text = "How many", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(math.ceil(U.TextWidth("How many", 12, T.Font)) + 4, 30), LayoutOrder = 0 })
 			local val
 			local function showCount()
 				val.Text = count > 0 and tostring(count) or "All"
@@ -11381,9 +11779,8 @@ end
 --// PAGE: STRATEGY (recorder)
 --// ==========================================================
 App.Boot.Step("Opening your strategies", 0.8)
-App.PSR = App.ScrollPage("Strategy", "Strategy", "Record a match, then follow it step by step.")
-App.TagPill(App.PSR.Bar, "BETA", 22 + U.TextWidth("Strategy", 19, T.Black) + 8, 24, 2)
-App.SRHelp = App.PageHelp(App.PSR, "", 22 + U.TextWidth("Strategy", 19, T.Black) + 8 + U.TextWidth("BETA", 9, T.Bold) + 10 + 6)
+App.PSR = App.ScrollPage("Strategy", "Strategies", "Record a match, then follow it step by step.")
+App.SRHelp = App.PageHelp(App.PSR, "")
 do
 	local sc = App.PSR.Scroll
 	local hero = U.Panel(sc, 1, 10)
@@ -12013,7 +12410,7 @@ function PL.Decode(code)
 	code = tostring(code or "")
 	local at = string.find(code, PL.CODE_PREFIX, 1, true)
 	if not at then
-		if string.find(code, SR.CODE_PREFIX, 1, true) then return nil, "that's a strategy code: paste it on the Strategy page" end
+		if string.find(code, SR.CODE_PREFIX, 1, true) then return nil, "that's a strategy code: paste it on the Strategies tab" end
 		return nil, "that isn't a plan code (they start with " .. PL.CODE_PREFIX .. ")"
 	end
 	local raw = SR.UnB64(string.sub(code, at + #PL.CODE_PREFIX))
@@ -12057,10 +12454,10 @@ function PL.Share(plan)
 	if not ok then App.Flash("Couldn't make a code: " .. tostring(code), T.Warn) return end
 	local f = (typeof(setclipboard) == "function" and setclipboard) or (typeof(toclipboard) == "function" and toclipboard)
 	if f and pcall(f, code) then
-		App.Flash("Code for " .. plan.Name .. " copied. Send it to a friend: they paste it on their Planner page and can change the plan too.", T.Good)
+		App.Flash("Code for " .. plan.Name .. " copied. Send it to a friend: they paste it on their Planner tab and can change the plan too.", T.Good)
 	else
 		PL.CodeBox.Text = code
-		App.Flash("Your executor can't copy, so the code is in the box at the bottom of the Planner page. Select it and press Ctrl+C.", T.Warn)
+		App.Flash("Your executor can't copy, so the code is in the box at the bottom of the Planner tab. Select it and press Ctrl+C.", T.Warn)
 	end
 end
 
@@ -14824,7 +15221,7 @@ function W.KeyHide()
 		App.Flash("Drawings hidden. Press " .. tostring(Cfg.KeyHide) .. " again to show them.", T.Sub)
 		return
 	end
-	App.Flash("No drawings on the map. Press In match on a plan (Planner page) to put its drawings there.", T.Sub)
+	App.Flash("No drawings on the map. Press In match on a plan (Planner tab) to put its drawings there.", T.Sub)
 end
 -- "Start drawing": always an empty map. What was on it is saved, and only comes back when it's picked
 function W.Start()
@@ -14854,9 +15251,7 @@ end
 
 -- ---------- the page: a new plan, and the ones you have ----------
 App.PPlan = App.ScrollPage("Planner", "Planner", "Draw and write a strategy, alone or for your team.")
-App.TagPill(App.PPlan.Bar, "BETA", 22 + U.TextWidth("Planner", 19, T.Black) + 8, 24, 2)
-App.PageHelp(App.PPlan, "Pick a map and who plays, then draw on the map's picture: areas, towers, arrows, text and icons. Write adds the strategy as text, wave by wave. In a match you can also draw on the real map. Plans save by themselves. Share code gives a friend a plan they can change too; Picture view shows just the plan, ready for a screenshot. Nothing here is sent to the game.",
-	22 + U.TextWidth("Planner", 19, T.Black) + 8 + U.TextWidth("BETA", 9, T.Bold) + 10 + 6)
+App.PageHelp(App.PPlan, "Pick a map and who plays, then draw on the map's picture: areas, towers, arrows, text and icons. Write adds the strategy as text, wave by wave. In a match you can also draw on the real map. Plans save by themselves. Share code gives a friend a plan they can change too; Picture view shows just the plan, ready for a screenshot. Nothing here is sent to the game.")
 PL.TEAMS = { "Solo", "Team of 2", "Team of 3", "Team of 4" }
 PL.PickMap, PL.PickTeam = nil, "Solo"
 do
@@ -14926,7 +15321,7 @@ do
 	end, 110, 2), function() return T.Accent end, 12, 0.68)
 
 	local mine = U.Panel(sc, 2, 6)
-	local _, ptools = U.Section(mine, "Your plans", 0, true, "Open a plan to change it. Share copies a code: a friend pastes it in the box below, on their Planner page, and gets their own copy to change. The star keeps one on top; ••• renames or copies it.")
+	local _, ptools = U.Section(mine, "Your plans", 0, true, "Open a plan to change it. Share copies a code: a friend pastes it in the box below, on their Planner tab, and gets their own copy to change. The star keeps one on top; ••• renames or copies it.")
 	PL.ListF = U.Frame({ Parent = mine, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Vertical, 5).Parent = PL.ListF
 	App.ListTools("Planner", ptools, PL.ListF)
@@ -15029,7 +15424,7 @@ do
 		if v then pcall(BL.Begin) else pcall(BL.Finish) end
 		App.BLSig = nil
 	end)
-	local _, kslot = U.OptionRow(hero, "Keep the last", "Older battles are deleted. Battles you saved as a strategy stay on the Strategy page.", 2, 200)
+	local _, kslot = U.OptionRow(hero, "Keep the last", "Older battles are deleted. Battles you saved as a strategy stay on the Strategies tab.", 2, 200)
 	local cur = tostring(tonumber(Cfg.BattleKeep) or 20)
 	if cur ~= "10" and cur ~= "20" and cur ~= "50" then cur = "20" end
 	U.Segmented(kslot, { "10", "20", "50" }, cur, function(v)
@@ -15040,7 +15435,7 @@ do
 		App.BLSig = nil
 	end, 200)
 	local list = U.Panel(sc, 2, 4)
-	local _, btools = U.Section(list, "Battles", 0, true, "Each battle keeps the map, mode, time, game speed, waves, cash and base health, and every place, upgrade, targeting change, sell and skip vote. Open shows it all in order. Guide walks you through it step by step in a new match. Save as strategy keeps it on the Strategy page. Share copies a code a friend pastes on their Strategy page.")
+	local _, btools = U.Section(list, "Battles", 0, true, "Each battle keeps the map, mode, time, game speed, waves, cash and base health, and every place, upgrade, targeting change, sell and skip vote. Open shows it all in order. Guide walks you through it step by step in a new match. Save as strategy keeps it on the Strategies tab. Share copies a code a friend pastes on their Strategies tab.")
 	App.BLList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.BLList
 	App.ListTools("Battles", btools, App.BLList)
@@ -15124,7 +15519,7 @@ function App.BLRenderDetails(b)
 	end
 	if #items > shown then
 		order += 1
-		U.Text({ Parent = App.BLDet, Text = "+" .. (#items - shown) .. " more (Save as strategy to see every step on the Strategy page)", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = order })
+		U.Text({ Parent = App.BLDet, Text = "+" .. (#items - shown) .. " more (Save as strategy to see every step on the Strategies tab)", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = order })
 	end
 	if #items == 0 then
 		order += 1
@@ -15155,14 +15550,14 @@ function App.BLRenderList(all)
 				local rec, why = BL.ToStrategy(b)
 				if not rec then App.Flash("Can't save it: " .. tostring(why), T.Warn) return end
 				App.SRSavedSig = nil
-				App.Flash("Saved as " .. rec.Name .. ". Its Guide is on the Strategy page.", T.Good)
+				App.Flash("Saved as " .. rec.Name .. ". Its Guide is on the Strategies tab.", T.Good)
 			end, 122 },
 			{ "Share", nil, function()
 				local ok, code = pcall(BL.Export, b)
 				if not ok then App.Flash("Couldn't make a code: " .. tostring(code), T.Warn) return end
 				local f = (typeof(setclipboard) == "function" and setclipboard) or (typeof(toclipboard) == "function" and toclipboard)
 				if f and pcall(f, code) then
-					App.Flash("Code copied. A friend pastes it on their Strategy page to follow this battle.", T.Good)
+					App.Flash("Code copied. A friend pastes it on their Strategies tab to follow this battle.", T.Good)
 				else
 					print("[Wspr] battle code: " .. code)
 					App.Flash("Your executor can't copy: the code is printed in the console (F9)", T.Warn)
@@ -15612,7 +16007,7 @@ end
 --// ==========================================================
 --// PAGE: MATCH
 --// ==========================================================
-App.PM = App.ScrollPage("Match", "Match", "What Wspr reads from the game right now.")
+App.PM = App.ScrollPage("Match", "This match", "What Wspr reads from the game right now.")
 do
 	local sc = App.PM.Scroll
 	local tiles = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 92), LayoutOrder = 1 })
@@ -15795,7 +16190,7 @@ App.PageUpdate.Match = function()
 	App.VSFrom.Text = U.Esc(from)
 	App.MWave.Value.Text = d.Wave ~= nil and tostring(d.Wave) or "–"
 	App.MCash.Value.Text = d.Cash ~= nil and ("$" .. U.Short(d.Cash)) or "–"
-	App.MCash.Sub.Text = AR.GameCash() and "exact, from the game" or (d.Cash ~= nil and "read from the screen" or "not found yet")
+	App.MCash.Sub.Text = AR.GameCash() and "from the game" or (d.Cash ~= nil and "from the screen" or "not found yet")
 	if d.Hp then
 		local f = (d.Max and d.Max > 0) and d.Hp / d.Max or nil
 		App.MBase.Value.Text = f and (math.floor(f * 100 + 0.5) .. "%") or U.Short(d.Hp)
@@ -16154,7 +16549,7 @@ end
 --// ==========================================================
 do
 local Prof = {}
-Prof.KEYS = { "UQGroups", "UpgradeQueue", "AbilityKeys", "AimRules", "AbilityOff", "AutoAbility", "ChainAbilities", "AbilityBar",
+Prof.KEYS = { "UQGroups", "UpgradeQueue", "AbilityKeys", "AimRules", "SpotRules", "AimAuto", "AimPicks", "AbilityOff", "AutoAbility", "ChainAbilities", "AbilityBar",
 	"ARSkip", "ARMinCash", "AutoReplace", "ReUpgrade", "ReplaceSold", "AutoSkip", "SkipMode", "SkipWaves" }
 Prof.MAX, Prof.NAME_MAX = 30, 24
 Prof.CODE_PREFIX = "WSPRP1:"
@@ -16230,7 +16625,8 @@ function Prof.Apply(data)
 	VS.Done = {}
 	UQ.GroupSkip = {}
 	pcall(UQ.SyncGroups)
-	App.ABSig, App.ABarSig, App.ARuleSig, App.ARChooseSig, App.LoadoutCountSig, App.UQGroupSig, App.SelSig = nil, nil, nil, nil, nil, nil, nil
+	App.ABSig, App.ABarSig, App.TGSig, App.ARChooseSig, App.LoadoutCountSig, App.UQGroupSig, App.SelSig = nil, nil, nil, nil, nil, nil, nil
+	AB.TG.Done, AB.SpotBad, AB.SpotFails, AB.SpotArea = {}, {}, {}, {}
 	Reg.Dirty = true
 end
 function Prof.Switch(name)
@@ -16287,7 +16683,10 @@ function Prof.Summary(d)
 	if k > 0 then table.insert(bits, U.Plural(k, "ability key")) end
 	local r = 0
 	if type(d.AimRules) == "table" then for _, x in pairs(d.AimRules) do if type(x) == "table" and x.On then r += 1 end end end
-	if r > 0 then table.insert(bits, U.Plural(r, "ability rule")) end
+	if type(d.SpotRules) == "table" then for _, x in pairs(d.SpotRules) do if type(x) == "table" and x.On then r += 1 end end end
+	if r > 0 then table.insert(bits, U.Plural(r, "aimed ability", "aimed abilities")) end
+	local t = count(d.AimPicks)
+	if t > 0 then table.insert(bits, U.Plural(t, "targeting pick")) end
 	local on = {}
 	if d.AutoReplace then table.insert(on, "auto-replace") end
 	if d.AutoAbility then table.insert(on, "auto-ability") end
@@ -16534,9 +16933,6 @@ do
 	-- appearance
 	local look = U.Panel(sc, 1, 10)
 	U.Section(look, "Appearance", 0)
-	local _, tslot = U.OptionRow(look, "Theme and colours", "Themes and the accent colour have their own tab now.", 1, 120)
-	U.Button(tslot, "Open Theme", nil, function() App.Go("Theme") end, 110)
-	U.Divider(look, 2)
 	local _, sslot = U.OptionRow(look, "Interface size", "Bigger or smaller window. It always fits your screen.", 3, 220)
 	local SIZES = { ["90%"] = 0.9, ["100%"] = 1, ["110%"] = 1.1, ["125%"] = 1.25 }
 	local cur = "100%"
@@ -16553,7 +16949,7 @@ do
 		App.ABSig = nil
 	end)
 	U.Divider(look, 6)
-	App.OptionSwitch(look, "Larger minimise", "A bigger minimise button, and a click on the window's top bar minimises it.", "BigMinimize", 7, function() App.ApplyBigMin(true) end)
+	App.OptionSwitch(look, "Larger minimise", "A bigger minimise button. On a page without tabs, a click on the window's top bar minimises it too.", "BigMinimize", 7, function() App.ApplyBigMin(true) end)
 	U.Divider(look, 8)
 	local _, dslot = U.OptionRow(look, "Moving background", "A few soft dots that drift behind the pages. It stops by itself while the game runs slowly.", 9, 220)
 	U.Segmented(dslot, { "Off", "Calm", "Lively" }, App.DUST[Cfg.Dust] and Cfg.Dust or "Off", function(v)
@@ -16699,7 +17095,7 @@ do
 end
 function App.DevApply()
 	App.DevRow.Visible = Cfg.DevMode and true or false
-	App.AJSig, App.ARuleSig = nil, nil
+	App.AJSig, App.ABSig = nil, nil
 	if Cfg.DevMode then
 		App.Flash("Developer mode is on: Teach is under Settings, and the teach buttons are back", T.Accent)
 	else
@@ -17627,6 +18023,17 @@ function App.Report()
 	for key, cd in pairs(AB.FullCd) do
 		if cd > 0 then table.insert(out, string.format("  %s  cooldown %.1fs%s", key, cd, AB.ChainLast[key] and "  chained" or "")) end
 	end
+	if not Live.Lobby then pcall(AB.FoeReport, out) end
+	do
+		local picks = {}
+		for _, p in pairs(AB.TG.Picks()) do table.insert(picks, p.Name .. "=" .. p.To) end
+		table.sort(picks)
+		table.insert(out, string.format("AUTO TARGETING  on=%s  set=%d  picks=%s", tostring(Cfg.AimAuto), AB.TG.N, #picks > 0 and table.concat(picks, ", ") or "none"))
+		for _, e in ipairs(Reg.List) do
+			local d = e.Mine and e.Hash ~= nil and AB.TG.Done[tostring(e.Hash)]
+			if d then table.insert(out, string.format("  %s #%s -> %s: %s, tries=%d, says=%s%s", e.Name, tostring(e.Hash), d.To, tostring(d.Ok or "waiting"), d.N, tostring(SR.AimRead(e)), AB.TG.Hand[tostring(e.Hash)] and "  (left alone)" or "")) end
+		end
+	end
 	table.insert(out, "")
 	table.insert(out, "CASH GOALS")
 	for _, g in ipairs(App.Goals) do table.insert(out, "  " .. g.Label .. "  $" .. tostring(App.GoalCost(g))) end
@@ -17852,7 +18259,7 @@ function App.Tick()
 	local okH, errH = pcall(App.UpdateHud)
 	if not okH then Con.Log("WARN", "status card: " .. tostring(errH)) end
 	-- status bar
-	local sep = '<font color="' .. T.Hex(T.Muted) .. '">   ·   </font>'
+	local sep = '<font color="' .. T.Hex(T.Muted) .. '">  ·  </font>'
 	local bits = {}
 	if d.Wave ~= nil then table.insert(bits, "Wave <b>" .. tostring(d.Wave) .. "</b>") end
 	if d.Cash ~= nil then table.insert(bits, "Cash <b>$" .. U.Short(d.Cash) .. "</b>") end
@@ -17869,6 +18276,14 @@ function App.Tick()
 	if not okAB then Con.Log("WARN", "auto-ability: " .. tostring(errAB)) end
 	local okAim, errAim = pcall(AB.AimStep)
 	if not okAim then Con.Log("WARN", "ability rules: " .. tostring(errAim)) end
+	local okSp, errSp = pcall(AB.SpotStep)
+	if not okSp then Con.Log("WARN", "aimed abilities: " .. tostring(errSp)) end
+	local okTG, errTG = pcall(AB.TG.Step)
+	if not okTG then Con.Log("WARN", "auto targeting: " .. tostring(errTG)) end
+	if not Live.Lobby and now - (App.T.Seen or -99) > 5 then
+		App.T.Seen = now
+		pcall(AB.Remember)
+	end
 	-- the page you're looking at
 	if App.Visible and not App.Minimized then
 		local fn = App.PageUpdate[Cfg.Page]
@@ -17883,6 +18298,7 @@ function App.Tick()
 	App.NavBadge("Auto-replace", (Cfg.AutoReplace and #AR.Queue > 0) and tostring(#AR.Queue) or nil, T.Warn)
 	App.NavDot("Auto-replace", Cfg.AutoReplace and T.Good or T.Muted)
 	App.NavDot("Abilities", Cfg.AutoAbility and T.Good or T.Muted)
+	App.NavDot("Targeting", (Cfg.AimAuto and (next(AB.TG.Picks()) or next(AB.TG.One))) and T.Good or T.Muted)
 	App.NavBadge("Upgrades", #UQ.List > 0 and tostring(#UQ.List) or nil, (#UQ.List > 0 and Cfg.UpgradeQueue) and T.Accent or nil)
 	App.NavDot("Strategy", SR.Recording and T.Bad or nil)
 	App.NavDot("Battle log", BL.R and T.Bad or nil)   -- red: this match is being recorded
@@ -18723,7 +19139,7 @@ end
 function GD.AutoDrop(i, st, why)
 	if GD.Steps[i] ~= st or GD.Settled[i] ~= nil then return end
 	GD.Settle(i, "skipped")
-	local text = tostring(st.Tower) .. ": " .. (st.Aim ~= nil and ("targeting " .. SR.AimText(st.Aim)) or ("upgrade to " .. GD.LvText(GD.Target(st)))) .. " skipped, " .. why
+	local text = tostring(st.Tower) .. ": " .. (st.Aim ~= nil and ("targeting " .. SR.AimText(st.Aim, st.Tower)) or ("upgrade to " .. GD.LvText(GD.Target(st)))) .. " skipped, " .. why
 	Con.Log("WARN", "guide: " .. text)
 	Con.Event("warn", text)
 	App.Flash(text, T.Warn)
@@ -18804,11 +19220,12 @@ function GD.SetAim(i, st, h)
 	if try.N > 1 then return end
 	GD.AimN += 1
 	AR.Aims[h] = act   -- auto-replace gives it back when the tower dies
+	AB.TG.Hand[tostring(h)] = "guide"   -- auto targeting leaves it alone from here on
 	for _, R in ipairs(SR.Recorders()) do
 		local ref = SR.RefOf(R, h)
 		if ref then SR.PutAct(R, ref, act) end
 	end
-	Con.Log("INFO", "guide: " .. tostring(st.Tower) .. " #" .. h .. " targeting set to " .. SR.AimText(st.Aim))
+	Con.Log("INFO", "guide: " .. tostring(st.Tower) .. " #" .. h .. " targeting set to " .. SR.AimText(st.Aim, st.Tower))
 end
 -- what the switch on the card says under its name
 function GD.AutoText()
@@ -19141,7 +19558,7 @@ function GD.StepText(st)
 	if st.K == "place" then return "Place " .. tostring(st.Tower) .. wave end
 	if st.K == "upgrade" then return "Upgrade " .. tostring(st.Tower) .. " to " .. GD.LvText(GD.Target(st)) .. wave end
 	if st.K == "sell" then return "Sell " .. tostring(st.Tower) .. wave end
-	if st.Aim ~= nil then return tostring(st.Tower) .. ": targeting " .. SR.AimText(st.Aim) .. wave end
+	if st.Aim ~= nil then return tostring(st.Tower) .. ": targeting " .. SR.AimText(st.Aim, st.Tower) .. wave end
 	if st.K == "act" then return tostring(st.Tower) .. ": " .. tostring(st.Label or "ability") .. wave end
 	if st.K == "skip" then return "Vote to skip" .. wave end
 	if st.K == "speed" then return "Speed " .. tostring(st.Speed) .. wave end
@@ -19163,7 +19580,7 @@ function GD.Detail(st)
 			.. (np and ("\nNext: path " .. np .. (left > 1 and (", " .. left .. " levels") or "")) or "")
 	elseif st.K == "sell" then return "Sell the outlined tower."
 	elseif st.Aim ~= nil then
-		return auto and ("Wspr sets its targeting to " .. SR.AimText(st.Aim) .. (GD.Due(st) and "." or (" in wave " .. tostring(st.Wave) .. "."))) or ("Set its targeting to " .. SR.AimText(st.Aim) .. ".")
+		return auto and ("Wspr sets its targeting to " .. SR.AimText(st.Aim, st.Tower) .. (GD.Due(st) and "." or (" in wave " .. tostring(st.Wave) .. "."))) or ("Set its targeting to " .. SR.AimText(st.Aim, st.Tower) .. ".")
 	elseif st.K == "act" then return "Use: " .. tostring(st.Label or "its ability")
 	elseif st.K == "skip" then return "Skip wave " .. tostring(st.Wave or "?") .. " when the vote comes up."
 	elseif st.K == "speed" then return "Press >>>, pick " .. tostring(st.Speed) .. ", then vote." end
@@ -19302,7 +19719,7 @@ function GD.Refresh()
 				if p then
 					C.Target, C.TargetUp, C.TargetR = p, 7, 3
 					C.TargetText = (st.K == "upgrade" and ("Upgrade to " .. GD.LvText(GD.Target(st, #(AR.ParseLevel(e.Level) or {})))))
-						or (st.K == "sell" and "Sell this") or (st.Aim ~= nil and ("Targeting: " .. SR.AimText(st.Aim))) or tostring(st.Label or "Use ability")
+						or (st.K == "sell" and "Sell this") or (st.Aim ~= nil and ("Targeting: " .. SR.AimText(st.Aim, st.Tower))) or tostring(st.Label or "Use ability")
 					C.TargetTower = st.Tower
 					glowModel = e.M
 				end
@@ -19752,6 +20169,8 @@ function AB.Fire(key, fromKey)
 	local list = b.All and ready or { ready[1] }
 	-- a learned aimed ability with targets picked: the key aims by the rule (switched on or not), so Uber lands
 	-- on your Phaser at once. No target of those kinds: the game's own aiming starts, you click the tower
+	-- (one Wspr aims at the enemies: the key sends it at them right now)
+	if AB.SPOT[g.Kind] and AB.SpotRule(key).On then return AB.SpotKey(g, list, readyAt) end
 	local rule, call = AB.AimRules()[key], AB.AimCalls()[key]
 	if call then
 		-- learned: the rule's towers first (1 Phaser, 2 Refractor), else the tower under your mouse. Never the
@@ -19900,8 +20319,8 @@ function AB.OnAimTeachCall(remote, method, args)
 	Store.Save()
 	AB.StopAimTeach()
 	Con.Log("INFO", "learned how to aim " .. t.Key .. ": " .. remote.Name)
-	App.Flash("Learned " .. (string.match(t.Key, "·%s*(.+)$") or t.Key) .. ". Pick its targets and switch the rule on.", T.Good)
-	App.ARuleSig = nil
+	App.Flash("Learned " .. (string.match(t.Key, "·%s*(.+)$") or t.Key) .. ". Pick the towers it goes on.", T.Good)
+	App.ABSig = nil
 end
 -- send a learned aimed ability: from this tower (hash), at that tower (entry)
 function AB.SendAim(call, selfE, selfHash, target)
@@ -19981,7 +20400,7 @@ end
 function AB.AimStep()
 	if AB.AimTeach and os.clock() > AB.AimTeach.Until then
 		AB.StopAimTeach()
-		App.ARuleSig = nil
+		App.ABSig = nil
 		App.Flash("Didn't see the ability used in 60s - press Learn again", T.Warn)
 	end
 	if Live.Lobby then return end
@@ -20001,6 +20420,1112 @@ function AB.AimStep()
 			end
 		end
 	end
+end
+
+--// ==========================================================
+--// AIMING AT THE ENEMIES: Hangar's Patrol, a Relic, any ability that wants a spot on the map. Wspr finds the
+--// enemies, picks the spot you asked for (the biggest crowd, the first one, the strongest...) and uses it there.
+--// The enemies come from the game's own list, like the towers do, else from the folder their models are in.
+--// ==========================================================
+AB.FOE_DIRS = { enemies = true, enemy = true, mobs = true, mob = true, npcs = true, zombies = true, bosses = true, enemyfolder = true, enemymodels = true, cliententities = true }
+AB.PATH_DIRS = { path = true, paths = true, waypoints = true, nodes = true, track = true, route = true, routes = true, pathnodes = true, enemypath = true, enemypaths = true, checkpoints = true }
+AB.PROG_KEYS = { "Progress", "PathProgress", "DistanceTraveled", "DistanceTravelled", "TraveledDistance", "DistanceAlongPath", "Traveled", "PathDistance", "PathPosition",
+	"NodeProgress", "CurrentNode", "NodeIndex", "CurrentNodeIndex", "WaypointIndex" }
+AB.PROG_IN = { "MovementHandler", "MoveHandler", "PathHandler", "Movement", "Path" }
+AB.RANGE_KEYS = { "Range", "MaxRange", "AimRange", "AbilityRange", "TargetRange", "MaxDistance" }
+AB.RADIUS_KEYS = { "Radius", "AreaRadius", "PatrolRadius", "AoeRadius", "AOERadius", "BlastRadius", "EffectRadius", "SplashRadius", "ExplosionRadius" }
+AB.FoeFirst = setmetatable({}, { __mode = "k" })   -- [enemy] = when Wspr first saw it
+AB.FoeModel = setmetatable({}, { __mode = "k" })
+-- a field of a game object, its class's fields too. Never an error
+function AB.Field(t, k)
+	if type(t) ~= "table" then return nil end
+	local v = rawget(t, k)
+	if v ~= nil then return v end
+	local ok, r = pcall(function() return t[k] end)
+	return ok and r or nil
+end
+function AB.PosOf(v)
+	local t = typeof(v)
+	if t == "Vector3" then return v end
+	if t == "CFrame" then return v.Position end
+	if t == "Instance" then
+		if v:IsA("BasePart") then return v.Position end
+		if v:IsA("Attachment") then return v.WorldPosition end
+		if v:IsA("Model") then return D.Pivot(v) end
+	end
+	return nil
+end
+-- how far apart two spots are on the map (height doesn't count)
+function AB.Flat(a, b)
+	local x, z = a.X - b.X, a.Z - b.Z
+	return math.sqrt(x * x + z * z)
+end
+-- the game's enemy list: EnemyClass.GetEnemies() or the like. Looked for in the background, like the tower list
+function AB.FoeScan()
+	AB.FoeBusy = true
+	local ps = LP:FindFirstChildOfClass("PlayerScripts")
+	for _, m in ipairs(ps and ps:GetDescendants() or {}) do
+		if AB.FoeSrc or not Live.Alive then break end
+		local l = string.lower(m.Name)
+		if m:IsA("ModuleScript") and (string.find(l, "enem", 1, true) or string.find(l, "mob", 1, true)) then
+			local ok, mod = Hash.Require(m)
+			if ok and type(mod) == "table" then
+				local field
+				for k, f in pairs(mod) do
+					local lk = type(k) == "string" and string.lower(k) or ""
+					if type(f) == "function" and (string.match(lk, "^get%a*enemies$") or string.match(lk, "^get%a*mobs$")) then
+						local ok2, list = Hash.Timed(1, f)
+						local own = nil
+						if not (ok2 and type(list) == "table") then
+							ok2, list = Hash.Timed(1, f, mod)
+							own = mod
+						end
+						if ok2 and type(list) == "table" then
+							AB.FoeSrc = { Get = function() return f(own) end, Name = m.Name .. "." .. k .. "()" }
+							break
+						end
+					elseif type(f) == "table" and (string.match(lk, "enemies$") or string.match(lk, "^%a*mobs$")) then
+						field = k
+					end
+				end
+				if not AB.FoeSrc and field then
+					AB.FoeSrc = { Get = function() return rawget(mod, field) end, Name = m.Name .. "." .. field }
+				end
+				if AB.FoeSrc then Con.Log("SCAN", "enemy list found: " .. AB.FoeSrc.Name) end
+			end
+		end
+	end
+	AB.FoeBusy = false
+end
+-- the folders with the enemies' models in them (workspace and two folders deep)
+function AB.FoeDirs()
+	if AB.FoeDirList and os.clock() - AB.FoeDirAt < 10 then return AB.FoeDirList end
+	local out = {}
+	local function walk(node, depth)
+		for _, c in ipairs(node:GetChildren()) do
+			if c:IsA("Folder") or c:IsA("Model") then
+				if AB.FOE_DIRS[string.lower(c.Name)] then table.insert(out, c)
+				elseif depth < 2 and c:IsA("Folder") and not D.Containers[c] then walk(c, depth + 1) end
+			end
+		end
+	end
+	pcall(walk, workspace, 0)
+	AB.FoeDirList, AB.FoeDirAt = out, os.clock()
+	return out
+end
+-- one enemy's health, its shield counted in. nil when it can't be read
+function AB.FoeHp(obj, model)
+	local hp
+	local hh = AB.Field(obj, "HealthHandler")
+	if type(hh) == "table" then
+		local ok, v = pcall(function() return hh:GetHealth() end)
+		hp = (ok and type(v) == "number" and v) or AB.Num(hh, "Health")
+		local ok2, s = pcall(function() return hh:GetShield() end)
+		if hp and ok2 and type(s) == "number" and s > 0 then hp += s end
+	end
+	hp = hp or AB.Num(obj, "Health") or AB.Num(obj, "CurrentHealth") or AB.Num(obj, "HP")
+	if not hp and model then
+		local a = model:GetAttribute("Health")
+		if type(a) == "number" then hp = a end
+		local hum = not hp and model:FindFirstChildOfClass("Humanoid")
+		if hum then hp = hum.Health end
+	end
+	return hp
+end
+-- how far along the path the game says it is, if it says so. Where that's kept is looked up once
+function AB.FoeProg(obj, model)
+	local at = AB.ProgAt
+	if at then
+		local t = at[1] and AB.Field(obj, at[1]) or obj
+		local v = at.Attr and (model and model:GetAttribute(at[2])) or AB.Field(t, at[2])
+		return type(v) == "number" and v or nil
+	end
+	for _, k in ipairs(AB.PROG_KEYS) do
+		if type(AB.Field(obj, k)) == "number" then AB.ProgAt = { false, k } break end
+		for _, p in ipairs(AB.PROG_IN) do
+			if type(AB.Field(AB.Field(obj, p), k)) == "number" then AB.ProgAt = { p, k } break end
+		end
+		if not AB.ProgAt and model and type(model:GetAttribute(k)) == "number" then AB.ProgAt = { false, k, Attr = true } end
+		if AB.ProgAt then break end
+	end
+	return AB.ProgAt and AB.FoeProg(obj, model) or nil
+end
+-- every enemy on the map: { P = where, Hp, Prog, Age = seconds on the map, Model, Obj, Id }. Read again 4 times a second at most
+function AB.Foes()
+	local now = os.clock()
+	if AB.FoeList and now - AB.FoeAt < 0.25 then return AB.FoeList end
+	local out, seen = {}, {}
+	local function add(model, obj)
+		local key = model or obj
+		if key == nil or seen[key] then return end
+		local p = model and AB.PosOf(model)
+		if p and (p.Y < -400 or p.Y > 5000) then p = nil end   -- put away, not on the map
+		if not p and obj then
+			p = AB.PosOf(AB.Field(obj, "Position")) or AB.PosOf(AB.Field(obj, "CFrame"))
+			if not p then
+				local ok, v = pcall(function() return obj:GetPosition() end)
+				p = ok and AB.PosOf(v) or nil
+			end
+		end
+		if not p then return end
+		local hp = AB.FoeHp(obj, model)
+		if hp and hp <= 0 then return end
+		seen[key] = true
+		AB.FoeFirst[key] = AB.FoeFirst[key] or now
+		table.insert(out, { P = p, Hp = hp or 0, Prog = AB.FoeProg(obj, model), Age = now - AB.FoeFirst[key], Model = model, Obj = obj, Id = obj and Hash.KeyOf(obj) or nil })
+	end
+	if not AB.FoeSrc and not AB.FoeBusy and now - (AB.FoeTry or -99) > 20 then
+		AB.FoeTry = now
+		task.spawn(AB.FoeScan)
+	end
+	if AB.FoeSrc then
+		local ok, list = pcall(AB.FoeSrc.Get)
+		if ok and type(list) == "table" then
+			local n = 0
+			for _, obj in pairs(list) do
+				n += 1
+				if n > 500 then break end
+				if type(obj) == "table" and AB.Field(obj, "IsAlive") ~= false and not AB.Field(obj, "Destroyed") and not AB.Field(obj, "IsDead") then
+					local m = AB.FoeModel[obj]
+					if not (m and m.Parent) then
+						local okM, got = pcall(Hash.ModelIn, obj)
+						m = okM and got or nil
+						AB.FoeModel[obj] = m
+					end
+					add(m, obj)
+				end
+			end
+		end
+	end
+	AB.FoeFrom = #out > 0 and AB.FoeSrc.Name or nil
+	if #out == 0 then
+		for _, dir in ipairs(AB.FoeDirs()) do
+			if dir.Parent then
+				for i, c in ipairs(dir:GetChildren()) do
+					if i > 500 then break end
+					if c:IsA("Model") or c:IsA("BasePart") then add(c, nil) end
+				end
+				if #out > 0 then AB.FoeFrom = "folder " .. dir.Name end
+			end
+		end
+		AB.FoeFrom = AB.FoeFrom or (AB.FoeSrc and AB.FoeSrc.Name) or (#AB.FoeDirs() > 0 and "folder " .. AB.FoeDirs()[1].Name) or nil
+	end
+	AB.FoeList, AB.FoeAt, AB.FoeSorted = out, now, nil
+	return out
+end
+-- the map's path as lines of points in walking order, from a folder of numbered points ("Node4", "Waypoint 7"...)
+function AB.Paths()
+	if AB.PathList and os.clock() - AB.PathAt < (#AB.PathList > 0 and 60 or 15) then return AB.PathList end
+	local found, count = {}, 0
+	local function points(f)
+		local pts = {}
+		for _, c in ipairs(f:GetChildren()) do
+			local p = (c:IsA("BasePart") or c:IsA("Attachment")) and AB.PosOf(c)
+			if p then
+				local l = string.lower(c.Name)
+				local n = tonumber(string.match(l, "(%d+)%s*$")) or ((l == "start" or l == "spawn") and -1) or ((l == "end" or l == "finish" or l == "base" or l == "exit") and 1e6) or nil
+				if n then table.insert(pts, { N = n, P = p }) end
+			end
+		end
+		if #pts < 2 then return nil end
+		table.sort(pts, function(a, b) return a.N < b.N end)
+		local len = 0
+		for i, x in ipairs(pts) do
+			if i > 1 then len += AB.Flat(x.P, pts[i - 1].P) end
+			x.At = len
+		end
+		return { Pts = pts, Len = len }
+	end
+	local function look(node, depth)
+		for _, c in ipairs(node:GetChildren()) do
+			count += 1
+			if count > 3000 then return end
+			if c:IsA("Folder") or c:IsA("Model") then
+				local l = string.lower(c.Name)
+				if AB.PATH_DIRS[l] or string.match(l, "^path%s*%d+$") or string.match(l, "^route%s*%d+$") then
+					local line = points(c)
+					if line then table.insert(found, line)
+					else for _, s in ipairs(c:GetChildren()) do
+						local l2 = (s:IsA("Folder") or s:IsA("Model")) and points(s)
+						if l2 then table.insert(found, l2) end
+					end end
+				elseif depth < 3 and not D.Containers[c] and not c:FindFirstChildOfClass("Humanoid") then
+					look(c, depth + 1)
+				end
+			end
+		end
+	end
+	pcall(look, workspace, 0)
+	AB.PathList, AB.PathAt = found, os.clock()
+	return found
+end
+-- how much of the path is left from a spot, by the piece of path nearest to it (nil when it isn't near one)
+function AB.PathLeft(p)
+	local off, left = 60, nil
+	for _, line in ipairs(AB.PathList or {}) do
+		for i = 1, #line.Pts - 1 do
+			local a, b = line.Pts[i], line.Pts[i + 1]
+			local dx, dz = b.P.X - a.P.X, b.P.Z - a.P.Z
+			local len2 = dx * dx + dz * dz
+			if len2 > 0 then
+				local t = math.clamp(((p.X - a.P.X) * dx + (p.Z - a.P.Z) * dz) / len2, 0, 1)
+				local x, z = a.P.X + dx * t - p.X, a.P.Z + dz * t - p.Z
+				local d = math.sqrt(x * x + z * z)
+				if d < off then off, left = d, line.Len - (a.At + (b.At - a.At) * t) end
+			end
+		end
+	end
+	return left
+end
+-- who's first: Go is bigger the further along an enemy is. By the game's own number, else by the path, else by how
+-- long it's been on the map. If the oldest enemies come out last, that number means something else: time counts then
+function AB.FoeSort(list)
+	if AB.FoeSorted == list then return end
+	AB.FoeSorted = list
+	local how
+	local function check()
+		local n, a, g = #list, 0, 0
+		for _, f in ipairs(list) do a += f.Age g += f.Go end
+		local sum = 0
+		for _, f in ipairs(list) do sum += (f.Age - a / n) * (f.Go - g / n) end
+		return n < 4 or sum >= 0
+	end
+	local all = #list > 0
+	for _, f in ipairs(list) do
+		if f.Prog == nil then all = false break end
+		f.Go = f.Prog + f.Age * 1e-6
+	end
+	if all and check() then how = "the game's " .. tostring(AB.ProgAt and AB.ProgAt[2]) end
+	if not how and #list > 0 and #AB.Paths() > 0 then
+		all = true
+		for _, f in ipairs(list) do
+			local left = AB.PathLeft(f.P)
+			if not left then all = false break end
+			f.Go = -left
+		end
+		if all and check() then how = "the map's path" end
+	end
+	if not how then
+		for _, f in ipairs(list) do f.Go = f.Age end
+		how = "time on the map"
+	end
+	AB.FoeOrder = how
+end
+-- the ground under a spot, like your click would hit it: an enemy's own position is its middle, up in the air, and
+-- the game says no to a spot that isn't on the ground
+function AB.Ground(p, foes)
+	local skip = {}
+	for _, d in ipairs(AB.FoeDirs()) do table.insert(skip, d) end
+	for _, f in ipairs(foes or {}) do if f.Model and #skip < 80 and AB.Flat(f.P, p) < 40 then table.insert(skip, f.Model) end end
+	for c in pairs(D.Containers) do if typeof(c) == "Instance" and c ~= workspace then table.insert(skip, c) end end
+	for _, pl in ipairs(S.Players:GetPlayers()) do if pl.Character then table.insert(skip, pl.Character) end end
+	local ok, hit = pcall(function()
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = skip
+		return workspace:Raycast(Vector3.new(p.X, p.Y + 6, p.Z), Vector3.new(0, -120, 0), params) or workspace:Raycast(Vector3.new(p.X, p.Y + 40, p.Z), Vector3.new(0, -200, 0), params)
+	end)
+	if ok and hit then return hit.Position end
+	local g = AR.Game()
+	if g and g.PH and type(g.PH.GetGroundHeight) == "function" then
+		local okG, v = pcall(g.PH.GetGroundHeight, p)
+		if okG and typeof(v) == "Vector3" then return v end
+		if okG and type(v) == "number" then return Vector3.new(p.X, v, p.Z) end
+	end
+	return p
+end
+-- how far a tower's ability reaches (nil: the game doesn't say), and how big the area it hits is
+function AB.RangeOf(e, ab)
+	local r = AB.NumOf(ab, AB.RANGE_KEYS, 1, 2000)
+	if r then return r end
+	local obj = e and e.Obj
+	for _, k in ipairs({ "GetRange", "GetCurrentRange" }) do
+		if type(AB.Field(obj, k)) == "function" then
+			local ok, v = pcall(function() return obj[k](obj) end)
+			if ok and type(v) == "number" and v > 0 and v < 2000 then return v end
+		end
+	end
+	for _, k in ipairs(AB.RANGE_KEYS) do
+		local v = AB.Num(obj, k)
+		if not v and e and e.M then
+			local ok, a = pcall(e.M.GetAttribute, e.M, k)
+			v = ok and type(a) == "number" and a or nil
+		end
+		if v and v > 0 and v < 2000 then return v end
+	end
+	return nil
+end
+function AB.RadiusOf(ab, key) return AB.NumOf(ab, AB.RADIUS_KEYS, 2, 200) or (AB.IsPatrol(key) and 25 or 15) end
+
+-- ---------- where to aim ----------
+AB.SPOTS = {
+	{ "crowd", "Biggest crowd", "the biggest crowd" }, { "first", "First", "the first enemy" }, { "last", "Last", "the last enemy" },
+	{ "strong", "Strongest", "the strongest enemy" }, { "near", "Closest", "the closest enemy" }, { "mine", "Your spot", "your spot" },
+}
+AB.MySpot, AB.SpotArea, AB.SpotFree, AB.SpotBad, AB.SpotFails, AB.SpotWhy, AB.SpotGone, AB.SpotHit = {}, {}, {}, {}, {}, {}, {}, {}
+AB.SpotNext = setmetatable({}, { __mode = "k" })
+function AB.IsPatrol(key) return string.find(string.lower(string.match(tostring(key), "·%s*(.+)$") or ""), "patrol", 1, true) ~= nil end
+-- it keeps working where you put it (Patrol): only moved when the enemies have moved on
+function AB.Stays(g) return AB.IsPatrol(g.Key) end
+function AB.SpotRules()
+	if type(Cfg.SpotRules) ~= "table" then Cfg.SpotRules = {} end
+	return Cfg.SpotRules
+end
+-- what you picked for an ability. Patrol costs nothing, so it starts switched on; the others wait for you
+function AB.SpotRule(key)
+	local r = AB.SpotRules()[key]
+	if r then return r end
+	return { On = AB.IsPatrol(key), Aim = "crowd", Wave = 0, Min = AB.IsPatrol(key) and 1 or 3 }
+end
+function AB.SetSpot(key, k, v)
+	local r = AB.SpotRules()[key] or AB.SpotRule(key)
+	r[k] = v
+	AB.SpotRules()[key] = r
+	AB.SpotBad[key], AB.SpotFails[key] = nil, nil
+	for at in pairs(AB.SpotArea) do if string.sub(at, -#key) == key then AB.SpotArea[at] = nil end end
+	Store.Save()
+end
+function AB.SpotCalls()
+	if type(Cfg.SpotCalls) ~= "table" then Cfg.SpotCalls = {} end
+	return Cfg.SpotCalls
+end
+-- how it's sent: the way the game sent it when you used it yourself, else the game's usual call for a spot
+-- (tower, ability number, spot). A line or an enemy is sent in a way only your own use can show
+function AB.SpotCall(g)
+	local c = AB.SpotCalls()[g.Key]
+	if c then return c end
+	local num = AB.NumSeen[g.Key] or g.Num or (AB.IsPatrol(g.Key) and 1 or nil)
+	if (g.Kind == "ground" or g.Kind == "path") and num then
+		return { Remote = "ReplicatedStorage.Remotes.TowerUseAbilityRequest", N = 3, Self = 1, NumAt = 2, Num = num, Spot = 3, Args = {} }
+	end
+	return nil, "use it once yourself: Wspr sees how it's aimed"
+end
+AB.NumSeen, AB.SpotTurn = {}, {}
+-- the spot for one tower's ability, by what you picked. nil and why when there isn't one
+function AB.PickSpot(g, e, ab, rule)
+	local foes = AB.Foes()
+	if #foes == 0 then return nil, AB.FoeFrom and "no enemies on the map" or "looking for the enemies" end
+	local r, here = AB.RadiusOf(ab, g.Key), e.M and D.Pivot(e.M)
+	local function near(p, by)
+		local out = {}
+		for _, f in ipairs(foes) do if AB.Flat(f.P, p) <= by then table.insert(out, f) end end
+		return out
+	end
+	if rule.Aim == "mine" then
+		local m = AB.MySpot[g.Key]
+		if not m then return nil, "use it once yourself: Wspr keeps that spot for this match" end
+		local n = #near(m.P, r * 1.2)
+		if n < math.max(tonumber(rule.Min) or 1, 1) then return nil, n == 0 and "no enemies at your spot" or string.format("%d enemies at your spot, it waits for %d", n, rule.Min) end
+		return { P = m.P, N = n, R = r }
+	end
+	-- only the enemies it reaches, when the game says how far that is. If there are none, one try further away shows
+	-- whether that range counts for this ability at all
+	local range, free = AB.RangeOf(e, ab), AB.SpotFree[g.Key]
+	local list, far = foes, false
+	if range and here and free ~= true then
+		list = near(here, range)
+		if #list == 0 then
+			if free == false then return nil, "no enemies in its range" end
+			list, far = foes, true
+		end
+	end
+	AB.FoeSort(foes)
+	local best, score, group
+	if rule.Aim == "crowd" then
+		-- enemies another tower's Patrol is on already count for half: two Hangars take two crowds
+		local taken = {}
+		if AB.Stays(g) then
+			for at, a in pairs(AB.SpotArea) do
+				if at ~= tostring(e.Hash) .. "|" .. g.Key and string.sub(at, -#g.Key) == g.Key and os.clock() - a.T < 40 then
+					for _, f in ipairs(near(a.P, a.R)) do taken[f] = true end
+				end
+			end
+		end
+		if #list > 150 then
+			table.sort(list, function(a, b) return a.Go > b.Go end)
+			local cut = {}
+			for i = 1, 150 do cut[i] = list[i] end
+			list = cut
+		end
+		-- (sorted into squares first: only the squares around an enemy can hold one that's near it)
+		local squares, r2 = {}, r * r
+		for _, o in ipairs(foes) do
+			local k = math.floor(o.P.X / r) * 65536 + math.floor(o.P.Z / r)
+			local q = squares[k]
+			if not q then q = {} squares[k] = q end
+			table.insert(q, { o.P.X, o.P.Z, taken[o] and 0.5 or 1 })
+		end
+		for _, f in ipairs(list) do
+			local s, x, z = 0, f.P.X, f.P.Z
+			local cx, cz = math.floor(x / r), math.floor(z / r)
+			for i = cx - 1, cx + 1 do
+				for j = cz - 1, cz + 1 do
+					for _, o in ipairs(squares[i * 65536 + j] or {}) do
+						local dx, dz = o[1] - x, o[2] - z
+						if dx * dx + dz * dz <= r2 then s += o[3] end
+					end
+				end
+			end
+			if not best or s > score or (s == score and f.Go > best.Go) then best, score = f, s end
+		end
+		group = near(best.P, r)
+		if #group < (tonumber(rule.Min) or 1) then return nil, string.format("%d together now, it waits for %d", #group, rule.Min) end
+	else
+		for _, f in ipairs(list) do
+			local s
+			if rule.Aim == "last" then s = -f.Go
+			elseif rule.Aim == "strong" then s = f.Hp
+			elseif rule.Aim == "near" then s = here and -AB.Flat(f.P, here) or f.Go
+			else s = f.Go end
+			if not best or s > score or (s == score and f.Go > best.Go) then best, score = f, s end
+		end
+		group = near(best.P, r)
+	end
+	-- the middle of the group (still in range), on the enemy nearest to it when the spot has to be on the path
+	local p = best.P
+	if rule.Aim == "crowd" and #group > 1 and g.Kind ~= "enemy" then
+		local x, y, z = 0, 0, 0
+		for _, f in ipairs(group) do x += f.P.X y += f.P.Y z += f.P.Z end
+		local mid = Vector3.new(x / #group, y / #group, z / #group)
+		if g.Kind == "path" then
+			local d = math.huge
+			for _, f in ipairs(group) do
+				local v = AB.Flat(f.P, mid)
+				if v < d then p, d = f.P, v end
+			end
+		elseif not (range and here and not far and free ~= true) or AB.Flat(mid, here) <= range then
+			p = mid
+		end
+	end
+	local s = { P = AB.Ground(p, foes), N = #group, R = r, Foe = best, Far = far }
+	if g.Kind == "line" then
+		-- along the group: the way it's stretched out
+		local xx, xz, zz = 0, 0, 0
+		for _, f in ipairs(near(p, r * 1.6)) do
+			local x, z = f.P.X - p.X, f.P.Z - p.Z
+			xx += x * x xz += x * z zz += z * z
+		end
+		local a = 0.5 * math.atan2(2 * xz, xx - zz)
+		s.DX, s.DZ = math.cos(a), math.sin(a)
+	end
+	return s
+end
+-- a Patrol that's where it should be stays there
+function AB.StayPut(g, h, s, rule)
+	local a = AB.SpotArea[tostring(h) .. "|" .. g.Key]
+	if not a then return false end
+	if a.Until and os.clock() < a.Until then return true, "you moved it: Wspr waits a moment" end
+	if AB.Flat(a.P, s.P) < a.R * 0.3 then return true end
+	local n, there = 0, false
+	for _, f in ipairs(AB.Foes()) do
+		if AB.Flat(f.P, a.P) <= a.R * 1.1 then
+			n += 1
+			if f == s.Foe then there = true end
+		end
+	end
+	if rule.Aim ~= "crowd" then return there end
+	if n == 0 then return false end
+	return os.clock() - a.T < 6 or s.N < n * 1.5
+end
+
+-- ---------- using it ----------
+-- send it: what the game said back comes in the callback
+function AB.SendSpot(c, e, s, done)
+	local inst = game
+	for part in string.gmatch(tostring(c.Remote or ""), "[^%.]+") do inst = inst and inst:FindFirstChild(part) end
+	if not (inst and inst ~= game and (inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction"))) or not SR.ActOk(inst.Name) then return false, "that call isn't in this game" end
+	local n = math.clamp(tonumber(c.N) or 0, 0, 8)
+	local args = { n = n }
+	for i = 1, n do
+		local x = type(c.Args) == "table" and (c.Args[i] or c.Args[tostring(i)]) or nil
+		if i == c.Self then args[i] = c.SelfModel and e.M or e.Hash
+		elseif i == c.NumAt then args[i] = c.Num
+		elseif i == c.Spot then
+			args[i] = s.P
+			if type(x) == "table" and x.t == "cf" and type(x.c) == "table" then
+				args[i] = CFrame.new(s.P.X, s.P.Y, s.P.Z, table.unpack(x.c, 4, 12))
+			end
+		elseif i == c.To and s.DX then
+			-- the second spot of a line: a direction, or where it ends
+			local len = tonumber(c.Len)
+			args[i] = len and Vector3.new(s.P.X + s.DX * len, s.P.Y, s.P.Z + s.DZ * len) or Vector3.new(s.DX, 0, s.DZ)
+		elseif i == c.Foe then
+			args[i] = s.Foe and (c.FoeModel and s.Foe.Model or s.Foe.Id) or nil
+			if args[i] == nil then return false, "that enemy has no number" end
+		elseif type(x) == "table" then args[i] = AR.Dec(x) end
+	end
+	if c.To and c.Len and s.DX and c.Spot then
+		-- a line starts half its length before the middle of the group
+		local at = args[c.Spot]
+		if typeof(at) == "Vector3" then
+			args[c.Spot] = Vector3.new(at.X - s.DX * c.Len / 2, at.Y, at.Z - s.DZ * c.Len / 2)
+			args[c.To] = Vector3.new(at.X + s.DX * c.Len / 2, at.Y, at.Z + s.DZ * c.Len / 2)
+		end
+	end
+	local method = inst:IsA("RemoteFunction") and "InvokeServer" or "FireServer"
+	task.spawn(function()
+		Perf.Sent()
+		AR.MarkOwn(inst, args, "spot")
+		local res = table.pack(pcall(inst[method], inst, table.unpack(args, 1, n)))
+		AR.Own = nil
+		local said = nil
+		if method == "InvokeServer" then said = res[2] end   -- (false is an answer too)
+		done(res[1], said)
+	end)
+	return true
+end
+function AB.FireSpot(g, ai, e, ab, call, s, rule)
+	local key, h, now = g.Key, tostring(e.Hash), os.clock()
+	local before, area = AB.Cooldown(ab), AB.SpotArea[h .. "|" .. key]
+	AB.Busy[ab] = true
+	AB.AutoFired[h] = now   -- recordings leave Wspr's own uses out
+	AB.ChainLast[key] = now
+	AB.SpotArea[h .. "|" .. key] = { P = s.P, R = s.R, T = now }
+	local function over(took, said)
+		AB.Busy[ab] = nil
+		local cd = math.max(AB.Cooldown(ab), AB.FullCooldown(g) - (os.clock() - now), took == nil and 4 or 0.5)
+		if took ~= false then
+			AB.SpotNext[ab] = os.clock() + cd
+			if s.Far then AB.SpotFree[key] = took == true end
+			if took == nil then AB.SpotHit[key] = AB.SpotHit[key] or "sent, the game doesn't say if it worked" else AB.SpotFails[key], AB.SpotHit[key] = nil, nil end
+			AB.SpotGone[key] = (AB.SpotGone[key] or 0) + 1
+			AB.SpotLast = { Key = key, N = s.N, T = os.clock() }
+			AB.Used += 1
+			AB.LastUsed = os.clock()
+			Con.Log("INFO", string.format("aimed %s (%s) at %s: %d enemies, %.0f %.0f %.0f%s", g.Name, g.Tower, tostring(rule.Aim), s.N, s.P.X, s.P.Y, s.P.Z, took == nil and ", no answer from the game" or ""))
+			if not AB.Stays(g) or not area then Con.Event("ability", g.Name .. " on " .. U.Plural(s.N, "enemy", "enemies") .. "  ·  " .. g.Tower) end
+			return
+		end
+		AB.SpotArea[h .. "|" .. key] = area
+		if s.Far then
+			-- that far doesn't work, so its range does count
+			AB.SpotFree[key] = false
+			AB.SpotNext[ab] = os.clock() + 1
+			return
+		end
+		local f = (AB.SpotFails[key] or 0) + 1
+		AB.SpotFails[key] = f
+		AB.SpotNext[ab] = os.clock() + 2 * f
+		Con.Log("WARN", "aimed " .. g.Name .. " wasn't taken by the game: " .. tostring(said))
+		if f >= 4 then
+			AB.SpotBad[key] = "stopped: the game said no " .. f .. " times. Use it once yourself and Wspr sees how it's aimed"
+			App.Flash("Stopped aiming " .. g.Name .. ": the game doesn't take it. Use it once yourself, then Wspr knows how.", T.Warn)
+		end
+	end
+	local ok, why = AB.SendSpot(call, e, s, function(sent, reply)
+		task.wait(0.9)
+		if not Live.Alive then return end
+		if not sent or reply == false or type(reply) == "string" then over(false, sent and reply or "error")
+		elseif reply == true or type(reply) == "table" or AB.Cooldown(ab) > before + 0.3 or not AB.Ready(ab) then over(true)
+		else over(nil) end
+	end)
+	if not ok then
+		AB.Busy[ab], AB.SpotArea[h .. "|" .. key] = nil, area
+		AB.SpotNext[ab] = os.clock() + 5
+		return false, why
+	end
+	return true
+end
+-- one ability on all your towers that have it. Says what it's doing
+function AB.SpotTry(g, rule)
+	if AB.SpotBad[g.Key] then return AB.SpotBad[g.Key] end
+	local from = tonumber(rule.Wave) or 0
+	if from > (tonumber((App.Data or {}).Wave) or 0) then return "waiting for wave " .. from end
+	local call, why = AB.SpotCall(g)
+	if not call then return why end
+	local stays = AB.Stays(g)
+	local gap, last = AB.ChainGap(g), AB.ChainLast[g.Key]
+	if not stays and gap and last and os.clock() - last < gap then return "taking turns" end
+	-- a Patrol that's out is looked at in turns, one Hangar at a time: that's soon enough, and it costs less
+	local state, looked, first = nil, false, (AB.SpotTurn[g.Key] or 0) % #g.Items
+	for j = 1, #g.Items do
+		local i = (first + j - 1) % #g.Items + 1
+		local ab = g.Items[i]
+		local e = g.Hashes[i] ~= nil and AR.FindByHash(g.Hashes[i])
+		if e and stays and AB.SpotArea[tostring(e.Hash) .. "|" .. g.Key] then
+			if looked then e = nil else looked = true AB.SpotTurn[g.Key] = i end
+		end
+		if e and not AB.Busy[ab] and os.clock() >= (AB.SpotNext[ab] or 0) and AB.Ready(ab) then
+			local okA, can = pcall(function() return ab:CanAfford() end)
+			if okA and not can then
+				state = state or "not enough cash"
+			else
+				local s, w = AB.PickSpot(g, e, ab, rule)
+				local stay, sw = nil, nil
+				if s and stays then stay, sw = AB.StayPut(g, e.Hash, s, rule) end
+				if not s then state = state or w
+				elseif stay then state = sw or "it's where the enemies are"
+				else
+					local ok, w2 = AB.FireSpot(g, i, e, ab, call, s, rule)
+					state = ok and ("on " .. U.Plural(s.N, "enemy", "enemies")) or w2
+					if ok and not stays then return state end
+				end
+			end
+		end
+	end
+	return state
+end
+-- twice a second: every ability Wspr aims at the enemies
+function AB.SpotStep()
+	if Live.Lobby or not Cfg.AutoAbility then return end
+	for _, g in ipairs(AB.Collect()) do
+		if AB.SPOT[g.Kind] then
+			local rule = AB.SpotRule(g.Key)
+			AB.SpotWhy[g.Key] = rule.On and AB.SpotTry(g, rule) or nil
+		end
+	end
+end
+-- your key for it, while Wspr aims it: straight at the enemies. True if it went
+function AB.SpotKey(g, list, at)
+	local rule = AB.SpotRule(g.Key)
+	local call, why = AB.SpotCall(g)
+	local n = 0
+	for _, ab in ipairs(call and list or {}) do
+		local e = AR.FindByHash(g.Hashes[at[ab]])
+		local s, w
+		if e then s, w = AB.PickSpot(g, e, ab, { Aim = rule.Aim, Min = 1 }) end
+		if s then
+			AB.SpotBad[g.Key] = nil
+			local ok, w2 = AB.FireSpot(g, at[ab], e, ab, call, s, rule)
+			if ok then n += s.N else why = w2 end
+		else
+			why = w or why
+		end
+	end
+	App.Flash(g.Name .. (n > 0 and ("  →  " .. AB.SpotName(rule.Aim) .. " (" .. U.Plural(n, "enemy", "enemies") .. ")") or (": " .. tostring(why))), n > 0 and T.Violet or T.Warn)
+	App.ABarPop(g.Key, n > 0)
+	return n > 0
+end
+function AB.SpotName(aim)
+	for _, x in ipairs(AB.SPOTS) do if x[1] == aim then return x[3] end end
+	return tostring(aim)
+end
+
+-- ---------- learning from you ----------
+-- every ability you use yourself shows Wspr how the game sends it: which number it has, where the spot is in the
+-- call. Nothing to press, and an ability the game asks to be aimed in its own way works from then on
+function AB.SeeUse(remote, method, args)
+	if not string.find(string.lower(remote.Name), "abilit", 1, true) or not SR.ActOk(remote.Name) then return end
+	local n = args.n or #args
+	if n < 2 or n > 8 then return end
+	local at, me = {}, nil
+	for i = 1, n do
+		local v = args[i]
+		local tv = typeof(v)
+		if tv == "Vector3" or tv == "CFrame" then
+			if not at.Spot then at.Spot = i elseif not at.To and tv == "Vector3" then at.To = i end
+		elseif v ~= nil then
+			local e, model = AB.TowerEntry(v)
+			if e and e.Mine and not me then me, at.Self, at.SelfModel = e, i, model
+			elseif e then at.Tower, at.TowerModel = at.Tower or i, model
+			elseif not at.Num and type(v) == "number" and v % 1 == 0 and v >= 1 and v <= 20 then at.Num = i end
+		end
+	end
+	if not me then return end
+	local fits, was = {}, {}
+	for _, a in ipairs(AB.List(me.Obj, me.Name)) do
+		was[a.Ab] = AB.Cooldown(a.Ab)
+		local fit
+		if at.Spot then fit = AB.SPOT[a.Kind] or a.Kind == "move" elseif at.Tower then fit = a.Kind == "tower" else fit = a.Auto or a.Kind == "enemy" end
+		if fit then table.insert(fits, a) end
+	end
+	local num = at.Num and args[at.Num]
+	if #fits == 1 then AB.Learn(me, fits[1], remote, method, args, at) return end
+	for _, a in ipairs(fits) do if num and a.Num == num then AB.Learn(me, a, remote, method, args, at) return end end
+	-- which one was it? The one that's cooling down a moment later
+	if #fits > 1 then
+		task.delay(1, function()
+			if not Live.Alive then return end
+			for _, a in ipairs(fits) do
+				if AB.Cooldown(a.Ab) > was[a.Ab] + 0.5 then AB.Learn(me, a, remote, method, args, at) return end
+			end
+		end)
+	end
+end
+function AB.Learn(e, a, remote, method, args, at)
+	local key, n = AB.Key(e.Name, a.Name), args.n or #args
+	AB.SpotNext[a.Ab] = os.clock() + 2   -- you just used it: its cooldown is on its way
+	if at.Num then AB.NumSeen[key] = args[at.Num] end
+	local foe, foeModel
+	if a.Kind == "enemy" and not at.Spot then
+		for i = 1, n do
+			local v = args[i]
+			if v ~= nil and i ~= at.Self and i ~= at.Num and not foe then
+				for _, f in ipairs(AB.Foes()) do
+					if f.Model == v or (f.Id ~= nil and tostring(f.Id) == tostring(v)) then foe, foeModel = i, f.Model == v break end
+				end
+			end
+		end
+		if not foe then return end
+	end
+	local tower = a.Kind == "tower" and at.Tower
+	if tower and (AB.AimCalls()[key] or AB.AimTeach) then return end
+	if not tower and not AB.SPOT[a.Kind] then return end
+	local enc = {}
+	for i = 1, n do
+		if i == at.Self then enc[i] = { t = "self" }
+		elseif i == tower then enc[i] = { t = "target" }
+		elseif i == foe then enc[i] = { t = "foe" }
+		else
+			local x = AR.Enc(args[i])
+			if not x then return end
+			-- where you aimed isn't kept in the settings: it's only right on this map
+			if i == at.Spot or i == at.To then
+				if x.t == "v3" then x = { t = "spot" } else x.c[1], x.c[2], x.c[3] = 0, 0, 0 end
+			end
+			enc[i] = x
+		end
+	end
+	if tower then
+		AB.AimCalls()[key] = { Remote = remote:GetFullName(), Method = method, N = n, Args = enc, Self = at.Self, Target = tower,
+			SelfModel = at.SelfModel or nil, TargetModel = at.TowerModel or nil, Learned = os.date("%Y-%m-%d %H:%M") }
+		Store.Save()
+		App.ABSig = nil
+		Con.Log("INFO", "saw how " .. key .. " is aimed at a tower: " .. remote.Name)
+		return
+	end
+	local c = { Remote = remote:GetFullName(), Method = method, N = n, Args = enc, Self = at.Self, SelfModel = at.SelfModel or nil,
+		NumAt = at.Num, Num = at.Num and args[at.Num] or nil, Spot = at.Spot, To = at.To, Foe = foe, FoeModel = foeModel or nil }
+	local p = at.Spot and AB.PosOf(args[at.Spot])
+	if p then
+		AB.MySpot[key] = { P = p, T = os.clock() }
+		if at.To then
+			local v = args[at.To]
+			local len = math.sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z)
+			if len > 1.05 then c.Len = math.floor(AB.Flat(v, p) * 10 + 0.5) / 10 end
+		end
+		-- you moved a Patrol yourself: it stays there for a bit
+		AB.SpotArea[tostring(e.Hash) .. "|" .. key] = { P = p, R = AB.RadiusOf(a.Ab, key), T = os.clock(), Until = os.clock() + 15 }
+		local here, range = e.M and D.Pivot(e.M), AB.RangeOf(e, a.Ab)
+		if here and range and AB.Flat(here, p) > range * 1.05 then AB.SpotFree[key] = true end
+	end
+	AB.SpotBad[key], AB.SpotFails[key] = nil, nil
+	-- (the length of a line you drew is different every time: that alone isn't worth writing the settings again)
+	local function sig(x)
+		if type(x) ~= "table" then return "" end
+		local out = { tostring(x.Remote), tostring(x.N), tostring(x.Self), tostring(x.NumAt), tostring(x.Num), tostring(x.Spot), tostring(x.To), tostring(x.Foe), tostring(x.Len ~= nil) }
+		for i = 1, tonumber(x.N) or 0 do
+			local v = type(x.Args) == "table" and (x.Args[i] or x.Args[tostring(i)]) or {}
+			table.insert(out, tostring(v.t) .. (v.t == "v" and tostring(v.v) or ""))
+		end
+		return table.concat(out, "|")
+	end
+	local old = AB.SpotCalls()[key]
+	if sig(old) ~= sig(c) then
+		AB.SpotCalls()[key] = c
+		Store.Save()
+		App.ABSig = nil
+		Con.Log("INFO", "saw how " .. key .. " is aimed: " .. remote.Name .. " (" .. n .. " values)")
+		if not old and AB.SpotRule(key).On == false and (a.Kind == "line" or a.Kind == "enemy") then
+			App.Flash("Wspr knows how " .. a.Name .. " is aimed now: switch it on under Abilities if you want", T.Good)
+		end
+	end
+end
+
+-- ---------- which abilities each tower has ----------
+-- kept from match to match, so a tower's abilities can be set up before it's placed
+function AB.Seen()
+	if type(Cfg.AbilitySeen) ~= "table" then Cfg.AbilitySeen = {} end
+	return Cfg.AbilitySeen
+end
+function AB.Remember()
+	local new
+	for _, e in ipairs(Reg.List) do
+		if e.Mine and e.Obj and e.Name then
+			for _, a in ipairs(AB.All(e.Obj, e.Name)) do
+				local k = AR.Key(e.Name)
+				local s = AB.Seen()[k]
+				if not s then
+					s = { Name = e.Name, List = {} }
+					AB.Seen()[k] = s
+				end
+				local was, kind = s.List[a.Name], a.Kind or "auto"
+				if (not was or was.Kind ~= kind) and #a.Name <= 60 then
+					s.List[a.Name] = { Kind = kind }
+					new = true
+				end
+			end
+		end
+	end
+	if new then Store.Save() end
+end
+-- the abilities in the game's own data for a tower you haven't placed: { [name] = kind }
+AB.CfgSeen = {}
+function AB.FromGame(name)
+	local key = AR.Key(name)
+	if AB.CfgSeen[key] then return AB.CfgSeen[key] end
+	local g = AR.Game()
+	if not (g and g.RM and type(g.RM.GetTowerConfig) == "function") then return {} end
+	local ok, cfg = pcall(g.RM.GetTowerConfig, name)
+	if not ok or type(cfg) ~= "table" then return {} end
+	local out, n, been = {}, 0, {}
+	local function take(k, t)
+		local nm = rawget(t, "DisplayName") or rawget(t, "Name")
+		local real = nm ~= nil
+		for _, f in ipairs(AB.KIND_FLAGS) do real = real or rawget(t, f[1]) ~= nil end
+		for _, f in ipairs(AB.CD_KEYS) do real = real or rawget(t, f) ~= nil end
+		nm = nm or k
+		if real and type(nm) == "string" and nm ~= "" and #nm <= 40 then out[nm] = AB.Info(t, nm, name).Kind or "auto" end
+		return real
+	end
+	local function walk(t, depth)
+		if been[t] then return end
+		been[t] = true
+		for k, v in next, t do
+			n += 1
+			if n > 4000 then return end
+			if type(v) == "table" then
+				if type(k) == "string" and string.find(string.lower(k), "abilit", 1, true) then
+					if not take(nil, v) then for k2, v2 in next, v do if type(v2) == "table" then take(k2, v2) end end end
+				elseif depth < 6 then
+					walk(v, depth + 1)
+				end
+			end
+		end
+	end
+	pcall(walk, cfg, 0)
+	AB.CfgSeen[key] = out
+	return out
+end
+-- the towers to show with their abilities: the ones you've placed, then the ones you have equipped.
+-- { Name, Placed, Abs = { { Name, Key, Kind, G = the group on your placed towers, if any } } }
+function AB.Towers()
+	local out, by = {}, {}
+	local function tower(name)
+		local k = AR.Key(name)
+		if not by[k] then
+			by[k] = { Name = name, Placed = 0, Abs = {}, Has = {} }
+			table.insert(out, by[k])
+		end
+		return by[k]
+	end
+	local function has(t, name, kind, g)
+		local x = t.Has[AR.Key(name)]
+		if x then x.G = x.G or g return end
+		x = { Name = name, Key = AB.Key(t.Name, name), Kind = kind, G = g }
+		t.Has[AR.Key(name)] = x
+		table.insert(t.Abs, x)
+	end
+	for _, g in ipairs(AB.Collect()) do has(tower(g.Tower), g.Name, g.Kind or "auto", g) end
+	for _, e in ipairs(Reg.List) do
+		if e.Mine and e.Name then
+			local t = by[AR.Key(e.Name)]
+			local all = AB.All(e.Obj, e.Name)
+			if #all > 0 then t = t or tower(e.Name) end
+			if t then
+				t.Placed += 1
+				for _, a in ipairs(all) do if a.Kind == "passive" then has(t, a.Name, "passive") end end
+			end
+		end
+	end
+	for _, name in ipairs(App.UQGroupTypes()) do
+		local k = AR.Key(name)
+		local s = AB.Seen()[k]
+		if s and type(s.List) == "table" then for n, a in pairs(s.List) do has(tower(name), n, a.Kind) end end
+		for n, kind in pairs(AB.FromGame(name)) do has(tower(name), n, kind) end
+		if not s and not next(AB.FromGame(name)) and AB.KNOWN[k] then for _, a in ipairs(AB.KNOWN[k]) do has(tower(name), a[1], a[2]) end end
+	end
+	-- a rule or a learned call you saved for a tower you have equipped
+	for key in pairs(AB.AimCalls()) do
+		local t, n = string.match(key, "^(.-)%s*·%s*(.+)$")
+		if t and by[AR.Key(t)] then has(by[AR.Key(t)], n, "tower") end
+	end
+	for _, t in ipairs(out) do
+		table.sort(t.Abs, function(a, b)
+			if (a.Kind == "passive") ~= (b.Kind == "passive") then return b.Kind == "passive" end
+			return a.Name < b.Name
+		end)
+	end
+	table.sort(out, function(a, b)
+		if (a.Placed > 0) ~= (b.Placed > 0) then return a.Placed > 0 end
+		return a.Name < b.Name
+	end)
+	return out
+end
+-- does Wspr use this one by itself right now?
+function AB.IsOn(g)
+	if g.Auto then return AB.Allowed(g.Key) end
+	return AB.SPOT[g.Kind] ~= nil and AB.SpotRule(g.Key).On and not AB.SpotBad[g.Key]
+end
+-- for Copy Report: where the enemies come from and what one of them looks like in the game's data
+function AB.FoeReport(out)
+	local list = AB.Foes()
+	AB.FoeSort(list)
+	table.insert(out, string.format("ENEMIES  from=%s  now=%d  first-by=%s", tostring(AB.FoeFrom or "not found"), #list, tostring(AB.FoeOrder)))
+	local f = list[1]
+	if f then
+		table.insert(out, string.format("  one of them: at %.0f %.0f %.0f  health=%s  id=%s  model=%s", f.P.X, f.P.Y, f.P.Z, tostring(f.Hp), tostring(f.Id), f.Model and f.Model:GetFullName() or "none"))
+		local names = {}
+		for k, v in next, f.Obj or {} do
+			if type(k) == "string" and #names < 40 then table.insert(names, k .. (type(v) == "number" and ("=" .. tostring(math.floor(v * 100) / 100)) or "")) end
+		end
+		table.sort(names)
+		if #names > 0 then table.insert(out, "  its fields: " .. table.concat(names, ", ")) end
+	end
+	for _, g in ipairs(AB.Collect()) do
+		if not g.Auto then
+			local ab, fl = g.Items[1], {}
+			for _, x in ipairs(AB.KIND_FLAGS) do if AB.Get(ab, x[1]) then table.insert(fl, x[1]) end end
+			local c = AB.SpotCalls()[g.Key]
+			table.insert(out, string.format("  %s  kind=%s (%s)  number=%s  range=%s  radius=%s  call=%s  used=%d  now: %s", g.Key, tostring(g.Kind), #fl > 0 and table.concat(fl, ",") or "no flag",
+				tostring(AB.NumSeen[g.Key] or g.Num), tostring(AB.RangeOf(AR.FindByHash(g.Hashes[1]) or {}, ab)), tostring(AB.NumOf(ab, AB.RADIUS_KEYS, 2, 200)),
+				c and ("seen, " .. tostring(c.N) .. " values") or "the usual one", AB.SpotGone[g.Key] or 0, tostring(AB.SpotWhy[g.Key] or AB.SpotHit[g.Key])))
+		end
+	end
+end
+
+--// ==========================================================
+--// AUTO TARGETING: you pick a tower and what it goes for (First, Strongest...), Wspr sets it on every one you
+--// place. One tower can be on something else than the rest of its kind. A tower you change by hand is left alone,
+--// and so is one whose targeting the guide sets.
+--// ==========================================================
+AB.TG = { One = {}, Hand = {}, Done = {}, N = 0, DEFAULT = { "First", "Last", "Strongest", "Weakest", "Random" } }
+-- what a tower can go for, in the game's order: { { V = the number the game uses, Name } }. Its own list if it has
+-- one (counted from 0), else the game's usual one
+function AB.TG.Choices(name)
+	local key = AR.Key(name)
+	local c = AB.TG.List and AB.TG.List[key]
+	if c and os.clock() - c.At < 30 then return c end
+	c = { At = os.clock() }
+	local g = AR.Game()
+	local ok, own = pcall(function() return g.RM.GetTowerConfig(name).CustomQueryOptions end)
+	if ok and type(own) == "table" then
+		for i, x in ipairs(own) do table.insert(c, { V = i - 1, Name = type(x) == "number" and SR.AimNames()[x] or tostring(x) }) end
+	end
+	if #c == 0 then
+		for v, n in pairs(SR.AimNames()) do table.insert(c, { V = v, Name = tostring(n) }) end
+		table.sort(c, function(a, b) return a.V < b.V end)
+	end
+	if #c == 0 then
+		for i, n in ipairs(AB.TG.DEFAULT) do c[i] = { V = i - 1, Name = n } end
+		c.Guess = true
+	end
+	for _, x in ipairs(c) do x.Text = SR.Spaced(x.Name) end
+	AB.TG.List = AB.TG.List or {}
+	AB.TG.List[key] = c
+	return c
+end
+function AB.TG.Picks()
+	if type(Cfg.AimPicks) ~= "table" then Cfg.AimPicks = {} end
+	return Cfg.AimPicks
+end
+-- what this tower should be on, and whether that's its own pick
+function AB.TG.Want(e)
+	local one = AB.TG.One[tostring(e.Hash)]
+	if one then return one, true end
+	local p = AB.TG.Picks()[AR.Key(e.Name)]
+	return p and p.To or nil, false
+end
+-- pick for a kind of tower (nil: leave them as they are). Towers of it you've changed by hand follow again
+function AB.TG.Set(name, to)
+	AB.TG.Picks()[AR.Key(name)] = to and { Name = name, To = to } or nil
+	for _, e in ipairs(Reg.List) do
+		if e.Mine and e.Hash ~= nil and e.Name and AR.Key(e.Name) == AR.Key(name) then
+			AB.TG.Hand[tostring(e.Hash)], AB.TG.Done[tostring(e.Hash)] = nil, nil
+		end
+	end
+	Store.Save()
+	AB.TG.Rev = (AB.TG.Rev or 0) + 1
+end
+-- pick for one tower, this match (nil: like the rest of its kind)
+function AB.TG.SetOne(h, to)
+	h = tostring(h)
+	AB.TG.One[h], AB.TG.Hand[h], AB.TG.Done[h] = to, nil, nil
+	AB.TG.Rev = (AB.TG.Rev or 0) + 1
+end
+-- you changed one yourself: that's how it stays
+function AB.TG.Yours(h)
+	h = tostring(h)
+	local e = AR.FindByHash(h)
+	local to = e and AB.TG.Want(e)
+	if AB.TG.Hand[h] == true then return end
+	AB.TG.Hand[h], AB.TG.One[h] = true, nil
+	AB.TG.Rev = (AB.TG.Rev or 0) + 1
+	if to and Cfg.AimAuto then App.Flash("You changed this " .. tostring(e.Name) .. "'s targeting: auto targeting leaves it alone", T.Sub) end
+end
+-- it changed without a call from you or Wspr (an upgrade can do that): set it again, twice at most
+function AB.TG.Changed(h)
+	h = tostring(h)
+	local d = AB.TG.Done[h]
+	if not d or not d.Ok or AB.TG.Hand[h] then return end
+	if not AR.Hooked() then AB.TG.Yours(h) return end   -- your clicks can't be seen here: it may have been you
+	if (d.Again or 0) < 2 then d.Ok, d.N, d.Again, d.At = nil, 0, (d.Again or 0) + 1, os.clock() end
+end
+-- a tower that was put back takes over what the old one was on
+function AB.TG.Pass(old, new)
+	old, new = tostring(old), tostring(new)
+	AB.TG.One[new], AB.TG.Hand[new] = AB.TG.One[old], AB.TG.Hand[old]
+	AB.TG.One[old], AB.TG.Hand[old], AB.TG.Done[old] = nil, nil, nil
+end
+-- the guide sets this tower's targeting (auto upgrade is on and it has a step for it)
+function AB.TG.Guided(h)
+	if not GD.AutoOn() then return false end
+	for ref, x in pairs(GD.Link) do
+		if tostring(x) == h then
+			for _, st in ipairs(GD.Steps) do if st.Ref == ref and st.Aim ~= nil then return true end end
+		end
+	end
+	return false
+end
+function AB.TG.Step()
+	if not Cfg.AimAuto or Live.Lobby or (next(AB.TG.Picks()) == nil and next(AB.TG.One) == nil) then return end
+	local now, sent = os.clock(), 0
+	for _, e in ipairs(Reg.List) do
+		local h = e.Mine and e.Hash ~= nil and not e.Blocked and e.Name and tostring(e.Hash) or nil
+		local to = h and not AB.TG.Hand[h] and AB.TG.Want(e)
+		if to then
+			local d = AB.TG.Done[h]
+			if not d or d.To ~= to then
+				d = { To = to, N = 0, At = -99, Seen = now }
+				AB.TG.Done[h] = d
+			end
+			-- a moment after it's placed, so the game (and the guide) know it first
+			if not d.Ok and now - d.Seen >= 1 and now - d.At >= 1.6 then
+				local v
+				for _, c in ipairs(AB.TG.Choices(e.Name)) do if AR.Key(c.Name) == AR.Key(to) then v = c.V break end end
+				local cur = SR.AimState(e)
+				local same = nil
+				if type(cur) == "string" then same = AR.Key(cur) == AR.Key(to) elseif cur ~= nil and SR.AimSame then same = cur == v end
+				if v == nil then d.Ok = "none"
+				elseif same then
+					d.Ok = "yes"
+				elseif AB.TG.Guided(h) then d.Seen = now + 4   -- asked again in a few seconds
+				elseif d.N >= 3 then
+					d.Ok = "no"
+					Con.Log("WARN", "auto targeting: " .. e.Name .. " #" .. h .. " didn't take " .. to)
+				elseif d.N > 0 and same == nil then d.Ok = "sent"   -- the tower doesn't say: the call is trusted
+				elseif sent < 4 then
+					local act = SR.AimStep(v)
+					local ok, why = false, "the game's targeting call wasn't found"
+					if act then ok, why = SR.SendAct(act, e, e.Hash, "auto targeting") end
+					d.N, d.At = d.N + 1, now
+					sent += 1
+					if not ok then
+						d.Ok = "no"
+						Con.Log("WARN", "auto targeting: " .. tostring(why))
+					elseif d.N == 1 then
+						AB.TG.N += 1
+						AR.Aims[h] = act   -- auto-replace gives it back when the tower dies
+						for _, R in ipairs(SR.Recorders()) do
+							local ref = SR.RefOf(R, h)
+							if ref then SR.PutAct(R, ref, act) end
+						end
+						Con.Log("INFO", "auto targeting: " .. e.Name .. " #" .. h .. " set to " .. to)
+					end
+				end
+			end
+		end
+	end
+end
+-- what a tower is on now, in words (nil when it can't be told)
+function AB.TG.Now(e)
+	local v = SR.AimState(e)
+	if v == nil then
+		local a = AR.Aims[tostring(e.Hash)]
+		v = a and SR.AimOfStep(a)
+	end
+	if v == nil then return nil end
+	return SR.AimText(v, e.Name)
 end
 
 -- ---------- the hotbar: your bound abilities at the bottom of the screen ----------
