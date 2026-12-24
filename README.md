@@ -60,6 +60,17 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.33.2
+Wspr's snapping is gone.
+
+**Removed**
+- **Snap towers into place** is taken out completely, with its switch on the Strategies page and its line in Copy Report. It put every tower on exactly the same spot each match, and that can look like a macro to the game.
+- You place every tower yourself. Wspr no longer touches the game's own placing.
+
+**Good to know**
+- The guide still shows every spot and follows your steps, also when a tower isn't exactly on its spot.
+- When the game itself snaps a tower, like in an event's pods, that still works as always.
+
 ### 1.33.1
 Guide pins that stay out of the way.
 
