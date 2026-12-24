@@ -63,6 +63,22 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.25.1
+The guide shows where your plan's towers go.
+
+**Fixed**
+- **The guide's card could stay empty, with no spots on the map.** The game's own code, which Wspr asks for prices and tower limits, could take away Wspr's access to its own windows. Every call like that is kept apart now, for the guide, auto upgrade, abilities, targeting and the status card.
+- If a step can't be drawn, the guide tries again by itself and writes the reason in Copy Report.
+
+**New**
+- **Your plan is lined up with the real map.** Press **Guide** on a strategy made from a plan and click where two of its towers go. Wspr marks all the others on the map and asks if they look right. Wspr remembers it, and on maps with a picture your next strategy there knows its spots already.
+- **Not now** starts the guide with your plan's picture beside the card. **Mark it on the map** on that picture asks again.
+- The guide says so when a strategy is for another map than the one you're on.
+
+**Changed**
+- The plan's picture is bigger while you click spots, and sits at the side instead of over the map.
+- Copy Report shows how many spots are known.
+
 ### 1.25.0
 Make a strategy from your plan.
 

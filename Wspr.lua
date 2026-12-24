@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.25.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.25.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -1327,7 +1327,7 @@ function Hash.ModelIn(t, depth)
 			for _, fn in ipairs({ "GetCharacterModel", "GetModel" }) do
 				local okf, f = pcall(function() return v[fn] end)
 				if okf and type(f) == "function" then
-					local ok, r = pcall(f, v)
+					local ok, r = Hash.Game(f, v)
 					if ok and Hash.IsWorldModel(r) then return r end
 				end
 			end
@@ -1399,8 +1399,8 @@ function Hash.ObjLevel(obj)
 		if type(k) == "string" and type(v) == "table" and string.find(string.lower(k), "level", 1, true) then
 			local okf, f = pcall(function() return v.GetLevelOnPath end)
 			if okf and type(f) == "function" then
-				local ok1, a = pcall(f, v, 1)
-				local ok2, b = pcall(f, v, 2)
+				local ok1, a = Hash.Game(f, v, 1)
+				local ok2, b = Hash.Game(f, v, 2)
 				if ok1 and type(a) == "number" then
 					return (ok2 and type(b) == "number") and (a .. " | " .. b) or tostring(a)
 				end
@@ -1411,7 +1411,7 @@ function Hash.ObjLevel(obj)
 			end
 			local okg, g = pcall(function() return v.GetLevel end)
 			if okg and type(g) == "function" then
-				local ok, r = pcall(g, v)
+				local ok, r = Hash.Game(g, v)
 				if ok and type(r) == "number" then return tostring(r) end
 			end
 		end
@@ -1432,8 +1432,8 @@ end
 function Hash.Snapshot()
 	local out = {}
 	for _, s in ipairs(Hash.Sources) do
-		local ok, list = pcall(s.Fn)
-		if not (ok and type(list) == "table") then ok, list = pcall(s.Fn, s.Mod) end
+		local ok, list = Hash.Game(s.Fn)
+		if not (ok and type(list) == "table") then ok, list = Hash.Game(s.Fn, s.Mod) end
 		if ok and type(list) == "table" then
 			for k, o in pairs(list) do Hash.Take(out, o, k, s.Name, false) end
 		end
@@ -1474,6 +1474,34 @@ end
 -- to it starts up in Wspr's thread, too early, and the game then gets that half-set-up copy (or "Requested
 -- module experienced an error while loading"). That's why running Wspr from auto-execute could stop the match
 -- from loading its data. Wspr now only uses modules the game has already loaded.
+--
+-- On some executors, a call into the game's code also takes away the thread's right to touch Wspr's windows ("cannot
+-- access 'Instance' (lacking capability Plugin)"), and everything the thread does after it fails: the guide's card
+-- stayed empty like that. So every such call goes through Hash.Game: it runs in a thread of its own, and the rights
+-- Wspr had are put back after it
+Hash.IdGet = typeof(getthreadidentity) == "function" and getthreadidentity or typeof(getidentity) == "function" and getidentity
+	or typeof(getthreadcontext) == "function" and getthreadcontext or nil
+Hash.IdSet = typeof(setthreadidentity) == "function" and setthreadidentity or typeof(setidentity) == "function" and setidentity
+	or typeof(setthreadcontext) == "function" and setthreadcontext or nil
+function Hash.Id()
+	if not (Hash.IdGet and Hash.IdSet) then return nil end
+	local ok, id = pcall(Hash.IdGet)
+	return ok and type(id) == "number" and id or nil
+end
+function Hash.IdBack(id)
+	if id and Hash.Id() ~= id then
+		Hash.IdLost = (Hash.IdLost or 0) + 1
+		pcall(Hash.IdSet, id)
+	end
+end
+-- like pcall, for something that calls the game's code and answers at once
+function Hash.Game(fn, ...)
+	local args, id, res = table.pack(...), Hash.Id(), nil
+	task.spawn(function() res = table.pack(pcall(fn, table.unpack(args, 1, args.n))) end)
+	Hash.IdBack(id)
+	if not res then return false, "the game's code didn't answer at once" end
+	return table.unpack(res, 1, res.n)
+end
 Hash.LoadedSet, Hash.LoadedAt = nil, -math.huge
 function Hash.GameHasLoaded(m)
 	if typeof(getloadedmodules) == "function" then
@@ -1502,9 +1530,10 @@ function Hash.Require(m)
 	return Hash.Timed(3, require, m)
 end
 function Hash.Timed(secs, fn, ...)
-	local args = table.pack(...)
+	local args, id = table.pack(...), Hash.Id()
 	local res
 	task.spawn(function() res = table.pack(pcall(fn, table.unpack(args, 1, args.n))) end)
+	Hash.IdBack(id)
 	local t0 = os.clock()
 	while not res and os.clock() - t0 < secs do task.wait(0.05) end
 	if not res then return false, "timed out" end
@@ -2188,14 +2217,13 @@ end
 -- an ability in use, and the exact cost of one level with discounts. true, false + why, or nil if the game can't be asked
 function AR.UpCheck(obj, name, path)
 	if type(obj) ~= "table" then return nil end
-	local ok, res, why = pcall(function()
+	local g, w = AR.Game(), AR.Wrapper()
+	local ok, res, why = Hash.Game(function()
 		if obj:IsRebuilding() then return false, "tower is rebuilding" end
 		if type(obj.IsReviving) == "function" and obj:IsReviving() then return false, "tower is reviving" end
 		if obj.AbilityHandler and not obj.AbilityHandler:CanUpgrade() then return false, "waiting - ability in use" end
-		local g = AR.Game()
 		local mult = (g and g.GC and type(g.GC.GetTowerCostMultiplier) == "function") and g.GC.GetTowerCostMultiplier(name) or 1
 		local cost = obj.LevelHandler:GetLevelUpgradeCost(path, 1, obj.BuffHandler:GetDiscount(), mult, obj:GetDynamicPriceScalingData())
-		local w = AR.Wrapper()
 		if w and type(cost) == "number" and not w.Stats:HasCash(cost) then
 			return false, "waiting for cash ($" .. U.Short(math.ceil(cost - w.Stats:GetCash())) .. " more)"
 		end
@@ -2236,16 +2264,16 @@ end
 function AR.Wrapper()
 	local g = AR.Game()
 	if not (g and g.PC and type(g.PC.GetLocalPlayerWrapper) == "function") then return nil end
-	local ok, w = pcall(g.PC.GetLocalPlayerWrapper)
+	local ok, w = Hash.Game(g.PC.GetLocalPlayerWrapper)
 	return ok and type(w) == "table" and w or nil
 end
 function AR.TowerCost(name)
 	local g = AR.Game()
 	if not (g and g.RM and type(g.RM.GetTowerConfig) == "function") then return nil end
-	local ok, cost = pcall(function() return g.RM.GetTowerConfig(name).UpgradePathData.BaseLevelData.Cost end)
+	local ok, cost = Hash.Game(function() return g.RM.GetTowerConfig(name).UpgradePathData.BaseLevelData.Cost end)
 	if not (ok and type(cost) == "number") then return nil end
 	if g.GC and type(g.GC.GetTowerCostMultiplier) == "function" then
-		local okM, m = pcall(g.GC.GetTowerCostMultiplier, name)
+		local okM, m = Hash.Game(g.GC.GetTowerCostMultiplier, name)
 		if okM and type(m) == "number" then cost = cost * m end
 	end
 	return cost
@@ -2254,7 +2282,7 @@ end
 function AR.GameCash()
 	local w = AR.Wrapper()
 	if w and type(w.Stats) == "table" then
-		local ok, c = pcall(function() return w.Stats:GetCash() end)
+		local ok, c = Hash.Game(function() return w.Stats:GetCash() end)
 		if ok and type(c) == "number" then return c end
 	end
 	return nil
@@ -2286,7 +2314,7 @@ function AR.CanPlace(name)
 	if cost then
 		local enough
 		if stats then
-			local ok, has = pcall(function() return stats:HasCash(cost) end)
+			local ok, has = Hash.Game(function() return stats:HasCash(cost) end)
 			if ok and type(has) == "boolean" then enough = has end
 		end
 		local cash = AR.Cash()
@@ -2296,16 +2324,16 @@ function AR.CanPlace(name)
 		end
 	end
 	if stats then
-		local ok, full = pcall(function() return stats:MaxTowersReached() end)
+		local ok, full = Hash.Game(function() return stats:MaxTowersReached() end)
 		if ok and full == true then return false, "you're at the game's tower limit" end
 	end
 	if w then
-		local ok, lim = pcall(function() return w:TowerTypeLimitReached(name) end)
+		local ok, lim = Hash.Game(function() return w:TowerTypeLimitReached(name) end)
 		if ok and lim == true then return false, "the game's limit for this tower is reached" end
 	end
 	local g = AR.Game()
 	if g and g.RM and g.Enums and g.TC then
-		local ok, air = pcall(function()
+		local ok, air = Hash.Game(function()
 			local cfg = g.RM.GetTowerConfig(name)
 			return cfg.PlacementType == g.Enums.PlacementTypes.Air and not cfg.IgnoreAirPlacementLimit and g.TC.AirTowerLimitReached()
 		end)
@@ -5293,7 +5321,7 @@ function AJ.Press(b)
 		local ok, conns = pcall(getconnections, b[sig])
 		if not ok or type(conns) ~= "table" then return end
 		for _, c in ipairs(conns) do
-			local okF = pcall(function()
+			local okF = Hash.Game(function()
 				if type(c.Fire) == "function" then c:Fire()
 				elseif type(c.Function) == "function" then task.spawn(c.Function) end
 			end)
@@ -5306,8 +5334,8 @@ function AJ.Press(b)
 		if fired == 0 then fire("MouseButton1Down") fire("MouseButton1Up") end
 	end
 	if fired == 0 and typeof(firesignal) == "function" then
-		if pcall(firesignal, b.MouseButton1Click) then fired += 1 end
-		pcall(firesignal, b.Activated)
+		if Hash.Game(firesignal, b.MouseButton1Click) then fired += 1 end
+		Hash.Game(firesignal, b.Activated)
 	end
 	if fired == 0 then
 		local ok = pcall(function()
@@ -5834,7 +5862,7 @@ function AR.Ground(m)
 	local p = D.Pivot(m)
 	local g = AR.Game()
 	if p and g and g.PH and type(g.PH.GetGroundHeight) == "function" then
-		local okG, v = pcall(g.PH.GetGroundHeight, p)
+		local okG, v = Hash.Game(g.PH.GetGroundHeight, p)
 		if okG and typeof(v) == "Vector3" then return v end
 	end
 	local ok, cf, size = pcall(function()
@@ -5854,12 +5882,12 @@ function Hash.Health(obj, m)
 			if type(k) == "string" and type(v) == "table" and string.find(string.lower(k), "health", 1, true) then
 				local okf, f = pcall(function() return v.GetHealth end)
 				if okf and type(f) == "function" then
-					local ok, hp = pcall(f, v)
+					local ok, hp = Hash.Game(f, v)
 					if ok and type(hp) == "number" then
 						local max
 						local okm, mf = pcall(function() return v.GetMaxHealth end)
 						if okm and type(mf) == "function" then
-							local ok2, mx = pcall(mf, v)
+							local ok2, mx = Hash.Game(mf, v)
 							if ok2 and type(mx) == "number" then max = mx end
 						end
 						return hp, max
@@ -6324,7 +6352,7 @@ function AR.Spot(q)
 	if typeof(q.Raw) == "CFrame" then return q.Raw.Position end
 	local g = AR.Game()
 	if g and g.PH and type(g.PH.GetGroundHeight) == "function" then
-		local ok, v = pcall(g.PH.GetGroundHeight, q.Pos)
+		local ok, v = Hash.Game(g.PH.GetGroundHeight, q.Pos)
 		if ok and typeof(v) == "Vector3" then return v end
 	end
 	return q.Pos
@@ -6333,7 +6361,7 @@ end
 function AR.SpotOk(q, pos)
 	local g = AR.Game()
 	if not (g and g.PH and g.RM and type(g.PH.Check) == "function") then return nil end
-	local ok, res = pcall(function() return g.PH.Check(pos, g.RM.GetTowerConfig(q.PlaceName)) end)
+	local ok, res = Hash.Game(function() return g.PH.Check(pos, g.RM.GetTowerConfig(q.PlaceName)) end)
 	if ok then return res == true end
 	return nil
 end
@@ -7925,7 +7953,7 @@ function AB.Cooldown(ab)
 	return type(v) == "number" and v or 0
 end
 function AB.Ready(ab)
-	local okU, can = pcall(function() return ab:CanUse() end)
+	local okU, can = Hash.Game(function() return ab:CanUse() end)
 	return okU and can == true
 end
 function AB.Key(tower, ability) return tostring(tower) .. " · " .. tostring(ability) end
@@ -7995,7 +8023,7 @@ function AB.Step()
 			local fired = false
 			for ai, ab in ipairs(g.Items) do
 				if not fired and not AB.Busy[ab] and AB.Ready(ab) then
-					local okA, afford = pcall(function() return ab:CanAfford() end)
+					local okA, afford = Hash.Game(function() return ab:CanAfford() end)
 					if not okA and not AB.AffordErr then
 						AB.AffordErr = true
 						Con.Log("WARN", "auto-ability can't check ability cost: " .. tostring(afford))
@@ -8009,7 +8037,7 @@ function AB.Step()
 						end
 						task.spawn(function()
 							Perf.Sent()
-							local ok, res = pcall(function() return ab:Use() end)
+							local ok, res = Hash.Timed(10, function() return ab:Use() end)
 							if ok and res ~= false then
 								AB.Used += 1
 								AB.LastUsed = os.clock()
@@ -18136,6 +18164,15 @@ function App.Report()
 	end
 	table.insert(out, string.format("  read from the towers: field=%s  same number as the call=%s", SR.AimAt and table.concat(SR.AimAt, ".") or "not found", tostring(SR.AimSame)))
 	table.insert(out, string.format("GUIDE  on=%s  auto-upgrade=%s%s", tostring(GD.On), tostring(Cfg.GuideAuto), GD.On and string.format("  step %d of %d (%d settled)  levels bought=%d  targeting set=%d  now: %s", GD.I, #GD.Steps, GD.SettledN, GD.AutoN, GD.AimN, tostring(GD.AutoWhy)) or ""))
+	if GD.On then
+		local exact, about, none = 0, 0, 0
+		for _, st in ipairs(GD.Steps) do if st.K == "place" then if not st.Pos then none += 1 elseif st.About then about += 1 else exact += 1 end end end
+		local made = GD.Rec and GD.Rec.Made
+		local fit = made and App.Maker.Fit(made)
+		table.insert(out, string.format("  spots: %d exact, %d worked out, %d unknown  from a plan=%s  for %s, here %s%s%s", exact, about, none, tostring(made ~= nil), tostring(GD.Rec and GD.Rec.Map), tostring(select(2, App.HereMap())),
+			fit and string.format("  lined up: %.5f %.5f %.2f %.2f from %d", fit.A, fit.B, fit.C, fit.D, fit.N) or "", GD.Err and ("  problem=" .. tostring(GD.Err)) or ""))
+	end
+	table.insert(out, string.format("GAME CALLS  access lost and put back: %d times  (can put back: %s)", Hash.IdLost or 0, tostring(Hash.Id() ~= nil)))
 	local blr = BL.R and BL.R.Rec
 	table.insert(out, string.format("BATTLE LOG  on=%s  saved=%d  keep=%s%s", tostring(Cfg.BattleLog), #BL.List, tostring(Cfg.BattleKeep),
 		blr and string.format("  now: %s, mode %s, wave %s, %d steps, %d speed changes", tostring(blr.Map), tostring(blr.Mode), tostring(blr.Waves), #blr.Steps, #blr.SpeedLog) or ""))
@@ -18514,7 +18551,7 @@ function GD.Rules(name)
 	local key = AR.Key(name)
 	if GD.RuleOf[key] then return GD.RuleOf[key] end
 	local g = AR.Game()
-	local ok, res = pcall(function()
+	local ok, res = Hash.Game(function()
 		local d = g.RM.GetTowerConfig(name).UpgradePathData
 		local one, two = d.Path1Data, d.Path2Data
 		if type(one) ~= "table" or #one == 0 then return nil end
@@ -18643,8 +18680,8 @@ end
 function GD.UpCost(e, path)
 	local obj = e and e.Obj
 	if type(obj) ~= "table" then return nil end
-	local ok, cost = pcall(function()
-		local g = AR.Game()
+	local g = AR.Game()
+	local ok, cost = Hash.Game(function()
 		local mult = (g and g.GC and type(g.GC.GetTowerCostMultiplier) == "function") and g.GC.GetTowerCostMultiplier(e.Name) or 1
 		return obj.LevelHandler:GetLevelUpgradeCost(path, 1, obj.BuffHandler:GetDiscount(), mult, obj:GetDynamicPriceScalingData())
 	end)
@@ -18953,7 +18990,8 @@ function GD.Start(rec, title)
 	-- already did (levels reached) is passed
 	local linked = GD.CatchUp()
 	GD.Check(true)
-	GD.Show(false)
+	GD.Redraw, GD.Err = 0, nil
+	GD.Draw()
 	if GD.SettledN > 0 then
 		App.Flash("Caught up: " .. U.Plural(GD.SettledN, "step") .. " passed" .. (linked > 0 and (" (" .. U.Plural(linked, "tower") .. " found)") or ""), T.Good)
 	end
@@ -18972,6 +19010,17 @@ function GD.Start(rec, title)
 	end
 	Con.Event("info", "Guide started: " .. GD.Title .. (GD.SettledN > 0 and ("  ·  " .. U.Plural(GD.SettledN, "step") .. " passed already") or ""))
 	return true
+end
+-- the card as it is now. If that fails, it's drawn again a moment later (a few times), instead of staying empty
+function GD.Draw()
+	local ok, err = pcall(GD.Show, false)
+	if ok then GD.Redraw = nil return end
+	GD.Redraw = (GD.Redraw or 0) + 1
+	GD.NextCheck = os.clock() + 0.3
+	if GD.Err ~= err then
+		GD.Err = err
+		Con.Log("WARN", "guide: couldn't draw the step: " .. tostring(err))
+	end
 end
 -- pair the towers you already have with the strategy's place steps: first the ones on a step's spot, then the rest
 -- with the first steps left of their kind, each with the nearest tower. How many it linked
@@ -19596,7 +19645,12 @@ function GD.BuildUI()
 				GD.Err = err
 				Con.Log("WARN", "guide targeting: " .. tostring(err))
 			end
-			pcall(GD.Refresh)
+			if GD.Redraw and GD.Redraw < 6 then GD.Draw() end
+			ok, err = pcall(GD.Refresh)
+			if not ok and GD.Err ~= err then
+				GD.Err = err
+				Con.Log("WARN", "guide card: " .. tostring(err))
+			end
 		end
 	end)
 	table.insert(Live.Conns, GD.Conn)
@@ -20157,14 +20211,14 @@ function AB.PressButton(btn)
 			if okS and signal then okC, conns = pcall(getconnections, signal) end
 			local fired = false
 			if okC and type(conns) == "table" then
-				for _, c in ipairs(conns) do if pcall(function() c:Fire() end) then fired = true end end
+				for _, c in ipairs(conns) do if Hash.Game(function() c:Fire() end) then fired = true end end
 			end
 			if fired then return true end
 		end
 	end
 	if typeof(firesignal) == "function" then
 		for _, sig in ipairs({ "Activated", "MouseButton1Click" }) do
-			if pcall(firesignal, btn[sig]) then return true end
+			if Hash.Game(firesignal, btn[sig]) then return true end
 		end
 	end
 	return false
@@ -20172,7 +20226,7 @@ end
 -- use one ability now. Aimed ones try the game's icon first (that's what starts its aiming), others Use()
 function AB.UseNow(g, ab)
 	local function direct()
-		local ok, res = pcall(function() return ab:Use() end)
+		local ok, res = Hash.Timed(10, function() return ab:Use() end)
 		return ok and res ~= false, ok and res or res
 	end
 	local function button()
@@ -20545,7 +20599,11 @@ function AB.FoeScan()
 							own = mod
 						end
 						if ok2 and type(list) == "table" then
-							AB.FoeSrc = { Get = function() return f(own) end, Name = m.Name .. "." .. k .. "()" }
+							AB.FoeSrc = { Get = function()
+								local okF, foes = Hash.Game(f, own)
+								if not okF then error(foes, 0) end
+								return foes
+							end, Name = m.Name .. "." .. k .. "()" }
 							break
 						end
 					elseif type(f) == "table" and (string.match(lk, "enemies$") or string.match(lk, "^%a*mobs$")) then
@@ -20582,9 +20640,9 @@ function AB.FoeHp(obj, model)
 	local hp
 	local hh = AB.Field(obj, "HealthHandler")
 	if type(hh) == "table" then
-		local ok, v = pcall(function() return hh:GetHealth() end)
+		local ok, v = Hash.Game(function() return hh:GetHealth() end)
 		hp = (ok and type(v) == "number" and v) or AB.Num(hh, "Health")
-		local ok2, s = pcall(function() return hh:GetShield() end)
+		local ok2, s = Hash.Game(function() return hh:GetShield() end)
 		if hp and ok2 and type(s) == "number" and s > 0 then hp += s end
 	end
 	hp = hp or AB.Num(obj, "Health") or AB.Num(obj, "CurrentHealth") or AB.Num(obj, "HP")
@@ -20739,7 +20797,7 @@ function AB.Foes()
 		if not p and obj then
 			p = AB.PosOf(AB.Field(obj, "Position")) or AB.PosOf(AB.Field(obj, "CFrame"))
 			if not p then
-				local ok, v = pcall(function() return obj:GetPosition() end)
+				local ok, v = Hash.Game(function() return obj:GetPosition() end)
 				p = ok and AB.PosOf(v) or nil
 			end
 		end
@@ -20940,7 +20998,7 @@ function AB.Ground(p, foes)
 	if ok and hit then return hit.Position end
 	local g = AR.Game()
 	if g and g.PH and type(g.PH.GetGroundHeight) == "function" then
-		local okG, v = pcall(g.PH.GetGroundHeight, p)
+		local okG, v = Hash.Game(g.PH.GetGroundHeight, p)
 		if okG and typeof(v) == "Vector3" then return v end
 		if okG and type(v) == "number" then return Vector3.new(p.X, v, p.Z) end
 	end
@@ -20953,7 +21011,7 @@ function AB.RangeOf(e, ab)
 	local obj = e and e.Obj
 	for _, k in ipairs({ "GetRange", "GetCurrentRange" }) do
 		if type(AB.Field(obj, k)) == "function" then
-			local ok, v = pcall(function() return obj[k](obj) end)
+			local ok, v = Hash.Game(function() return obj[k](obj) end)
 			if ok and type(v) == "number" and v > 0 and v < 2000 then return v end
 		end
 	end
@@ -21361,7 +21419,7 @@ function AB.SpotTry(g, rule)
 			if looked then e = nil else looked = true AB.SpotTurn[g.Key] = i end
 		end
 		if e and not AB.Busy[ab] and os.clock() >= (AB.SpotNext[ab] or 0) and AB.Ready(ab) then
-			local okA, can = pcall(function() return ab:CanAfford() end)
+			local okA, can = Hash.Game(function() return ab:CanAfford() end)
 			if okA and not can then
 				state = state or "not enough cash"
 			else
@@ -21458,9 +21516,11 @@ function AB.PickStart(key, o)
 	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right).Parent = row
 	for i, b in ipairs(buttons) do U.Button(row, b[1], b[4] or "ghost", b[2], b[3], i) end
 	if o and o.Board then
-		local pic = o.Board(P.Gui)
+		local vh = cam and cam.ViewportSize.Y or 720
+		local top = 84 + bh + 20 + 8
+		local pic = o.Board(P.Gui, Vector2.new(math.clamp(math.floor(vw * 0.34), 220, 520), math.clamp(math.floor(math.min(vh * 0.42, vh - top - 16)), 90, 320)))
 		if pic then
-			pic.AnchorPoint, pic.Position = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 84 + bh + 20 + 8)
+			pic.Position = UDim2.fromOffset(14, top)
 			U.Stroke(0.6).Parent = pic
 		end
 	end
@@ -21789,7 +21849,7 @@ function AB.FromGame(name)
 	if AB.CfgSeen[key] then return AB.CfgSeen[key] end
 	local g = AR.Game()
 	if not (g and g.RM and type(g.RM.GetTowerConfig) == "function") then return {} end
-	local ok, cfg = pcall(g.RM.GetTowerConfig, name)
+	local ok, cfg = Hash.Game(g.RM.GetTowerConfig, name)
 	if not ok or type(cfg) ~= "table" then return {} end
 	local out, n, been = {}, 0, {}
 	local function take(k, t)
@@ -21933,7 +21993,7 @@ function AB.TG.Choices(name)
 	if c and os.clock() - c.At < 30 then return c end
 	c = { At = os.clock() }
 	local g = AR.Game()
-	local ok, own = pcall(function() return g.RM.GetTowerConfig(name).CustomQueryOptions end)
+	local ok, own = Hash.Game(function() return g.RM.GetTowerConfig(name).CustomQueryOptions end)
 	if ok and type(own) == "table" then
 		for i, x in ipairs(own) do table.insert(c, { V = i - 1, Name = type(x) == "number" and SR.AimNames()[x] or tostring(x) }) end
 	end
@@ -22236,10 +22296,15 @@ function App.ABBindKey(name)
 	pcall(App.PageUpdate.Abilities)
 end
 -- the Guide buttons (Strategy page, battle log)
-function App.StartGuide(rec, title)
+-- go: start at once, without asking where a plan's towers are on the map
+function App.StartGuide(rec, title, go)
 	App.Planner.W.SetHidden(false)
+	local key, here = App.HereMap()
+	local other = key and type(rec.Map) == "string" and App.Maps.Norm(rec.Map) ~= "unknownmap" and key ~= App.Maps.Norm(rec.Map)
+	if not go and not other and App.Maker.LineUp(rec, title) then return end
 	local ok, why = GD.Start(rec, title)
 	if not ok then App.Flash("Can't guide: " .. tostring(why), T.Warn) return end
+	if other then App.Flash("This strategy is for " .. App.Maps.Display(rec.Map) .. ", and you're on " .. tostring(here) .. ": its spots won't fit here", T.Warn) end
 	App.Flash((Cfg.GuideAuto and "Guide on: place the towers, Wspr upgrades them and sets their targeting. " or "Guide on: do each step yourself, Wspr follows along. ") .. Cfg.GuideKey .. " skips a step.", T.Good)
 end
 
@@ -23337,7 +23402,7 @@ function SM.Close()
 	App.SRSavedSig = nil
 	pcall(App.PageUpdate.Strategy)
 	-- the guide was on this one: it goes on with the changed steps
-	if rec and on == rec and #rec.Steps > 0 then App.StartGuide(rec, rec.Name) end
+	if rec and on == rec and #rec.Steps > 0 then App.StartGuide(rec, rec.Name, true) end
 end
 -- Wspr quits
 function SM.Quit()
@@ -24577,6 +24642,44 @@ function SM.SpotsStart(rec)
 	if P.Back then SM.Draws[rec] = nil SM.Shut() SM.Rec = nil end
 	SM.PickNext()
 end
+-- the towers to click so the plan lies on the real map: the two furthest apart (one, when another is known already), then
+-- the others in the order they're placed. nil: nothing to line up (it's known, or there aren't two towers on the picture)
+function SM.LineList(rec)
+	local m = rec.Made
+	if not m or SM.Fit(m) then return nil end
+	local by, open, set, seen = SM.Names(m), {}, {}, {}
+	for _, l in ipairs(m.L) do
+		local p = l.K == "place" and not seen[l.I] and by.Pin[l.I]
+		if p then
+			seen[l.I] = true
+			if p.X then table.insert(p.Set and set or open, p) end
+		end
+	end
+	local a, b, far
+	for i, p in ipairs(open) do
+		for _, q in ipairs(#set > 0 and set or open) do
+			local d = math.sqrt((p.X - q.X) ^ 2 + (p.Y - q.Y) ^ 2)
+			if d >= 120 and (not far or d > far) then a, b, far = p, q, d end
+		end
+	end
+	if not far then return nil end
+	local list = { a.I }
+	if not b.Set then table.insert(list, b.I) end
+	local n = #list
+	for _, p in ipairs(open) do if p ~= a and p ~= b then table.insert(list, p.I) end end
+	return list, n
+end
+-- before the guide: it's a plan whose real spots aren't known yet. true: it asks, and starts the guide after that
+function SM.LineUp(rec, title)
+	if Live.Lobby or type(rec.Made) ~= "table" then return false end
+	if SM.Pick then return true end   -- (asking already)
+	SM.Ready(rec)
+	local list, n = SM.LineList(rec)
+	if not list then return false end
+	SM.Pick = { Rec = rec, List = list, N = 1, Line = n, Then = function() App.StartGuide(rec, title, true) end }
+	SM.PickNext()
+	return SM.Pick ~= nil or GD.On
+end
 function SM.PickNext()
 	local P = SM.Pick
 	if not P then return end
@@ -24596,9 +24699,10 @@ function SM.PickNext()
 	local at = SM.SpotOf(by.Pin[id], f)
 	SM.PickMark(at and { at } or {}, by.Pin[id].N)
 	local ok = AB.PickStart(nil, {
-		Text = "Click where " .. by.Name[id] .. " goes" .. (at and " (about where it's marked)" or "") .. "   ·   " .. P.N .. " of " .. #P.List,
-		Buttons = { { "Skip", function() P.N += 1 SM.PickNext() end, 76 }, { "Stop", function() SM.PickEnd() end, 76 } },
-		Board = function(parent) return SM.Mini(parent, P.Rec, id, 260, 150) end,
+		Text = (P.Line and not f and ((P.N == 1 and "Let's find your plan on this map. Click where " or "Now click where ") .. by.Name[id] .. " goes")
+			or "Click where " .. by.Name[id] .. " goes" .. (at and " (about where it's marked)" or "")) .. "   ·   " .. P.N .. " of " .. (P.Line and not f and math.max(P.Line, P.N) or #P.List),
+		Buttons = { { "Skip", function() P.N += 1 SM.PickNext() end, 76 }, { P.Then and "Not now" or "Stop", function() SM.PickEnd() end, P.Then and 84 or 76 } },
+		Board = function(parent, room) return SM.Mini(parent, P.Rec, id, room.X, room.Y) end,
 		Off = function() SM.PickEnd() end,
 		On = function(v)
 			SM.Learn(P.Rec, id, v)
@@ -24647,6 +24751,8 @@ function SM.PickEnd()
 		SR.Write()
 		App.Flash("Saved " .. U.Plural(P.Got, "spot") .. (P.Used and (", and worked out " .. P.Used .. " more. The guide saves the exact ones as you place them.") or ""), T.Good)
 	end
+	-- (the guide comes next: the window stays away, so you see the map)
+	if P.Then then if Live.Alive then P.Then() end return end
 	if not App.Visible then App.SetVisible(true) end
 	if P.Back then SM.Open(rec) end
 end
@@ -24678,6 +24784,16 @@ function SM.GuideMini(st)
 	local pw, ph = pic.Size.X.Offset, pic.Size.Y.Offset
 	U.Text({ Parent = f, Text = "On your plan", Font = T.Bold, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(10, 6), Size = UDim2.new(1, -20, 0, 18) })
 	f.Size = UDim2.fromOffset(math.max(pw + 16, 110), ph + 36)
+	-- put off before, or skipped: it can still be lined up with the real map
+	if not st.Pos and pw >= 150 and SM.LineList(GD.Rec) then
+		f.Size += UDim2.fromOffset(0, 38)
+		U.Button(f, "Mark it on the map", "primary", function()
+			local rec, title = GD.Rec, GD.Title
+			if AB.Pick then return end
+			GD.Stop(true)
+			App.StartGuide(rec, title)
+		end, pw).Position = UDim2.fromOffset(8, ph + 34)
+	end
 end
 -- a tower you placed belongs to this step: keep where it stands
 function SM.Placed(ref, e)
