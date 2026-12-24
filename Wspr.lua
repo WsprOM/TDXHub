@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.25.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.25.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -582,6 +582,7 @@ U.ICONS = {
 	plus = { { "r", 7.2, 3, 1.6, 10, 1 }, { "r", 3, 7.2, 10, 1.6, 1 } },
 	back = { { "l", 4.6, 2.4, 6.2, 6.2, "/", 1.8 }, { "l", 4.6, 7.4, 6.2, 6.2, "\\", 1.8 } },
 	next = { { "l", 5.2, 2.4, 6.2, 6.2, "\\", 1.8 }, { "l", 5.2, 7.4, 6.2, 6.2, "/", 1.8 } },
+	down = { { "l", 2.4, 5.2, 6.2, 6.2, "\\", 1.8 }, { "l", 7.4, 5.2, 6.2, 6.2, "/", 1.8 } },
 	check = { { "l", 2.6, 7.6, 4, 4, "\\", 1.9 }, { "l", 6.2, 4, 7.6, 7.6, "/", 1.9 } },
 	trash = { { "r", 2.5, 3.8, 11, 1.5, 1 }, { "r", 6, 1.8, 4, 1.5, 1 }, { "o", 4.2, 6.2, 7.6, 7, 1.5, 1.4 }, { "r", 6.6, 7.8, 1.2, 4, 0 }, { "r", 8.6, 7.8, 1.2, 4, 0 } },
 	share = { { "r", 7.25, 2.8, 1.5, 7.4, 1 }, { "l", 4.4, 2.2, 3.6, 3.6, "/", 1.6 }, { "l", 8, 2.2, 3.6, 3.6, "\\", 1.6 }, { "r", 2.4, 9.4, 1.5, 4.4, 1 }, { "r", 12.1, 9.4, 1.5, 4.4, 1 }, { "r", 2.4, 12.4, 11.2, 1.5, 1 } },
@@ -9912,6 +9913,13 @@ function App.FindList()
 			end
 		end
 	end
+	pcall(function()
+		for _, t in ipairs(AB.Towers()) do
+			for _, x in ipairs(t.Abs) do
+				table.insert(out, { Title = x.Name, Where = App.PageWhere("Abilities") .. "  ·  " .. t.Name, Page = "Abilities", Tower = AR.Key(t.Name), Rank = 1, Text = string.lower(x.Name .. " " .. t.Name .. " ability abilities") })
+			end
+		end
+	end)
 	return out
 end
 function App.FindMatches(q)
@@ -9937,6 +9945,11 @@ end
 function App.FindGo(e)
 	App.FindClose(true)
 	App.Go(e.Page)
+	if e.Tower then
+		App.ABOpen[e.Tower] = true
+		App.ABDraw()
+		e = { Row = App.ABHeads[e.Tower] and App.ABHeads[e.Tower].Head }
+	end
 	if not e.Row then return end
 	local function show()
 		local row = e.Row
@@ -11106,7 +11119,7 @@ function App.StepBox(row, order, label, text, step, big)
 	U.Button(row, "+", "ghost", function() step(1) end, 30, order + 3)
 	if big then U.Button(row, "+10", "ghost", function() step(10) end, 44, order + 4) end
 end
-App.PB = App.ScrollPage("Abilities", "Abilities", "Every ability your towers have, and which ones Wspr uses for you.")
+App.PB = App.ScrollPage("Abilities", "Abilities", "Click a tower to see its abilities and pick which ones Wspr uses.")
 do
 	local sc = App.PB.Scroll
 	local hero = U.Panel(sc, 1, 10)
@@ -11116,10 +11129,16 @@ do
 	App.OptionSwitch(hero, "Ability hotbar", "Your abilities with a key, at the bottom of the screen: cooldowns, how many are ready, click to use. Drag it by its handle.", "AbilityBar", 3)
 	App.ABCount = U.Text({ Parent = hero, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4 })
 	local list = U.Panel(sc, 2, 10)
-	U.Section(list, "Your towers' abilities", 0, nil, "Wspr reads these from your towers, and keeps them for the next match. Aimed at enemies: switch it on and pick where it goes: the biggest crowd, the first or strongest enemy, or your own spot (you pick it on the map, and it's kept for that map). Aimed at a tower (a Medic's Uber): pick the towers it goes on, first pick first. Set key, then press a key: it uses that ability right away. One: the next tower that's ready; All: every ready one. With Wspr's aiming off, the key starts the game's own aiming. Backspace clears a key.")
+	local _, slotA = U.Section(list, "Your towers' abilities", 0, true, "Click a tower to open or fold it. The line under its name says what Wspr does with each ability: on (used for you), off, or yours (only you can use it). Wspr reads these from your towers, and keeps them for the next match. Aimed at enemies: switch it on and pick where it goes: the biggest crowd, the first or strongest enemy, or your own spot (you pick it on the map, and it's kept for that map). Aimed at a tower (a Medic's Uber): pick the towers it goes on, first pick first. Set key, then press a key: it uses that ability right away. One: the next tower that's ready; All: every ready one. With Wspr's aiming off, the key starts the game's own aiming. Backspace clears a key.")
+	App.ABAll = U.Button(slotA, "Open all", "ghost", function()
+		local open = not App.ABAnyOpen()
+		for k in pairs(App.ABHeads or {}) do App.ABOpen[k] = open or nil end
+		App.ABDraw()
+	end, 84)
+	App.ABAll.Size, App.ABAll.Visible = UDim2.fromOffset(84, 26), false
 	App.ABList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
-	U.List(Enum.FillDirection.Vertical, 16).Parent = App.ABList
-	App.ABRows, App.ABSig = {}, nil
+	U.List(Enum.FillDirection.Vertical, 8).Parent = App.ABList
+	App.ABRows, App.ABHeads, App.ABOpen, App.ABSig = {}, {}, {}, nil   -- ABOpen: the towers you opened (all folded when Wspr starts)
 end
 App.AB_KINDS = {
 	auto = { "Used when it's ready", "Good" }, ground = { "Aimed at enemies", "Info" }, path = { "Aimed at enemies, on the path", "Info" }, line = { "Aimed along a line of enemies", "Info" },
@@ -11130,17 +11149,69 @@ function App.ABDraw()
 	App.ABSig = nil
 	pcall(App.PageUpdate.Abilities)
 end
+function App.ABAnyOpen()
+	for k in pairs(App.ABHeads) do if App.ABOpen[k] then return true end end
+	return false
+end
+-- open or fold one tower, and bring what opened into view
+function App.ABFold(k, open)
+	App.ABOpen[k] = open or nil
+	App.ABDraw()
+	if not open then return end
+	local function show()
+		pcall(function()
+			local h, sc = App.ABHeads[k], App.PB.Scroll
+			if not App.ABOpen[k] or not h or not h.Card.Parent then return end
+			local top, bottom = h.Card.AbsolutePosition.Y - sc.AbsolutePosition.Y, h.Card.AbsolutePosition.Y + h.Card.AbsoluteSize.Y - sc.AbsolutePosition.Y - sc.AbsoluteSize.Y
+			local by = math.min(bottom + 14, top - 10)
+			if by > 2 then U.Tween(sc, 0.2, { CanvasPosition = Vector2.new(0, sc.CanvasPosition.Y + by) }) end
+		end)
+	end
+	for _, at in ipairs({ 0.05, 0.3, 0.55 }) do task.delay(at, show) end   -- again once it's laid out (and for a window that isn't at full size)
+end
+-- is Wspr using this ability for you? true, false, or nil when it's always yours to use
+function App.ABUses(x)
+	if x.Kind == "auto" then return AB.Allowed(x.Key) end
+	if AB.SPOT[x.Kind] then return AB.SpotRule(x.Key).On == true end
+	if x.Kind == "tower" then local r = AB.AimRules()[x.Key] return r ~= nil and r.On == true end
+	return nil
+end
+-- a tower's own line, so it says enough while it's folded: "2 placed  ·  Patrol [F] on  ·  Tan Bomber off"
+function App.ABHeadLine(t)
+	local list = {}
+	for _, x in ipairs(t.Abs) do
+		if x.Kind ~= "passive" then
+			local uses, b = App.ABUses(x), AB.BindOf(x.Key)
+			local col = uses and (AB.SpotBad[x.Key] and AB.SPOT[x.Kind] and T.Bad or T.Good) or T.Muted
+			table.insert(list, U.Esc(x.Name) .. (b and (" [" .. U.Esc(AB.KeyShort(b.K)) .. "]") or "") .. ' <font color="' .. T.Hex(col) .. '">' .. (uses and "on" or uses == nil and "yours" or "off") .. "</font>")
+		end
+	end
+	return (t.Placed > 0 and (t.Placed .. " placed") or "not placed yet") .. "  ·  " .. (#list > 0 and table.concat(list, "  ·  ") or "works by itself")
+end
+-- the pill on a tower: what needs you comes first, then ready, then the shortest wait
+function App.ABHeadState(t)
+	local best, text, color, wait = -1, nil, nil, math.huge
+	for _, x in ipairs(t.Abs) do
+		if x.G and x.Kind ~= "passive" then
+			local tx, c = App.AbilityState(x.G)
+			local secs = tonumber(string.match(tx, "^(%d+)s$"))
+			local rank = tx == "stopped" and 6 or tx == "set it up" and 5 or tx == "ready" and 4 or secs and 3 or tx == "not usable" and 2 or tx == "off" and 1 or 0
+			if rank > best or (rank == 3 and best == 3 and secs < wait) then best, text, color, wait = rank, tx, c, secs or wait end
+		end
+	end
+	if best < 2 then return nil end   -- off, or yours: its line says so already
+	return text, color
+end
 -- one ability of a tower: x = { Name, Key, Kind, G }
 function App.ABBlock(parent, order, t, x)
 	local key, kind = x.Key, x.Kind
 	local spot, rule = AB.SPOT[kind] and AB.SpotRule(key) or nil, kind == "tower" and AB.AimRules()[key] or nil
 	local on
 	if kind == "auto" then on = AB.Allowed(key) elseif spot then on = spot.On elseif kind == "tower" then on = rule ~= nil and rule.On end
-	local r = U.Frame({ Parent = parent, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order })
-	U.Corner(10).Parent = r
-	U.Pad(8, 12, 10, 12).Parent = r
+	local r = U.Frame({ Parent = parent, BackgroundColor3 = T.White, BackgroundTransparency = 0.96, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order })
+	U.Corner(8).Parent = r
+	U.Pad(8, 8, 10, 8).Parent = r
 	U.List(Enum.FillDirection.Vertical, 6).Parent = r
-	U.HoverBorder(r)
 	local top = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 1 })
 	U.Text({ Parent = top, Text = x.Name, Font = T.Bold, TextSize = 13, TextColor3 = on == nil and T.Sub or T.Text, Size = UDim2.new(1, -300, 1, 0) })
 	local right = U.Frame({ Parent = top, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(300, 30) })
@@ -11203,7 +11274,7 @@ function App.ABBlock(parent, order, t, x)
 				App.Flash(x.Name .. " goes on " .. s[3] .. (s[1] == "mine" and Live.Lobby and ". You pick it on the map, in a match" or ""), T.Good)
 			end })
 		end
-		App.Chips(r, 3, "Aim at", items, 48)
+		App.Chips(r, 3, "Aim at", items, 44)
 		local row = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 4 })
 		U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = row
 		if spot.Aim == "crowd" or spot.Aim == "mine" and not AB.IsPatrol(key) then
@@ -11272,24 +11343,37 @@ function App.RenderAbilities(towers)
 		return
 	end
 	for i, t in ipairs(towers) do
-		local f = U.Frame({ Parent = App.ABList, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = i })
-		U.List(Enum.FillDirection.Vertical, 6).Parent = f
-		local head = U.Frame({ Parent = f, Size = UDim2.new(1, 0, 0, 36), LayoutOrder = 0 })
+		local k = AR.Key(t.Name)
+		local open = App.ABOpen[k] == true
+		local f = U.Frame({ Parent = App.ABList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = i })
+		U.Corner(10).Parent = f
+		U.Pad(8, 8, 8, 8).Parent = f
+		U.List(Enum.FillDirection.Vertical, 8).Parent = f
+		U.HoverBorder(f)
+		-- the whole top of the card opens and folds it
+		local head = U.New("TextButton", { Parent = f, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 36), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 0 })
 		App.TowerIcon(head, t.Name, 34, { Position = UDim2.fromOffset(0, 1) }, t.Placed == 0)
-		U.Text({ Parent = head, Text = t.Name, Font = T.Black, TextSize = 14, TextColor3 = T.Text, Position = UDim2.fromOffset(44, 1), Size = UDim2.new(1, -44, 0, 18) })
-		local info = U.Text({ Parent = head, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(44, 19), Size = UDim2.new(1, -44, 0, 15) })
-		local always, n = {}, 0
-		for j, x in ipairs(t.Abs) do
-			if x.Kind == "passive" then table.insert(always, x.Name) else
-				n += 1
-				App.ABBlock(f, j, t, x)
+		U.Text({ Parent = head, Text = t.Name, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(44, 1), Size = UDim2.new(1, -150, 0, 17) })
+		local info = U.Text({ Parent = head, Text = "", RichText = true, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.fromOffset(44, 19), Size = UDim2.new(1, -150, 0, 15) })
+		local right = U.Frame({ Parent = head, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3), Size = UDim2.fromOffset(100, 30) })
+		U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+		local pill = U.Pill(right, "", T.Sub, 1)
+		local _, paint = U.Icon(right, open and "down" or "next", 14, { LayoutOrder = 2 })
+		paint(open and T.Text or T.Sub)
+		head.MouseEnter:Connect(function() paint(T.AccentHi) end)
+		head.MouseLeave:Connect(function() paint(open and T.Text or T.Sub) end)
+		head.MouseButton1Click:Connect(function() App.ABFold(k, not open) end)
+		if open then
+			local always = {}
+			for j, x in ipairs(t.Abs) do
+				if x.Kind == "passive" then table.insert(always, x.Name) else App.ABBlock(f, j, t, x) end
+			end
+			if #always > 0 then
+				U.Text({ Parent = f, Text = "Always on by itself: " .. table.concat(always, ", "), Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y,
+					Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 99 })
 			end
 		end
-		if #always > 0 then
-			U.Text({ Parent = f, Text = "Always on by itself: " .. table.concat(always, ", "), Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y,
-				Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 99 })
-		end
-		App.ABHeads[AR.Key(t.Name)] = { Info = info, N = n }
+		App.ABHeads[k] = { Card = f, Head = head, Info = info, Pill = pill }
 	end
 end
 -- the line under an ability: what kind it is, how many towers, what it costs, what it's doing now
@@ -11336,13 +11420,17 @@ App.PageUpdate.Abilities = function()
 	if sig ~= App.ABSig then
 		App.ABSig = sig
 		App.RenderAbilities(towers)
+		App.ABAll.Visible, App.ABAll.Text = #towers > 1, App.ABAnyOpen() and "Fold all" or "Open all"
 	end
 	local groups = {}
 	for _, t in ipairs(towers) do
 		local h = App.ABHeads and App.ABHeads[AR.Key(t.Name)]
 		if h then
-			local txt = (t.Placed > 0 and (t.Placed .. " placed") or "not placed yet") .. "  ·  " .. U.Plural(h.N, "ability", "abilities")
+			local txt = App.ABHeadLine(t)
 			if h.Info.Text ~= txt then h.Info.Text = txt end
+			local st, col = App.ABHeadState(t)
+			h.Pill.Visible = st ~= nil
+			if st then U.SetPill(h.Pill, st, col) end
 		end
 		for _, x in ipairs(t.Abs) do groups[x.Key] = x.G end
 	end
@@ -11368,7 +11456,7 @@ end
 do
 	local c, slot, st = App.TeachCard(30, "Aimed abilities",
 		"Abilities you aim at a tower, like a Medic's Uber, so Wspr can use them on the right tower. Ones aimed at the enemies need no teaching.",
-		"Just use it once by hand on any tower: Wspr sees how it's sent. Or press Learn on the Abilities tab, next to an ability that's switched on, and use it then.")
+		"Just use it once by hand on any tower: Wspr sees how it's sent. Or open the tower on the Abilities tab, press Learn next to an ability that's switched on, and use it then.")
 	App.TeachAim = st
 	U.Button(slot, "Open Abilities", "ghost", function() App.Go("Abilities") end, nil, 1)
 end

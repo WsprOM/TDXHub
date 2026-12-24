@@ -24,7 +24,7 @@ The sidebar has five entries. The pages that belong together are **tabs** of one
   - **Loadout**: your loadout towers, which ones auto-replace may place, and the least money to have before it replaces each type.
   - **Upgrades**: the upgrade queue. Line up towers and the levels you want, and Wspr buys them as soon as you can afford them. **Upgrade by tower type** sets levels for a whole type (say every Refractor to 2 · 5, all of them to 2 · 4 first), towers you place later included.
   - **Auto-replace**: the switches, this session's numbers and what's waiting and why.
-  - **Abilities**: every ability your towers have, which ones Wspr uses for you, and what the aimed ones go for (biggest crowd, first, last, strongest, closest or your own spot).
+  - **Abilities**: your towers, folded: click one for its abilities, which ones Wspr uses for you, and what the aimed ones go for (biggest crowd, first, last, strongest, closest or your own spot).
   - **Targeting**: pick what each kind of tower goes for, or one tower on its own, and Wspr sets it when you place it.
 - **Strategy**
   - **Strategies** (beta): record a match (every place, upgrade, targeting change, ability, sell, skip vote and game speed change, with its wave and cash), make one from a plan with **Add strategy** (type the steps, click where the towers go), follow a saved strategy step by step with **Guide**, add your own notes and map drawings to its steps, and share strategies with friends as a code. Every move is yours, unless you switch on **Auto upgrade** on the guide card: then you place the towers, and Wspr buys their levels and sets their targeting.
@@ -62,6 +62,17 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.25.2
+The Abilities tab is one short list.
+
+**New**
+- **Every tower on the Abilities tab folds up, and starts folded.** Click a tower to open it, click again to fold it. **Open all** and **Fold all** do them together.
+- **A folded tower still tells you what matters**: how many are placed, which of its abilities are on or off, the key you gave them, and whether one is ready, counting down, stopped or needs setting up.
+- **Search finds abilities by name.** Type "patrol" and it opens the Hangar for you.
+
+**Changed**
+- A tower you open is scrolled into view, and stays open until you fold it or Wspr starts again.
 
 ### 1.25.1
 The guide shows where your plan's towers go.
