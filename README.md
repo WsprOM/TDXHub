@@ -12,29 +12,26 @@ Run this in your executor while in TDX:
 loadstring(game:HttpGet("https://raw.githubusercontent.com/WsprOM/TDXHub/main/Wspr.lua"))()
 ```
 
-Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any other game it doesn't load and only shows a notification saying why. In the lobby it opens a smaller window with auto join (see below), and it starts by itself when you join a match, and again in every match after that, even if your executor's auto-execute doesn't run after a teleport. If you'd rather it stays hidden in the lobby, switch off **Open in the lobby** in Settings → Troubleshooting and it only shows a notice there, like before 1.5.0. It always loads the newest version. Right after an update, GitHub can serve the old copy for a few minutes. Press **RightShift** to show or hide the window and **End** to unload Wspr. Your settings are saved in `Wspr.json` in your executor's workspace folder, so updates don't reset them.
+Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any other game it doesn't load and only shows a notification saying why. In the lobby it opens a smaller window with auto join (see below), and it starts by itself when you join a match, and again in every match after that, even if your executor's auto-execute doesn't run after a teleport. If you'd rather it stays hidden in the lobby, switch off **Open in the lobby** in Settings → Starting up and it only shows a notice there, like before 1.5.0. It always loads the newest version. Right after an update, GitHub can serve the old copy for a few minutes. Press **RightShift** to show or hide the window and **End** to unload Wspr. Your settings are saved in `Wspr.json` in your executor's workspace folder, so updates don't reset them.
 
 ## The window
 
 The sidebar has five entries. The pages that belong together are **tabs** of one entry, in a row at the top, and an entry opens on the tab you used last.
 
-- **Overview**: wave, cash, base health and your towers at a glance, auto-replace and auto-ability with their switches, recent activity, and whether Wspr found the game's tower list and remotes.
+- **Overview**: wave, cash, base health and your towers at a glance, every automation with its switch (replacing, abilities, upgrades, targeting, wave skip) and what it's doing, recent activity, and whether Wspr found the game's tower list and remotes.
 - **Towers**
   - **My towers**: your towers with level, health and stats. Sort by hash, name, level or stats, search by name or `#hash`, and click a row to open the inspector.
-  - **Loadout**: your loadout towers, which ones auto-replace may place, and the least money to have before it replaces each type.
-  - **Upgrades**: the upgrade queue. Line up towers and the levels you want, and Wspr buys them as soon as you can afford them. **Upgrade by tower type** sets levels for a whole type (say every Refractor to 2 · 5, all of them to 2 · 4 first), towers you place later included.
-  - **Auto-replace**: the switches, this session's numbers and what's waiting and why.
-  - **Abilities**: your towers, folded: click one for its abilities, which ones Wspr uses for you, and what the aimed ones go for (biggest crowd, first, last, strongest, closest or your own spot).
-  - **Targeting**: pick what each kind of tower goes for, or one tower on its own, and Wspr sets it when you place it.
+  - **Setup**: one card for each of your towers, folded until you click it. The card has everything Wspr does with that tower: replace it when it dies (and the least money to have first), the levels to upgrade it to, which enemies it goes for, and its abilities, their keys and where they're aimed. The line under a folded tower says what's set up. The four main switches are at the top.
+  - **Queue**: towers waiting to be replaced and why, the upgrades Wspr will buy next, and this match's numbers. To upgrade just one tower, open it on **My towers** and add it from there.
 - **Strategy**
   - **Strategies** (beta): record a match (every place, upgrade, targeting change, ability, sell, skip vote and game speed change, with its wave and cash), make one from a plan with **Add strategy** (type the steps, click where the towers go), follow a saved strategy step by step with **Guide**, add your own notes and map drawings to its steps, and share strategies with friends as a code. Every move is yours, unless you switch on **Auto upgrade** on the guide card: then you place the towers, and Wspr buys their levels and sets their targeting.
   - **Planner** (beta): plan a strategy on a picture of the map from above, alone or for a team of 2 to 4. Draw areas, place tower pictures, add arrows, text and icons, write the strategy as text wave by wave, and share the plan as a code or a screenshot. In a match you can also draw on the real map. It only draws: nothing is sent to the game.
   - **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to follow it again with Guide.
 - **Match**
-  - **This match**: the match right now, auto skip and your cash goals.
+  - **This match**: the match right now, auto skip, your cash goals, and **Back to the lobby**.
   - **Players**: everyone in your server with their loadout as tower pictures.
 - **Settings**
-  - **General**: **Back to the lobby**, interface size, tower pictures, tags, glow, notifications, the **status card** (what it shows, its size, how see-through it is), your **shortcut keys**, troubleshooting and reset.
+  - **General**: sections you click to open: appearance, your **shortcut keys**, the **status card** (what it shows, its size, how see-through it is), tags, glow and notifications, starting up, and troubleshooting with reset.
   - **Theme**: 8 colour themes (Midnight, Graphite, OLED, Abyss, Forest, Nebula, Ember, Mocha), 8 gradient themes (Aurora, Sunset, Ocean, Synthwave, Emerald, Inferno, Twilight, Glacier) and 8 accent colours. They change straight away.
   - **Profiles**: a setup per strategy, switched in one click.
   - **About**: version, what your executor supports, and **Copy report**.
@@ -62,6 +59,25 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.26.0
+Set up a tower in one place: click it once and everything Wspr does with it is there.
+
+**New**
+- **Setup tab, one card per tower.** Replacing, min money, upgrade goals, targeting and abilities used to be spread over five tabs. Now you click a tower and set all of it on its card. Cards start folded, and the line under the name says what's set up, for example "Replaced · Upgrades to 4 · 2 · Uses Patrol [F] · Targets First".
+- **Queue tab**: the towers waiting to be replaced and the upgrades Wspr will buy next, together.
+- **Every automation has its switch on Overview**: upgrades, targeting and wave skip joined auto-replace and auto-ability, each with a line about what it's doing. Click a card to open its page.
+- **Set up every ...** on a tower you open on My towers takes you to the card for that kind of tower.
+- **Search knows your towers.** Type "sniper" or "sniper upgrades" and it opens that card at the right place.
+
+**Changed**
+- **Towers has three tabs instead of six**: My towers, Setup and Queue. The Loadout tab is gone, because it changed the same settings as Auto-replace. Everything you had set up is kept.
+- **Settings fits on one screen.** Its sections are folded, with the ones you use most at the top. The search opens the right one for you.
+- **Back to the lobby** and **Back to lobby after the match** moved from Settings to Match → This match.
+- A tower or section you open is scrolled into view.
+
+**Fixed**
+- In the lobby, the search could show a tower's ability, although the page it's on only exists in a match.
 
 ### 1.25.2
 The Abilities tab is one short list.

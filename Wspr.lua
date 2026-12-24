@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.25.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.26.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -863,7 +863,7 @@ if not (game.GameId == PLACE.Universe or game.PlaceId == PLACE.Lobby or game.Pla
 	return
 end
 -- in the lobby Wspr opens a smaller window (auto join, strategies, settings) and does no match work.
--- Settings -> Troubleshooting -> "Open in the lobby" off: only a notice, like before
+-- Settings -> Starting up -> "Open in the lobby" off: only a notice, like before
 if game.PlaceId == PLACE.Lobby then
 	local queued = App.QueueTeleport()
 	if not Cfg.LobbyWindow then
@@ -7491,7 +7491,6 @@ function AR.SetAllowed(name, on)
 	for i = #Cfg.ARSkip, 1, -1 do if AR.Key(Cfg.ARSkip[i]) == key then table.remove(Cfg.ARSkip, i) end end
 	if not on then table.insert(Cfg.ARSkip, name) end
 	Store.Save()
-	App.LoadoutCountSig, App.ARChooseSig = nil, nil
 end
 -- one tower switched off by hand (this match only: hashes are new every match): it isn't put back when it dies
 AR.NoReplace = {}
@@ -7501,7 +7500,7 @@ end
 function AR.SetTowerAllowed(h, on)
 	if h == nil then return end
 	AR.NoReplace[tostring(h)] = (not on) or nil
-	App.ARChooseSig = nil
+	if App.SU then App.SU.Stale = true end
 end
 -- the money you want to have before Wspr replaces (or re-upgrades) a tower of this type. nil = no minimum
 function AR.MinCash(name)
@@ -7844,7 +7843,7 @@ function AR.ScanLoadoutRun()
 		AR.LoadoutSig = sig
 		Con.Log("INFO", "loadout (" .. from .. "): " .. (#list > 0 and table.concat(list, ", ") or "none"))
 		if #list > 0 then Con.Event("info", "Loadout found: " .. table.concat(list, ", ")) end
-		if App.RenderLoadout then pcall(App.RenderLoadout) end
+		if App.SU then App.SU.Stale = true end
 	end
 end
 
@@ -8253,7 +8252,7 @@ end
 function U.SectionFilter(section, title, hasHelp, onChange)
 	return U.Filter(section, onChange, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, U.TextWidth(string.upper(title), 11, T.Bold) + (hasHelp and 32 or 12), 0.5, 0) })
 end
-App.Filters = { Join = "", Replace = "", Types = "" }
+App.Filters = { Join = "" }
 function U.Card(parent, order, props)
 	props = props or {}
 	props.Parent = parent
@@ -9371,7 +9370,7 @@ end
 -- (quiet: its dot says something that's always so, the entry in the sidebar doesn't repeat it)
 App.GROUPS = {
 	{ "Overview", "overview", "Your match at a glance" },
-	{ "Towers", "towers", "Upgrades, abilities", { { "Towers", "My towers" }, { "Loadout" }, { "Upgrades" }, { "Auto-replace" }, { "Abilities" }, { "Targeting" } } },
+	{ "Towers", "towers", "Set up each tower", { { "Towers", "My towers" }, { "Setup" }, { "Queue" } } },
 	{ "Strategy", "strategy", "Guides, plans, battles", { { "Strategy", "Strategies", "BETA" }, { "Planner", nil, "BETA" }, { "Battle log", nil, nil, true } } },
 	{ "Match", "match", "Waves and players", { { "Match", "This match" }, { "Players" } } },
 	{ "Settings", "settings", "Theme and profiles", { { "Settings", "General" }, { "Theme" }, { "Profiles" }, { "About" } } },
@@ -9390,6 +9389,8 @@ for i, g in ipairs(App.GROUPS) do
 end
 -- pages reached from another page, not a tab: their parent stays lit
 App.SubPages = { Teach = "Settings" }
+-- pages that were merged: where what was on them is now (your last page is saved by name)
+App.MOVED = { Loadout = "Setup", Upgrades = "Setup", ["Auto-replace"] = "Setup", Abilities = "Setup", Targeting = "Setup" }
 function App.TabOf(page) return App.SubPages[page] or page end
 
 App.NavList = U.Frame({ Parent = App.Side, Position = UDim2.fromOffset(10, 92), Size = UDim2.new(1, -20, 1, -168), ClipsDescendants = true })
@@ -9620,6 +9621,7 @@ end
 function App.Go(name)
 	U.TipHide(true)
 	App.MenuClose()
+	name = App.MOVED[name] or name
 	if name == "Teach" and not Cfg.DevMode then name = "Settings" end
 	if not (App.Pages[name] and App.GroupOf[App.TabOf(name)]) then name = App.NAV[1][1] end
 	local changed = Cfg.Page ~= name
@@ -9879,9 +9881,9 @@ function App.IsRenaming() return App.Renaming ~= nil and App.Renaming.Parent ~= 
 --// SEARCH ALL OF WSPR  (the box in the sidebar): pages, switches and sections
 --// ----------------------------------------------------------
 App.FindWords = {
-	Overview = "home status wave cash health", Towers = "list hash level stats inspect", Loadout = "equipped slots min money", ["Auto-replace"] = "place again dead towers rebuild",
-	Abilities = "skills cooldown keys hotbar aim patrol hangar uber enemies crowd", Targeting = "aim first last strongest closest weakest target", Upgrades = "queue buy levels path", Strategy = "record guide share code notes speed add make edit type steps plan create", Planner = "draw map plan write picture",
-	["Battle log"] = "history matches record", Match = "skip waves vote base health goals reminders", Players = "team teammates", ["Auto join"] = "matchmaking party solo mode",
+	Overview = "home status wave cash health", Towers = "list hash level stats inspect", Setup = "loadout equipped min money auto-replace replace dead towers rebuild upgrades levels path goal split abilities skills cooldown keys aim patrol hangar uber enemies crowd targeting first last strongest closest weakest",
+	Queue = "waiting auto-replace replaced died sold upgrades to buy", Strategy = "record guide share code notes speed add make edit type steps plan create", Planner = "draw map plan write picture",
+	["Battle log"] = "history matches record", Match = "skip waves vote base health goals reminders back to lobby leave return", Players = "team teammates", ["Auto join"] = "matchmaking party solo mode",
 	Profiles = "setups save switch", Theme = "colour color look dark light accent", Settings = "options keys keyboard shortcuts size", About = "version keys credits", Teach = "learn relearn",
 }
 -- "Towers  ·  Loadout"
@@ -9900,10 +9902,11 @@ function App.FindList()
 				if title then
 					local up, seen, sec = d, true, nil
 					while up and up ~= p.Frame do
-						if not up.Visible then seen = false break end
+						if not up.Visible and not up:GetAttribute("WsprFold") then seen = false break end   -- a folded section can be found
 						up = up.Parent
 					end
 					if seen then
+						sec = d.Parent:GetAttribute("WsprFold")
 						for _, c in ipairs(d.Parent:GetChildren()) do sec = sec or (c ~= d and c:GetAttribute("WsprSec")) end
 						local isSec = d:GetAttribute("WsprSec") ~= nil
 						table.insert(out, { Title = title, Where = App.PageWhere(n) .. ((sec and not isSec) and ("  ·  " .. sec) or ""), Page = n, Row = d, Rank = isSec and 2 or 1,
@@ -9914,9 +9917,15 @@ function App.FindList()
 		end
 	end
 	pcall(function()
-		for _, t in ipairs(AB.Towers()) do
+		if not App.GroupOf.Setup then return end
+		for _, t in ipairs(App.SU.Towers()) do
+			local k, where = AR.Key(t.Name), App.PageWhere("Setup") .. "  ·  " .. t.Name
+			table.insert(out, { Title = t.Name, Where = App.PageWhere("Setup"), Page = "Setup", Tower = k, Rank = 1, Text = string.lower(t.Name .. " tower setup") })
+			for _, p in ipairs({ { "Replace", "replace auto-replace min money dies" }, { "Upgrades", "upgrades levels goal" }, { "Targeting", "targeting aim first last strongest" } }) do
+				table.insert(out, { Title = t.Name .. ": " .. string.lower(p[1]), Where = where, Page = "Setup", Tower = k, Part = p[1], Rank = 4, Text = string.lower(t.Name .. " " .. p[2]) })
+			end
 			for _, x in ipairs(t.Abs) do
-				table.insert(out, { Title = x.Name, Where = App.PageWhere("Abilities") .. "  ·  " .. t.Name, Page = "Abilities", Tower = AR.Key(t.Name), Rank = 1, Text = string.lower(x.Name .. " " .. t.Name .. " ability abilities") })
+				table.insert(out, { Title = x.Name, Where = where, Page = "Setup", Tower = k, Part = x.Key, Rank = 1, Text = string.lower(x.Name .. " " .. t.Name .. " ability abilities") })
 			end
 		end
 	end)
@@ -9946,11 +9955,18 @@ function App.FindGo(e)
 	App.FindClose(true)
 	App.Go(e.Page)
 	if e.Tower then
-		App.ABOpen[e.Tower] = true
-		App.ABDraw()
-		e = { Row = App.ABHeads[e.Tower] and App.ABHeads[e.Tower].Head }
+		App.SU.Open[e.Tower] = true
+		App.SU.Draw(e.Tower)
+		local c = App.SU.Cards[e.Tower]
+		e = { Row = c and (c.Top[e.Part] or c.Head) }
 	end
 	if not e.Row then return end
+	-- it's in a section that's folded: open it
+	local up = e.Row
+	while up and up ~= App.Win do
+		if App.Folds[up] then App.Folds[up](true) end
+		up = up.Parent
+	end
 	local function show()
 		local row = e.Row
 		if not row.Parent then return nil end
@@ -10028,6 +10044,59 @@ do
 		if e then App.FindGo(e) return end
 		task.delay(0.1, function() if not App.FindBox:IsFocused() then App.FindClose() end end)
 	end)
+end
+-- scroll until what get() returns, just opened, is in view: all of it if it fits, else from its top
+function App.BringUp(get, sc)
+	local k, wasTop, wasAt = 1, nil, nil   -- how far it moves on screen for each step of the scroll (the window can be smaller or bigger)
+	local function show()
+		pcall(function()
+			local o = get()
+			if not o or not o.Parent then return end
+			local top, at = o.AbsolutePosition.Y - sc.AbsolutePosition.Y, sc.CanvasPosition.Y
+			if wasTop and math.abs(at - wasAt) > 4 then k = math.clamp((wasTop - top) / (at - wasAt), 0.3, 3) end
+			wasTop, wasAt = top, at
+			local by = math.min(top + o.AbsoluteSize.Y - sc.AbsoluteSize.Y + 14, top - 10)
+			if top < 0 then by = top - 10 end   -- it's above what you see
+			if math.abs(by) > 2 and (by > 0 or top < 0) then U.Tween(sc, 0.2, { CanvasPosition = Vector2.new(0, math.max(0, at + by / k)) }) end
+		end)
+	end
+	for _, at in ipairs({ 0.05, 0.3, 0.55 }) do task.delay(at, show) end   -- again once it's laid out (and for a window that isn't at full size)
+end
+-- a section that folds, folded at first: its title, one line about what's in it, an arrow. Returns the frame its rows go in
+App.Folds = {}   -- a section's top, and the frame its rows are in -> what opens and folds it (the search uses it)
+function App.Fold(parent, order, title, about, help)
+	local c = U.Card(parent, order)
+	U.Pad(10, 16, 10, 16).Parent = c
+	U.List(Enum.FillDirection.Vertical, 0).Parent = c
+	U.TopHighlight(c)
+	local top = U.Frame({ Parent = c, Size = UDim2.new(1, 0, 0, 36), LayoutOrder = 0 })
+	top:SetAttribute("WsprFind", title)
+	top:SetAttribute("WsprFindMore", about)
+	top:SetAttribute("WsprSec", title)
+	U.Text({ Parent = top, Text = title, Font = T.Bold, TextSize = 14, TextColor3 = T.Text, Size = UDim2.new(1, -40, 0, 18) })
+	U.Text({ Parent = top, Text = about, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(0, 20), Size = UDim2.new(1, -40, 0, 16) })
+	local at = { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0) }
+	local shut, paintShut = U.Icon(top, "next", 14, table.clone(at))
+	local down, paintDown = U.Icon(top, "down", 14, table.clone(at))
+	local body = U.Frame({ Parent = c, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Visible = false, LayoutOrder = 1 })
+	body:SetAttribute("WsprFold", title)
+	U.Pad(14, 0, 0, 0).Parent = body
+	U.List(Enum.FillDirection.Vertical, 10).Parent = body
+	down.Visible = false
+	Theme.Paint(top, function() paintShut(T.Sub) paintDown(T.Text) end)
+	local function set(open)
+		body.Visible, down.Visible, shut.Visible = open, open, not open
+		if open then App.BringUp(function() return body.Visible and c end, c:FindFirstAncestorOfClass("ScrollingFrame")) end
+	end
+	-- the whole top of the card opens and folds it, up to the card's edges
+	local b = U.New("TextButton", { Parent = top, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(-16, -10), Size = UDim2.new(1, 32, 1, 20), ZIndex = 2 })
+	b.MouseEnter:Connect(function() paintShut(T.AccentHi) paintDown(T.AccentHi) end)
+	b.MouseLeave:Connect(function() paintShut(T.Sub) paintDown(T.Text) end)
+	b.MouseButton1Click:Connect(function() set(not body.Visible) end)
+	U.HoverBorder(c)
+	if help then U.Help(top, help, { Position = UDim2.fromOffset(U.TextWidth(title, 14, T.Bold) + 8, 1), ZIndex = 3 }, title) end
+	App.Folds[top], App.Folds[body] = set, set
+	return body, set, top
 end
 -- an on/off option row bound to a saved setting
 function App.OptionSwitch(parent, title, desc, key, order, after)
@@ -10109,11 +10178,25 @@ do
 		open.Position = UDim2.new(1, 4, 1, 3)
 		return { State = state, Rows = rows, Foot = foot }
 	end
-	App.OAR = autoCard(1, "replace", "Auto-replace", "AutoReplace", "Auto-replace")
-	App.OAB = autoCard(2, "abilities", "Auto-ability", "AutoAbility", "Abilities")
+	App.OAR = autoCard(1, "replace", "Auto-replace", "AutoReplace", "Queue")
+	App.OAB = autoCard(2, "abilities", "Auto-ability", "AutoAbility", "Setup")
+	-- the other automations: a switch, and what it's doing; a click on the card opens its page
+	local row2 = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 82), LayoutOrder = 3 })
+	U.New("UIGridLayout", { Parent = row2, CellSize = UDim2.new(0.333, -8, 0, 82), CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder })
+	local function small(order, title, key, page)
+		local c = U.Card(row2, order, { AutomaticSize = Enum.AutomaticSize.None })
+		U.HoverBorder(c)
+		local go = U.New("TextButton", { Parent = c, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1) })
+		go.MouseButton1Click:Connect(function() App.Go(page) end)
+		U.Text({ Parent = c, Text = title, Font = T.Bold, TextSize = 14, TextColor3 = T.Text, Position = UDim2.fromOffset(14, 12), Size = UDim2.new(1, -72, 0, 20) })
+		local holder = U.Frame({ Parent = c, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 11), Size = UDim2.fromOffset(40, 22), ZIndex = 3 })
+		App.BindSwitch(key, (U.Switch(holder, Cfg[key], function(v) App.SetOption(key, v, true) end)))
+		return U.Text({ Parent = c, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(14, 40), Size = UDim2.new(1, -28, 0, 34) })
+	end
+	App.OUp, App.OAim, App.OSkip = small(1, "Upgrades", "UpgradeQueue", "Setup"), small(2, "Targeting", "AimAuto", "Setup"), small(3, "Wave skip", "AutoSkip", "Match")
 
 	-- recent activity
-	local act = U.Panel(sc, 3, 6)
+	local act = U.Panel(sc, 4, 6)
 	local _, slot = U.Section(act, "Recent activity", 1, true)
 	U.Button(slot, "Clear", "ghost", function() table.clear(Con.Activity) Con.Rev += 1 end, 60)
 	App.OActList = U.Frame({ Parent = act, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
@@ -10121,7 +10204,7 @@ do
 	App.OActRows = {}
 
 	-- how Wspr is connected to the game
-	local sys = U.Panel(sc, 4, 10)
+	local sys = U.Panel(sc, 5, 10)
 	U.Section(sys, "Connection", 1)
 	local chips = U.Frame({ Parent = sys, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	local lay = U.List(Enum.FillDirection.Horizontal, 8)
@@ -10226,7 +10309,7 @@ App.PageUpdate.Overview = function()
 	if #work == 0 and Cfg.AutoReplace then
 		local r = App.OAR.Rows[1]
 		r.Row.Visible = true
-		r.Text.Text = AR.Tpl and "Ready to replace any tower that dies" or "Place one tower by hand so it learns how"
+		r.Text.Text = AR.Tpl and "Ready if a tower dies" or "Place one tower by hand"
 		U.SetPill(r.Pill, AR.Tpl and "ready" or "setup", AR.Tpl and T.Good or T.Warn)
 	end
 	App.OAR.Foot.Text = string.format("%d replaced  ·  %d upgrades  ·  %d died", AR.Stats.Replaced, AR.Stats.Upgrades, AR.Stats.Died)
@@ -10251,6 +10334,17 @@ App.PageUpdate.Overview = function()
 	end
 	for i = shown + 1, 3 do App.OAB.Rows[i].Row.Visible = false end
 	App.OAB.Foot.Text = AB.Used .. " used this session"
+	-- the small ones
+	local goals, picks = 0, 0
+	for _, n in ipairs(App.UQGroupTypes()) do
+		local any
+		for _, x in ipairs(UQ.TypeGroups(n)) do any = any or (x.G and x.G.On and UQ.GroupWants(x.G)) end
+		if any then goals += 1 end
+		if AB.TG.Picks()[AR.Key(n)] then picks += 1 end
+	end
+	App.OUp.Text = not Cfg.UpgradeQueue and "Off  ·  nothing is bought for you" or (#UQ.List > 0 and (U.Plural(#UQ.List, "tower") .. " in the queue")) or (goals > 0 and (U.Plural(goals, "kind of tower", "kinds of tower") .. " with a goal")) or "On  ·  pick a goal on a tower's card"
+	App.OAim.Text = not Cfg.AimAuto and "Off  ·  Wspr leaves it alone" or (picks > 0 and (U.Plural(picks, "kind of tower", "kinds of tower") .. " with a pick")) or "On  ·  pick one on a tower's card"
+	App.OSkip.Text = not Cfg.AutoSkip and "Off  ·  you vote yourself" or Cfg.SkipMode == "all" and "Votes to skip every wave" or (Cfg.SkipWaves == "" and "On  ·  no waves written down yet" or ((Cfg.SkipMode == "only" and "Skips waves " or "Skips all but ") .. Cfg.SkipWaves))
 	-- activity + connection
 	if App.ActRev ~= Con.Rev then
 		App.ActRev = Con.Rev
@@ -10498,6 +10592,10 @@ function App.RenderInspector(e)
 	end, nil, 2)
 	U.Button(acts, "Copy path", nil, function() if App.Sel then U.Copy(App.Sel:GetFullName()) end end, nil, 3)
 	U.Button(acts, "Track folder", nil, function() App.TrackFolder(App.Sel) end, nil, 4)
+	if e.Mine and e.Name then
+		local all = U.Button(App.InspScroll, "Set up every " .. e.Name, nil, function() App.SU.Show(AR.Key(e.Name)) end, nil, 2)
+		all.Size = UDim2.new(1, 0, 0, 30)
+	end
 	-- upgrade queue: pick the levels you want, Wspr buys them as soon as you can afford them
 	App.InspQStatus = nil
 	local lv = AR.ParseLevel(e.Level)
@@ -10558,14 +10656,14 @@ function App.RenderInspector(e)
 	if e.Mine and e.Hash ~= nil then
 		local rp = U.Panel(App.InspScroll, 4, 4, 14)
 		local typeOn = AR.Allowed(e.Name)
-		local desc = not typeOn and ("All " .. e.Name .. " towers are off (Auto-replace tab)")
+		local desc = not typeOn and ("Replacing is off for every " .. e.Name .. " (Setup tab)")
 			or "Off: when this one dies it stays gone. This match only."
 		local _, slot = U.OptionRow(rp, "Replace this tower", desc, 1, 44)
 		local h, name = e.Hash, e.Name
 		U.Switch(slot, typeOn and AR.TowerAllowed(h), function(v)
 			AR.SetTowerAllowed(h, v)
 			if v and not AR.Allowed(name) then
-				App.Flash(name .. " is off for its whole type: switch it on under Choose which towers (Auto-replace tab)", T.Warn)
+				App.Flash("Replacing is off for every " .. name .. ": turn it on in the Setup tab", T.Warn)
 			else
 				App.Flash(name .. " #" .. tostring(h) .. (v and " will be replaced when it dies" or " won't be replaced this match"), v and T.Good or T.Sub)
 			end
@@ -10578,7 +10676,7 @@ function App.RenderInspector(e)
 		local h, name = tostring(e.Hash), e.Name
 		App.TGChips(tp, 1, name, AB.TG.Picks()[AR.Key(name)] and "Like the rest" or "As it is", AB.TG.One[h], function(to)
 			AB.TG.SetOne(h, to)
-			if to and not Cfg.AimAuto then App.Flash("Auto targeting is off: switch it on under Targeting", T.Warn) end
+			if to and not Cfg.AimAuto then App.Flash("Auto targeting is off: switch it on at the top of the Setup tab", T.Warn) end
 			App.SelSig = nil
 			if App.SelEntry then App.RenderInspector(App.SelEntry) end
 		end, AB.TG.Hand[h])
@@ -10693,33 +10791,75 @@ function App.TrackFolder(m)
 end
 
 --// ==========================================================
---// PAGE: LOADOUT
+--// PAGE: SETUP  (one card per tower, folded: replacing, upgrades, targeting and abilities in one place)
 --// ==========================================================
 App.Boot.Step("Adding your towers", 0.68)
-App.PL = App.ScrollPage("Loadout", "Loadout", "Which towers get replaced, and the money to have first.")
-U.Button(App.PL.Tools, "All off", nil, function()
-	for _, n in ipairs(AR.Loadout) do AR.SetAllowed(n, false) end
-	App.RenderLoadout()
-end, nil, 3)
-U.Button(App.PL.Tools, "All on", nil, function()
-	for _, n in ipairs(AR.Loadout) do AR.SetAllowed(n, true) end
-	App.RenderLoadout()
-end, nil, 2)
-U.Button(App.PL.Tools, "Refresh", "primary", function()
-	AR.LoadoutSig, AR.MemAt = nil, nil
-	task.spawn(function()
-		AR.ScanLoadout()
-		App.Flash(#AR.Loadout > 0 and ("Loadout: " .. U.Plural(#AR.Loadout, "tower")) or "Couldn't find your loadout - add towers by name", #AR.Loadout > 0 and T.Good or T.Warn)
-	end)
-end, nil, 1)
+App.SU = { Cards = {}, Open = {}, Filter = "" }   -- Open: the towers you opened (all folded when Wspr starts)
+App.PSU = App.ScrollPage("Setup", "Tower setup", "Click a tower to choose everything Wspr does with it.")
 do
-	local sc = App.PL.Scroll
-	local top = U.Panel(sc, 1, 10)
-	local srcRow = U.Frame({ Parent = top, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = 1 })
-	U.Text({ Parent = srcRow, Text = "Found from", Font = T.Regular, TextSize = 13, TextColor3 = T.Sub, Size = UDim2.new(0, 90, 1, 0) })
-	App.LoadoutFrom = U.Text({ Parent = srcRow, Text = "", Font = T.Font, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(92, 0), Size = UDim2.new(1, -92, 1, 0) })
-	local addRow = U.Frame({ Parent = top, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 2 })
-	local field = U.Field(addRow, "Missing one? Type its name and press Enter", 200)
+	local SU, sc = App.SU, App.PSU.Scroll
+	-- the four main switches: each works for every tower
+	local main = U.Panel(sc, 1, 10)
+	U.Section(main, "Wspr does this for you", 0, nil, "These work for every tower; each tower's own card says what happens to it. Replace: a tower that dies is placed again on the same spot, the moment the game allows it. Upgrades: buys the levels you picked as soon as you can afford them, one level at a time (dead towers come first). Targeting: a second after a tower is placed it goes on what you picked for it; change one by hand in the game and Wspr leaves that one alone. Abilities: uses each ability that's switched on as soon as it's ready and you can afford it; ones that need a spot are aimed at the enemies.")
+	local tiles = U.Frame({ Parent = main, Size = UDim2.new(1, 0, 0, 40), LayoutOrder = 1 })
+	U.New("UIGridLayout", { Parent = tiles, CellSize = UDim2.new(0.25, -6, 0, 40), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder })
+	for i, x in ipairs({ { "Replace", "AutoReplace" }, { "Upgrades", "UpgradeQueue" }, { "Targeting", "AimAuto" }, { "Abilities", "AutoAbility" } }) do
+		local f = U.Frame({ Parent = tiles, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, LayoutOrder = i })
+		f:SetAttribute("WsprFind", x[1] .. " on / off")
+		U.Corner(10).Parent = f
+		U.HoverBorder(f)
+		U.Text({ Parent = f, Text = x[1], Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -62, 1, 0) })
+		local holder = U.Frame({ Parent = f, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(40, 22) })
+		App.BindSwitch(x[2], (U.Switch(holder, Cfg[x[2]], function(v) App.SetOption(x[2], v, true) end)))
+	end
+	App.ABCount = U.Text({ Parent = main, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
+
+	local list = U.Panel(sc, 2, 10)
+	local sec, slot = U.Section(list, "Your towers", 0, true, "Click a tower to open or fold it. The line under its name is what Wspr does with it now; paused means you picked something but the main switch for it is off. Wspr reads abilities and kinds of targeting from the game and keeps them for the next match, so a tower you have equipped is here before you place it.")
+	U.SectionFilter(sec, "Your towers", true, function(q) SU.Filter = q U.FilterRows(SU.List, q) end)
+	SU.All = U.Button(slot, "Open all", "ghost", function()
+		local open = not SU.AnyOpen()
+		for k in pairs(SU.Cards) do SU.Open[k] = open or nil end
+		SU.Draw()
+	end, 84)
+	SU.All.Size, SU.All.Visible = UDim2.fromOffset(84, 26), false
+	SU.None = U.Empty(list, "No towers yet", "Your equipped towers show here once Wspr finds them in a match.", 1, 92)
+	SU.List = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
+	U.List(Enum.FillDirection.Vertical, 8).Parent = SU.List
+
+	local opts = App.Fold(sc, 3, "Options for every tower", "Re-upgrading, sold towers, ability chains, the hotbar")
+	App.OptionSwitch(opts, "Re-upgrade to its old level", "A replaced tower follows the upgrade path you took on the old one. Waits for cash as long as it takes.", "ReUpgrade", 1)
+	U.Divider(opts, 2)
+	App.OptionSwitch(opts, "Replace towers I sell", "Off: a tower you sell stays gone. On: it's placed again too.", "ReplaceSold", 3)
+	U.Divider(opts, 4)
+	local _, rs = U.OptionRow(opts, "Replace every kind of tower", "Switches replacing on or off on all the cards above.", 5, 140)
+	local function every(on)
+		for _, n in ipairs(App.UQGroupTypes()) do AR.SetAllowed(n, on) end
+		if on then AR.NoReplace = {} end
+		SU.Draw()
+		App.Flash(on and "Every tower is replaced again" or "No tower is replaced now", on and T.Good or T.Sub)
+	end
+	U.Button(rs, "All off", nil, function() every(false) end, 62, 1)
+	U.Button(rs, "All on", nil, function() every(true) end, 62, 2)
+	U.Divider(opts, 6)
+	App.OptionSwitch(opts, "Chain the same ability", "Towers with the same ability take turns over its cooldown, so the effect never drops.", "ChainAbilities", 7)
+	U.Divider(opts, 8)
+	App.OptionSwitch(opts, "Ability hotbar", "Your abilities with a key, at the bottom of the screen: cooldowns, how many are ready, click to use. Drag it by its handle.", "AbilityBar", 9)
+
+	local add = App.Fold(sc, 4, "Is a tower missing?", "Look for your loadout again, or add a tower by name")
+	local row = U.Frame({ Parent = add, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 1 })
+	U.Text({ Parent = row, Text = "Loadout found from", Font = T.Regular, TextSize = 13, TextColor3 = T.Sub, Size = UDim2.new(0, 140, 1, 0) })
+	App.LoadoutFrom = U.Text({ Parent = row, Text = "", Font = T.Font, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(142, 0), Size = UDim2.new(1, -256, 1, 0) })
+	local again = U.Button(row, "Look again", "primary", function()
+		AR.LoadoutSig, AR.MemAt = nil, nil
+		task.spawn(function()
+			AR.ScanLoadout()
+			App.Flash(#AR.Loadout > 0 and ("Loadout: " .. U.Plural(#AR.Loadout, "tower")) or "Couldn't find your loadout - add towers by name", #AR.Loadout > 0 and T.Good or T.Warn)
+		end)
+	end, 104)
+	again.AnchorPoint, again.Position = Vector2.new(1, 0), UDim2.new(1, 0, 0, 0)
+	local addRow = U.Frame({ Parent = add, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 2 })
+	local field = U.Field(addRow, "Type a tower's name and press Enter", 200)
 	field.Size = UDim2.new(1, -80, 0, 30)
 	local function addName()
 		local name = string.gsub(field.Text, "^%s*(.-)%s*$", "%1")
@@ -10730,119 +10870,294 @@ do
 		Store.Save()
 		AR.LoadoutSig = nil
 		task.spawn(AR.ScanLoadout)
-		App.Flash("Added " .. name .. " to your loadout", T.Good)
+		App.Flash("Added " .. name .. " to your towers", T.Good)
 	end
 	local addB = U.Button(addRow, "Add", nil, addName, 72)
-	addB.AnchorPoint = Vector2.new(1, 0)
-	addB.Position = UDim2.new(1, 0, 0, 0)
+	addB.AnchorPoint, addB.Position = Vector2.new(1, 0), UDim2.new(1, 0, 0, 0)
 	field.FocusLost:Connect(function(enter) if enter then U.Safe("loadout add", addName) end end)
-	U.Section(sc, "Auto-replace these towers", 2)
-	App.LoadoutGrid = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3 })
-	U.New("UIGridLayout", { Parent = App.LoadoutGrid, CellSize = UDim2.new(0.333, -8, 0, 100), CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder })
-	App.LoadoutRows = {}
-	U.Text({ Parent = sc, Text = "Min money: auto-replace waits until you have at least this much before it places or re-upgrades a tower of that type. Leave it empty for no minimum.",
-		Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4 })
 end
-function App.RenderLoadout()
-	-- never rebuild the cards while you're typing in one of them
-	if App.LoadoutTyping then App.LoadoutCountSig = nil return end
-	for _, r in ipairs(App.LoadoutRows) do r:Destroy() end
-	App.LoadoutRows = {}
-	local grid = App.LoadoutGrid
-	if #AR.Loadout == 0 then
-		local c = U.Card(grid, 1, { AutomaticSize = Enum.AutomaticSize.None })
-		U.Text({ Parent = c, Text = "No towers yet - press Refresh in a match, or add them by name", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -28, 1, 0) })
-		table.insert(App.LoadoutRows, c)
-		return
+App.SwitchAfter.UpgradeQueue = function(v) App.Flash(v and "Upgrades you picked are bought again" or "Upgrades are paused", v and T.Good or T.Sub) end
+App.SwitchAfter.AimAuto = function(v) App.Flash(v and "Auto targeting is on" or "Auto targeting is off", v and T.Good or T.Sub) App.SU.Draw() end
+function App.SU.AnyOpen()
+	for k in pairs(App.SU.Cards) do if App.SU.Open[k] then return true end end
+	return false
+end
+-- build one tower's card again now (k), or every card
+function App.SU.Draw(k)
+	local c = k and App.SU.Cards[k]
+	if c then c.Sig = nil else App.SU.Stale = true end
+	U.Safe("page Setup", App.PageUpdate.Setup)
+end
+-- open or fold one tower, and bring what opened into view
+function App.SU.Fold(k, open)
+	App.SU.Open[k] = open or nil
+	App.SU.Draw(k)
+	if open then App.BringUp(function() return App.SU.Cards[k] and App.SU.Open[k] and App.SU.Cards[k].F end, App.PSU.Scroll) end
+end
+-- go to a tower's card from another page
+function App.SU.Show(k)
+	App.SU.Open[k] = true
+	App.Go("Setup")
+	App.SU.Fold(k, true)
+end
+-- every kind of tower there is to set up: your loadout, then what you placed; { Name, Placed, Abs = its abilities }
+function App.SU.Towers()
+	local out, by = {}, {}
+	for _, t in ipairs(AB.Towers()) do by[AR.Key(t.Name)] = t end
+	for _, n in ipairs(App.UQGroupTypes()) do
+		local k = AR.Key(n)
+		table.insert(out, by[k] or { Name = n, Placed = 0, Abs = {} })
+		if not by[k] then out[#out].Placed = #App.TGPlaced(n) end
+		by[k] = nil
 	end
-	local counts = {}
-	for _, e in ipairs(Reg.List) do if e.Mine and e.Name then counts[AR.Key(e.Name)] = (counts[AR.Key(e.Name)] or 0) + 1 end end
-	for i, name in ipairs(AR.Loadout) do
-		local placed = counts[AR.Key(name)] or 0
-		local custom = false
-		for _, n in ipairs(Cfg.LoadoutExtra) do if AR.Key(n) == AR.Key(name) then custom = true end end
-		local c = U.Card(grid, i, { AutomaticSize = Enum.AutomaticSize.None })
-		U.HoverBorder(c)
-		local av = App.TowerIcon(c, name, 40, { Position = UDim2.fromOffset(12, 12) })
-		av.Name = "Avatar"
-		U.Text({ Parent = c, Text = name, Font = T.Bold, TextSize = 14, TextColor3 = T.Text, Position = UDim2.fromOffset(60, 13), Size = UDim2.new(1, -116, 0, 18) })
-		U.Text({
-			Parent = c, Text = (placed > 0 and (placed .. " placed") or "none placed") .. (custom and "  ·  added by you" or ""),
-			Font = T.Regular, TextSize = 12, TextColor3 = placed > 0 and T.Sub or T.Muted, Position = UDim2.fromOffset(60, 32), Size = UDim2.new(1, -116, 0, 16),
-		})
-		local holder = U.Frame({ Parent = c, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0, 32), Size = UDim2.fromOffset(40, 22) })
-		U.Switch(holder, AR.Allowed(name), function(v)
-			AR.SetAllowed(name, v)
-			App.Flash(name .. (v and " will be auto-replaced" or " won't be auto-replaced"), v and T.Good or T.Sub)
-		end)
-		-- minimum money before this tower type is replaced
-		U.Line(c, false, { Position = UDim2.new(0, 12, 0, 62), Size = UDim2.new(1, -24, 0, 1) })
-		U.Text({ Parent = c, Text = "Min money", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(12, 68), Size = UDim2.new(1, -124, 0, 26) })
-		local box = U.Field(c, "none", 96)
-		box.AnchorPoint = Vector2.new(1, 0)
-		box.Position = UDim2.new(1, -14, 0, 67)
-		box.Size = UDim2.fromOffset(96, 26)
-		local function showMin()
-			local m = AR.MinCash(name)
-			box.Text = m and ("$" .. U.Short(m)) or ""
+	local rest = {}
+	for _, t in pairs(by) do table.insert(rest, t) end
+	table.sort(rest, function(a, b) return a.Name < b.Name end)
+	for _, t in ipairs(rest) do table.insert(out, t) end
+	return out
+end
+-- what a card is built from: when this changes it's built again (the texts on it are only repainted)
+function App.SU.Sig(t, k)
+	local open = App.SU.Open[k] == true
+	local s = { t.Name, tostring(t.Placed > 0), tostring(open) }
+	for _, x in ipairs(t.Abs) do table.insert(s, x.Name) end   -- the filter finds a tower by its abilities too
+	if not open then return table.concat(s, "|") end
+	local off = 0
+	for _, e in ipairs(Reg.List) do if e.Mine and e.Name and AR.Key(e.Name) == k and not AR.TowerAllowed(e.Hash) then off += 1 end end
+	table.insert(s, "r" .. off .. tostring(App.SU.ByHand(t.Name)))
+	table.insert(s, tostring(Cfg.AutoReplace) .. tostring(Cfg.UpgradeQueue) .. tostring(Cfg.AimAuto) .. tostring(Cfg.AutoAbility))
+	-- upgrades: the groups and the number of paths
+	local have, ids = App.UQTypeLevels(t.Name), {}
+	for _, x in ipairs(UQ.TypeGroups(t.Name)) do table.insert(ids, x.Id) end
+	if #ids == 0 then ids[1] = k end   -- not saved yet: the first step you change saves it under this name
+	table.insert(s, "u" .. tostring(have and #have or 0) .. ":" .. table.concat(ids, ","))
+	-- targeting: the pick, the choices, and single towers when they're listed
+	local p, one = AB.TG.Picks()[k], App.TGOpen[k]
+	table.insert(s, "t" .. tostring(p and p.To) .. ":" .. #AB.TG.Choices(t.Name) .. ":" .. tostring(one))
+	if one then for _, e in ipairs(App.TGPlaced(t.Name)) do local h = tostring(e.Hash) table.insert(s, h .. tostring(AB.TG.One[h]) .. (AB.TG.Hand[h] and "h" or "")) end end
+	-- abilities
+	table.insert(s, tostring(AB.AimTeach and AB.AimTeach.Key) .. tostring(Cfg.DevMode))
+	for _, x in ipairs(t.Abs) do
+		local b = AB.BindOf(x.Key)
+		table.insert(s, x.Key .. ":" .. x.Kind .. ":" .. (b and (b.K .. (b.All and "a" or "")) or "") .. ":" .. tostring(AB.AimCalls()[x.Key] ~= nil) .. ":" .. tostring(AB.SPOT[x.Kind] ~= nil and AB.SpotRule(x.Key).Aim == "mine" and AB.SpotFor(x.Key) ~= nil))
+		if x.Kind == "tower" then table.insert(s, table.concat(App.UQGroupTypes(), ",")) end
+	end
+	return table.concat(s, "|")
+end
+-- a tower you added by typing its name
+function App.SU.ByHand(name)
+	for _, n in ipairs(Cfg.LoadoutExtra) do if AR.Key(n) == AR.Key(name) then return true end end
+	return false
+end
+-- one part of an open card
+function App.SU.Block(parent, order, gap)
+	local r = U.Frame({ Parent = parent, BackgroundColor3 = T.White, BackgroundTransparency = 0.96, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order })
+	U.Corner(8).Parent = r
+	U.Pad(8, 10, 10, 10).Parent = r
+	U.List(Enum.FillDirection.Vertical, gap or 6).Parent = r
+	return r
+end
+-- a tower's own line: only what Wspr does with it, so it says enough while it's folded
+function App.SU.Line(t, k)
+	local list = {}
+	local function add(text, on)
+		table.insert(list, on and text or (text .. ' <font color="' .. T.Hex(T.Warn) .. '">(paused)</font>'))
+	end
+	if Cfg.AutoReplace and AR.Allowed(t.Name) then
+		local m = AR.MinCash(t.Name)
+		add("Replaced" .. (m and (" from $" .. U.Short(m)) or ""), true)
+	end
+	for _, x in ipairs(UQ.TypeGroups(t.Name)) do
+		if x.G and x.G.On and UQ.GroupWants(x.G) then add("Upgrades to " .. UQ.Text(x.G.Target), Cfg.UpgradeQueue) end
+	end
+	local p = AB.TG.Picks()[k]
+	if p and p.To then add("Targets " .. SR.Spaced(p.To), Cfg.AimAuto) end
+	for _, x in ipairs(t.Abs) do
+		local b = AB.BindOf(x.Key)
+		local key = b and (" [" .. U.Esc(AB.KeyShort(b.K)) .. "]") or ""
+		if Cfg.AutoAbility and App.ABUses(x) then
+			local bad = AB.SPOT[x.Kind] and AB.SpotBad[x.Key]
+			table.insert(list, "Uses " .. U.Esc(x.Name) .. key .. (bad and (' <font color="' .. T.Hex(T.Bad) .. '">(stopped)</font>') or ""))
+		elseif b then
+			table.insert(list, U.Esc(x.Name) .. key)
 		end
-		showMin()
-		box.Focused:Connect(function() App.LoadoutTyping = true end)
-		box.FocusLost:Connect(function()
-			App.LoadoutTyping = false
-			local before = AR.MinCash(name) or 0
-			local n = U.Money(box.Text)
-			if n == nil then
-				App.Flash("Type an amount like 5000 or 12.5k, or leave it empty for no minimum", T.Warn)
-				showMin()
-				return
-			end
-			AR.SetMinCash(name, n)
+	end
+	return (t.Placed > 0 and (t.Placed .. " placed") or "not placed yet") .. "  ·  " .. (#list > 0 and table.concat(list, "  ·  ") or "nothing set up yet")
+end
+-- replacing: this kind of tower, and the money to have first
+function App.SU.Replace(c, parent, order, name)
+	local r = App.SU.Block(parent, order)
+	local top = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = 1 })
+	c.Top.Replace = top
+	U.Text({ Parent = top, Text = "Replace it when it dies", Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Size = UDim2.new(1, -250, 0, 17) })
+	U.Text({ Parent = top, Text = "Min money: wait until you have this much", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(0, 19), Size = UDim2.new(1, -250, 0, 15) })
+	local right = U.Frame({ Parent = top, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(240, 30) })
+	U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+	U.Text({ Parent = right, Text = "Min money", Font = T.Bold, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(U.TextWidth("Min money", 12, T.Bold) + 4, 30), LayoutOrder = 1 })
+	local box = U.Field(right, "none", 84, 2)
+	box.Size = UDim2.fromOffset(84, 28)
+	local function showMin()
+		local m = AR.MinCash(name)
+		box.Text = m and ("$" .. U.Short(m)) or ""
+	end
+	showMin()
+	box.Focused:Connect(function() App.SU.Typing = c.K end)   -- the card isn't built again while you type in it
+	box.FocusLost:Connect(function()
+		App.SU.Typing = nil
+		local before = AR.MinCash(name) or 0
+		local n = U.Money(box.Text)
+		if n == nil then
+			App.Flash("Type an amount like 5000 or 12.5k, or leave it empty for no minimum", T.Warn)
 			showMin()
-			if n ~= before then
-				App.Flash(n > 0 and (name .. " is only replaced once you have $" .. U.Short(n)) or (name .. " has no minimum now"), T.Good)
-			end
-		end)
-		if custom then
-			local x = U.Text({
-				Class = "TextButton", Parent = c, Text = "×", Font = T.Bold, TextSize = 13, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center,
-				BackgroundColor3 = T.Raised, BackgroundTransparency = 0, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 6),
-				Size = UDim2.fromOffset(18, 18), TextTruncate = Enum.TextTruncate.None,
-			})
-			U.Corner(UDim.new(1, 0)).Parent = x
-			x.MouseButton1Click:Connect(function()
-				for j = #Cfg.LoadoutExtra, 1, -1 do if AR.Key(Cfg.LoadoutExtra[j]) == AR.Key(name) then table.remove(Cfg.LoadoutExtra, j) end end
-				Store.Save()
-				AR.LoadoutSig = nil
-				task.spawn(AR.ScanLoadout)
-			end)
+			return
 		end
-		table.insert(App.LoadoutRows, c)
+		AR.SetMinCash(name, n)
+		showMin()
+		if n ~= before then
+			App.Flash(n > 0 and (name .. " is only replaced once you have $" .. U.Short(n)) or (name .. " has no minimum now"), T.Good)
+		end
+	end)
+	local _, sw = U.Switch(right, AR.Allowed(name), function(v)
+		AR.SetAllowed(name, v)
+		App.SelSig = nil
+		App.Flash(name .. (v and " will be auto-replaced" or " won't be auto-replaced"), v and T.Good or T.Sub)
+	end)
+	sw.LayoutOrder = 3
+	-- single towers you switched off on the My towers tab
+	local off = {}
+	for _, e in ipairs(Reg.List) do if e.Mine and e.Name and AR.Key(e.Name) == c.K and not AR.TowerAllowed(e.Hash) then table.insert(off, e.Hash) end end
+	local function extra(n, text, color, button, kind, w, cb)
+		local f = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = n })
+		U.Text({ Parent = f, Text = text, Font = T.Regular, TextSize = 12, TextColor3 = color, Size = UDim2.new(1, -w - 12, 1, 0) })
+		local b = U.Button(f, button, kind, cb, w)
+		b.AnchorPoint, b.Position = Vector2.new(1, 0.5), UDim2.new(1, 0, 0.5, 0)
+	end
+	if #off > 0 then
+		extra(2, #off .. (#off == 1 and " of them is" or " of them are") .. " switched off, for this match", T.Warn, "Turn back on", "ghost", 110, function()
+			for _, h in ipairs(off) do AR.SetTowerAllowed(h, true) end
+			App.SelSig = nil
+			App.SU.Draw(c.K)
+			App.Flash(name .. ": every one is replaced again", T.Good)
+		end)
+	end
+	if App.SU.ByHand(name) then
+		extra(3, "You added this tower by name", T.Sub, "Take it off", "danger", 96, function()
+			for j = #Cfg.LoadoutExtra, 1, -1 do if AR.Key(Cfg.LoadoutExtra[j]) == AR.Key(name) then table.remove(Cfg.LoadoutExtra, j) end end
+			Store.Save()
+			AR.LoadoutSig = nil
+			task.spawn(function() AR.ScanLoadout() App.SU.Draw() end)
+			App.Flash("Took " .. name .. " off your towers", T.Sub)
+		end)
 	end
 end
-App.PageUpdate.Loadout = function()
-	App.LoadoutFrom.Text = AR.LoadoutBusy and "Scanning..." or tostring(AR.LoadoutFrom)
-	local counts = {}
-	for _, e in ipairs(Reg.List) do if e.Mine and e.Name then counts[AR.Key(e.Name)] = (counts[AR.Key(e.Name)] or 0) + 1 end end
-	local parts = {}
-	for _, n in ipairs(AR.Loadout) do table.insert(parts, n .. "=" .. tostring(counts[AR.Key(n)] or 0)) end
-	local sig = table.concat(parts, ",")
-	if sig ~= App.LoadoutCountSig then
-		App.LoadoutCountSig = sig
-		App.RenderLoadout()
+-- the whole card, new: its top (opens and folds it), and everything in it when it's open
+function App.SU.Build(k, t)
+	local SU = App.SU
+	if SU.Cards[k] then SU.Cards[k].F:Destroy() end
+	if SU.Typing == k then SU.Typing = nil end
+	local open = SU.Open[k] == true
+	local c = { K = k, Name = t.Name, AB = {}, UQ = {}, Top = {} }
+	SU.Cards[k] = c
+	local f = U.Frame({ Parent = SU.List, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
+	local words = { t.Name }
+	for _, x in ipairs(t.Abs) do table.insert(words, x.Name) end
+	f:SetAttribute("WsprFilter", table.concat(words, " "))
+	U.Corner(10).Parent = f
+	U.Pad(8, 8, 8, 8).Parent = f
+	U.List(Enum.FillDirection.Vertical, 8).Parent = f
+	U.HoverBorder(f)
+	local head = U.New("TextButton", { Parent = f, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 36), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 0 })
+	App.TowerIcon(head, t.Name, 34, { Position = UDim2.fromOffset(0, 1) }, t.Placed == 0)
+	U.Text({ Parent = head, Text = t.Name, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(44, 1), Size = UDim2.new(1, -144, 0, 17) })
+	c.Info = U.Text({ Parent = head, Text = "", RichText = true, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.fromOffset(44, 19), Size = UDim2.new(1, -144, 0, 15) })
+	local right = U.Frame({ Parent = head, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3), Size = UDim2.fromOffset(94, 30) })
+	U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+	c.Pill = U.Pill(right, "", T.Sub, 1)
+	local _, paint = U.Icon(right, open and "down" or "next", 14, { LayoutOrder = 2 })
+	paint(open and T.Text or T.Sub)
+	head.MouseEnter:Connect(function() paint(T.AccentHi) end)
+	head.MouseLeave:Connect(function() paint(open and T.Text or T.Sub) end)
+	head.MouseButton1Click:Connect(function() SU.Fold(k, not open) end)
+	c.F, c.Head = f, head
+	if not open then return c end
+	local off = {}
+	for _, x in ipairs({ { "AutoReplace", "replacing" }, { "UpgradeQueue", "upgrades" }, { "AimAuto", "targeting" }, { "AutoAbility", "abilities" } }) do if not Cfg[x[1]] then table.insert(off, x[2]) end end
+	if #off > 0 then
+		U.Text({ Parent = f, Text = "Switched off for every tower: " .. table.concat(off, ", ") .. ". Switch " .. (#off > 1 and "them" or "it") .. " on at the top of this page.", Font = T.Regular, TextSize = 12, TextColor3 = T.Warn, TextWrapped = true,
+			AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 	end
+	SU.Replace(c, f, 10, t.Name)
+	SU.Upgrades(c, f, 20, t.Name)
+	SU.Targeting(c, f, 40, t.Name)
+	local always = {}
+	for j, x in ipairs(t.Abs) do
+		if x.Kind == "passive" then table.insert(always, x.Name) else App.ABBlock(c, f, 50 + j, t, x) end
+	end
+	if #always > 0 then
+		U.Text({ Parent = f, Text = "Always on by itself: " .. table.concat(always, ", "), Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y,
+			Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 99 })
+	end
+	return c
+end
+-- the texts that change while you play
+function App.SU.Paint(c, t)
+	local function set(o, txt) if o.Text ~= txt then o.Text = txt end end
+	set(c.Info, App.SU.Line(t, c.K))
+	local st, col = App.ABHeadState(t)
+	c.Pill.Visible = st ~= nil
+	if st then U.SetPill(c.Pill, st, col) end
+	for _, r in ipairs(c.AB) do
+		local g
+		for _, x in ipairs(t.Abs) do if x.Key == r.Key then g = x.G end end
+		set(r.Sub, App.ABLine(r, g))
+		r.Pill.Visible = g ~= nil
+		if g then U.SetPill(r.Pill, App.AbilityState(g)) end
+	end
+	for _, x in ipairs(c.UQ) do set(x.Sub, App.SU.UpgradeLine(x.Id)) end
+	if c.TG then App.TGPaint(c.TG) end
+end
+App.PageUpdate.Setup = function()
+	local SU = App.SU
+	App.LoadoutFrom.Text = AR.LoadoutBusy and "Scanning..." or tostring(AR.LoadoutFrom)
+	if SU.Stale then
+		SU.Stale = nil
+		for _, c in pairs(SU.Cards) do c.Sig = nil end
+	end
+	local towers, seen, built = SU.Towers(), {}, false
+	for i, t in ipairs(towers) do
+		local k = AR.Key(t.Name)
+		local c, sig = SU.Cards[k], SU.Sig(t, k)
+		seen[k] = true
+		if not c or (c.Sig ~= sig and SU.Typing ~= k) then
+			c = SU.Build(k, t)
+			c.Sig, built = sig, true
+		end
+		if c.F.LayoutOrder ~= i then c.F.LayoutOrder = i end
+		SU.Paint(c, t)
+	end
+	for k, c in pairs(SU.Cards) do
+		if not seen[k] then
+			c.F:Destroy()
+			SU.Cards[k] = nil
+			if SU.Typing == k then SU.Typing = nil end
+			built = true
+		end
+	end
+	if built then U.FilterRows(SU.List, SU.Filter) end
+	SU.None.Visible = #towers == 0
+	SU.All.Visible = #towers > 1
+	local all = SU.AnyOpen() and "Fold all" or "Open all"
+	if SU.All.Text ~= all then SU.All.Text = all end
+	App.ABCount.Text = App.ABNow()
 end
 
 --// ==========================================================
---// PAGE: AUTO-REPLACE
+--// PAGE: QUEUE  (what Wspr is about to place and upgrade)
 --// ==========================================================
-App.PA = App.ScrollPage("Auto-replace", "Auto-replace", "Puts your towers back when they die, then upgrades them back.")
+App.PQ = App.ScrollPage("Queue", "Queue", "What Wspr is about to place and upgrade.")
 do
-	local sc = App.PA.Scroll
-	local hero = U.Panel(sc, 1, 14)
-	local _, slot = U.OptionRow(hero, "Replace towers that die", "Places the same tower on the same spot again, the moment the game allows it.", 1, 44)
-	App.BindSwitch("AutoReplace", (U.Switch(slot, Cfg.AutoReplace, function(v) App.SetOption("AutoReplace", v, true) end)))
-	local stats = U.Frame({ Parent = hero, Size = UDim2.new(1, 0, 0, 58), LayoutOrder = 2 })
+	local sc = App.PQ.Scroll
+	local stats = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 58), LayoutOrder = 1 })
 	U.New("UIGridLayout", { Parent = stats, CellSize = UDim2.new(0.25, -6, 0, 58), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder })
 	App.ARStat = {}
 	-- telemetry tiles: a 2px colour bar on top (Mint, your accent, Rose, Gold), a bold monospace counter, a small caps label
@@ -10860,35 +11175,8 @@ do
 		App.ARStat[k] = U.Mono(U.Text({ Parent = c, Text = "0", Font = T.Black, TextSize = 22, TextColor3 = T.Text, Position = UDim2.fromOffset(12, 9), Size = UDim2.new(1, -24, 0, 24) }), true)
 		U.Text({ Parent = c, Text = string.upper(k == "Upgrades" and "Re-upgrades" or k), Font = T.Bold, TextSize = 10, TextColor3 = T.Muted, Position = UDim2.fromOffset(12, 36), Size = UDim2.new(1, -24, 0, 14) })
 	end
-
-	local opts = U.Panel(sc, 2, 10)
-	U.Section(opts, "Options", 0)
-	App.OptionSwitch(opts, "Re-upgrade to its old level", "Follows the upgrade path you took on the old tower. Waits for cash as long as it takes.", "ReUpgrade", 1)
-	U.Divider(opts, 2)
-	App.OptionSwitch(opts, "Replace towers I sell", "Off: a tower you sell stays gone. On: it's placed again too.", "ReplaceSold", 3)
-
-	-- which towers: by type (saved), and single towers switched off this match
-	local ch = U.Panel(sc, 3, 6)
-	local chSec, cslot = U.Section(ch, "Choose which towers", 0, true,
-		"Switch a tower type off and it's never put back (saved for every match). For a single tower, open it on the My towers tab and switch off Replace this tower (this match only). Min money per type is on the Loadout tab.")
-	U.Button(cslot, "Min money", "ghost", function() App.Go("Loadout") end, nil, 1)
-	U.Button(cslot, "All off", "ghost", function()
-		for _, n in ipairs(AR.Loadout) do AR.SetAllowed(n, false) end
-		App.Flash("No tower type is auto-replaced now", T.Sub)
-	end, nil, 2)
-	U.Button(cslot, "All on", "ghost", function()
-		for _, n in ipairs(AR.Loadout) do AR.SetAllowed(n, true) end
-		AR.NoReplace = {}
-		App.ARChooseSig = nil
-		App.Flash("Every tower is auto-replaced again", T.Good)
-	end, nil, 3)
-	U.SectionFilter(chSec, "Choose which towers", true, function(q) App.Filters.Replace = q U.FilterRows(App.ARChooseList, q) end)
-	App.ARChooseList = U.Frame({ Parent = ch, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
-	U.List(Enum.FillDirection.Vertical, 4).Parent = App.ARChooseList
-	App.ARChooseRows, App.ARChooseSig = {}, nil
-
-	local wait = U.Panel(sc, 4, 8)
-	local _, wslot = U.Section(wait, "Waiting", 0, true)
+	local wait = U.Panel(sc, 2, 8)
+	local _, wslot = U.Section(wait, "Waiting to be replaced", 0, true, "Towers that died and go back on their spot as soon as the game and your cash allow it. Which towers are replaced: on each tower's card, on the Setup tab. For a single tower: open it on the My towers tab and switch off Replace this tower.")
 	U.Button(wslot, "Clear", "danger", function()
 		local n = #AR.Queue
 		for _, q in ipairs(AR.Queue) do q.Cancelled = true end
@@ -10903,8 +11191,23 @@ do
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.ARList
 	App.ARRows = {}
 
-	local setup = U.Panel(sc, 5, 4)
-	U.Section(setup, "Setup", 0)
+	local list = U.Panel(sc, 3, 4)
+	local _, qslot = U.Section(list, "Upgrades to buy", 0, true, "Set a goal on a tower's card (Setup tab) and every one of them is queued by itself. For a single tower: open it on the My towers tab, pick the level you want on each path under Upgrade queue, then press Add to queue. A tower that's sold or dies leaves the queue. A tower you add yourself keeps your levels for the match, even after it's done: the goal on its card leaves it alone.")
+	U.Button(qslot, "Clear", "ghost", function()
+		if #UQ.List == 0 then return end
+		local n = #UQ.List
+		for _, q in ipairs(UQ.List) do if q.Group then UQ.GroupSkip[tostring(q.Hash)] = true end end
+		UQ.List = {}
+		App.QTarget = nil
+		App.SelSig = nil
+		App.Flash("Cleared the upgrade queue (" .. U.Plural(n, "tower") .. ")", T.Sub)
+	end, nil, 1)
+	App.UQCount = U.Text({ Parent = list, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 1 })
+	App.UQList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
+	U.List(Enum.FillDirection.Vertical, 4).Parent = App.UQList
+	App.UQRows, App.UQSig = {}, nil
+
+	local setup = App.Fold(sc, 4, "Is replacing ready to work?", "How Wspr places towers, notices sold ones and checks spots")
 	App.ARFormat = U.KV(setup, "Placement format", "", 1)
 	App.ARSell = U.KV(setup, "Sell detection", "", 2)
 	App.ARGame = U.KV(setup, "Game checks", "", 3)
@@ -10928,84 +11231,7 @@ function App.RenderARList(work)
 		table.insert(App.ARRows, r)
 	end
 end
--- the types to choose from: your loadout and anything you have placed
-function App.ARChooseTypes()
-	local out, seen = {}, {}
-	local function add(n)
-		local k = AR.Key(n)
-		if n and k ~= "" and not seen[k] then seen[k] = true table.insert(out, n) end
-	end
-	for _, n in ipairs(AR.Loadout) do add(n) end
-	for _, e in ipairs(Reg.List) do if e.Mine and e.Name then add(e.Name) end end
-	return out
-end
-function App.ARChooseUpdate()
-	local types = App.ARChooseTypes()
-	local placed, off, offList = {}, {}, {}
-	for _, e in ipairs(Reg.List) do
-		if e.Mine and e.Name then
-			local k = AR.Key(e.Name)
-			placed[k] = (placed[k] or 0) + 1
-			if not AR.TowerAllowed(e.Hash) then
-				off[k] = (off[k] or 0) + 1
-				offList[k] = offList[k] or {}
-				table.insert(offList[k], e.Hash)
-			end
-		end
-	end
-	local parts = {}
-	for _, n in ipairs(types) do
-		local k = AR.Key(n)
-		table.insert(parts, n .. tostring(AR.Allowed(n)) .. (placed[k] or 0) .. "/" .. (off[k] or 0) .. "/" .. tostring(AR.MinCash(n)))
-	end
-	local sig = table.concat(parts, "|")
-	if sig == App.ARChooseSig then return end
-	App.ARChooseSig = sig
-	for _, r in ipairs(App.ARChooseRows) do r:Destroy() end
-	App.ARChooseRows = {}
-	if #types == 0 then
-		local f = U.Empty(App.ARChooseList, "No towers yet", "Your loadout shows here once Wspr finds it in a match.", 1, 92)
-		table.insert(App.ARChooseRows, f)
-		return
-	end
-	for i, n in ipairs(types) do
-		local k = AR.Key(n)
-		local on = AR.Allowed(n)
-		local r = U.Frame({ Parent = App.ARChooseList, BackgroundColor3 = T.Raised, BackgroundTransparency = on and 0.5 or 0.75, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = i })
-		r:SetAttribute("WsprFilter", n)
-		U.Corner(10).Parent = r
-		U.HoverBorder(r)
-		App.RowStrip(r, on, 7, 24)
-		App.TowerIcon(r, n, 24, { Position = UDim2.new(0, 14, 0.5, -12) })
-		U.Text({ Parent = r, Text = n, Font = T.Bold, TextSize = 13, TextColor3 = on and T.Text or T.Sub, Position = UDim2.fromOffset(48, 2), Size = UDim2.new(1, -230, 0, 16) })
-		local bits = { (placed[k] or 0) > 0 and ((placed[k]) .. " placed") or "none placed" }
-		if not on then table.insert(bits, "never replaced") end
-		if on and (off[k] or 0) > 0 then table.insert(bits, off[k] .. " switched off this match") end
-		local m = AR.MinCash(n)
-		if m then table.insert(bits, "waits for $" .. U.Short(m)) end
-		U.Text({ Parent = r, Text = table.concat(bits, "  ·  "), Font = T.Regular, TextSize = 12, TextColor3 = (on and (off[k] or 0) > 0) and T.Warn or T.Sub, Position = UDim2.fromOffset(48, 17), Size = UDim2.new(1, -230, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd })
-		local right = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(200, 28) })
-		U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
-		if on and offList[k] then
-			local hs = offList[k]
-			U.Button(right, "Turn " .. (#hs > 1 and ("all " .. #hs) or "it") .. " back on", "ghost", function()
-				for _, h in ipairs(hs) do AR.SetTowerAllowed(h, true) end
-				App.SelSig = nil
-				App.Flash(n .. ": every one is replaced again", T.Good)
-			end, nil, 1)
-		end
-		local _, sw = U.Switch(right, on, function(v)
-			AR.SetAllowed(n, v)
-			App.SelSig = nil
-			App.Flash(n .. (v and " will be auto-replaced" or " won't be auto-replaced"), v and T.Good or T.Sub)
-		end)
-		sw.LayoutOrder = 2
-		table.insert(App.ARChooseRows, r)
-	end
-	U.FilterRows(App.ARChooseList, App.Filters.Replace)
-end
-App.PageUpdate["Auto-replace"] = function()
-	App.ARChooseUpdate()
+App.PageUpdate.Queue = function()
 	App.ARStat.Replaced.Text = tostring(AR.Stats.Replaced)
 	App.ARStat.Upgrades.Text = tostring(AR.Stats.Upgrades)
 	App.ARStat.Died.Text = tostring(AR.Stats.Died)
@@ -11024,6 +11250,22 @@ App.PageUpdate["Auto-replace"] = function()
 	App.ARSell.TextColor3 = AR.Hooked() and T.Good or T.Warn
 	App.ARGame.Text = AR.GameMods and "Using the game's own checks" or "Not found - guessing"
 	App.ARGame.TextColor3 = AR.GameMods and T.Good or T.Muted
+	local keys = {}
+	for _, q in ipairs(UQ.List) do table.insert(keys, tostring(q.Hash)) end
+	local sig = table.concat(keys, "|")
+	if sig ~= App.UQSig then
+		App.UQSig = sig
+		App.RenderUpgradeQueue()
+	end
+	for _, x in ipairs(App.UQRows) do
+		local q = x.Q
+		if q and x.Sub then
+			local cur = AR.FindByHash(q.Hash)
+			x.Sub.Text = string.format("%s  →  %s  ·  %s", cur and App.LevelText(cur.Level) or "?", UQ.Text(q.Target), Cfg.UpgradeQueue and (q.Why or "waiting") or "paused")
+			if x.Strip then x.Strip(Cfg.UpgradeQueue and true or false) end
+		end
+	end
+	App.UQCount.Text = U.Plural(UQ.Bought, "level") .. " bought from the queue this match" .. (Cfg.UpgradeQueue and "" or "  ·  paused")
 end
 
 --// ==========================================================
@@ -11119,74 +11361,17 @@ function App.StepBox(row, order, label, text, step, big)
 	U.Button(row, "+", "ghost", function() step(1) end, 30, order + 3)
 	if big then U.Button(row, "+10", "ghost", function() step(10) end, 44, order + 4) end
 end
-App.PB = App.ScrollPage("Abilities", "Abilities", "Click a tower to see its abilities and pick which ones Wspr uses.")
-do
-	local sc = App.PB.Scroll
-	local hero = U.Panel(sc, 1, 10)
-	local _, slot = U.OptionRow(hero, "Use abilities automatically", "Uses each ability that's switched on below as soon as it's ready and you can afford it. Ones that need a spot are aimed at the enemies.", 1, 44)
-	App.BindSwitch("AutoAbility", (U.Switch(slot, Cfg.AutoAbility, function(v) App.SetOption("AutoAbility", v, true) end)))
-	App.OptionSwitch(hero, "Chain the same ability", "Towers with the same ability take turns over its cooldown, so the effect never drops.", "ChainAbilities", 2)
-	App.OptionSwitch(hero, "Ability hotbar", "Your abilities with a key, at the bottom of the screen: cooldowns, how many are ready, click to use. Drag it by its handle.", "AbilityBar", 3)
-	App.ABCount = U.Text({ Parent = hero, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4 })
-	local list = U.Panel(sc, 2, 10)
-	local _, slotA = U.Section(list, "Your towers' abilities", 0, true, "Click a tower to open or fold it. The line under its name says what Wspr does with each ability: on (used for you), off, or yours (only you can use it). Wspr reads these from your towers, and keeps them for the next match. Aimed at enemies: switch it on and pick where it goes: the biggest crowd, the first or strongest enemy, or your own spot (you pick it on the map, and it's kept for that map). Aimed at a tower (a Medic's Uber): pick the towers it goes on, first pick first. Set key, then press a key: it uses that ability right away. One: the next tower that's ready; All: every ready one. With Wspr's aiming off, the key starts the game's own aiming. Backspace clears a key.")
-	App.ABAll = U.Button(slotA, "Open all", "ghost", function()
-		local open = not App.ABAnyOpen()
-		for k in pairs(App.ABHeads or {}) do App.ABOpen[k] = open or nil end
-		App.ABDraw()
-	end, 84)
-	App.ABAll.Size, App.ABAll.Visible = UDim2.fromOffset(84, 26), false
-	App.ABList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
-	U.List(Enum.FillDirection.Vertical, 8).Parent = App.ABList
-	App.ABRows, App.ABHeads, App.ABOpen, App.ABSig = {}, {}, {}, nil   -- ABOpen: the towers you opened (all folded when Wspr starts)
-end
 App.AB_KINDS = {
 	auto = { "Used when it's ready", "Good" }, ground = { "Aimed at enemies", "Info" }, path = { "Aimed at enemies, on the path", "Info" }, line = { "Aimed along a line of enemies", "Info" },
 	enemy = { "Aimed at one enemy", "Info" }, tower = { "Aimed at a tower", "Violet" }, move = { "Moves the tower: yours to use", "Muted" }, turn = { "Turns the tower: yours to use", "Muted" },
 	drive = { "You steer it yourself", "Muted" },
 }
-function App.ABDraw()
-	App.ABSig = nil
-	pcall(App.PageUpdate.Abilities)
-end
-function App.ABAnyOpen()
-	for k in pairs(App.ABHeads) do if App.ABOpen[k] then return true end end
-	return false
-end
--- open or fold one tower, and bring what opened into view
-function App.ABFold(k, open)
-	App.ABOpen[k] = open or nil
-	App.ABDraw()
-	if not open then return end
-	local function show()
-		pcall(function()
-			local h, sc = App.ABHeads[k], App.PB.Scroll
-			if not App.ABOpen[k] or not h or not h.Card.Parent then return end
-			local top, bottom = h.Card.AbsolutePosition.Y - sc.AbsolutePosition.Y, h.Card.AbsolutePosition.Y + h.Card.AbsoluteSize.Y - sc.AbsolutePosition.Y - sc.AbsoluteSize.Y
-			local by = math.min(bottom + 14, top - 10)
-			if by > 2 then U.Tween(sc, 0.2, { CanvasPosition = Vector2.new(0, sc.CanvasPosition.Y + by) }) end
-		end)
-	end
-	for _, at in ipairs({ 0.05, 0.3, 0.55 }) do task.delay(at, show) end   -- again once it's laid out (and for a window that isn't at full size)
-end
 -- is Wspr using this ability for you? true, false, or nil when it's always yours to use
 function App.ABUses(x)
 	if x.Kind == "auto" then return AB.Allowed(x.Key) end
 	if AB.SPOT[x.Kind] then return AB.SpotRule(x.Key).On == true end
 	if x.Kind == "tower" then local r = AB.AimRules()[x.Key] return r ~= nil and r.On == true end
 	return nil
-end
--- a tower's own line, so it says enough while it's folded: "2 placed  ·  Patrol [F] on  ·  Tan Bomber off"
-function App.ABHeadLine(t)
-	local list = {}
-	for _, x in ipairs(t.Abs) do
-		if x.Kind ~= "passive" then
-			local uses, b = App.ABUses(x), AB.BindOf(x.Key)
-			local col = uses and (AB.SpotBad[x.Key] and AB.SPOT[x.Kind] and T.Bad or T.Good) or T.Muted
-			table.insert(list, U.Esc(x.Name) .. (b and (" [" .. U.Esc(AB.KeyShort(b.K)) .. "]") or "") .. ' <font color="' .. T.Hex(col) .. '">' .. (uses and "on" or uses == nil and "yours" or "off") .. "</font>")
-		end
-	end
-	return (t.Placed > 0 and (t.Placed .. " placed") or "not placed yet") .. "  ·  " .. (#list > 0 and table.concat(list, "  ·  ") or "works by itself")
 end
 -- the pill on a tower: what needs you comes first, then ready, then the shortest wait
 function App.ABHeadState(t)
@@ -11203,17 +11388,18 @@ function App.ABHeadState(t)
 	return text, color
 end
 -- one ability of a tower: x = { Name, Key, Kind, G }
-function App.ABBlock(parent, order, t, x)
+App.AB_HELP = "Set key, then press a key: it uses this ability right away. One: the next tower that's ready; All: every ready one. With Wspr's aiming off, the key starts the game's own aiming. Backspace clears a key. Aimed at enemies: switch it on and pick where it goes: the biggest crowd, the first or strongest enemy, or your own spot (you pick it on the map, and it's kept for that map). Aimed at a tower (a Medic's Uber): pick the towers it goes on, first pick first."
+function App.ABBlock(c, parent, order, t, x)
+	local function draw() App.SU.Draw(c.K) end
 	local key, kind = x.Key, x.Kind
 	local spot, rule = AB.SPOT[kind] and AB.SpotRule(key) or nil, kind == "tower" and AB.AimRules()[key] or nil
 	local on
 	if kind == "auto" then on = AB.Allowed(key) elseif spot then on = spot.On elseif kind == "tower" then on = rule ~= nil and rule.On end
-	local r = U.Frame({ Parent = parent, BackgroundColor3 = T.White, BackgroundTransparency = 0.96, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order })
-	U.Corner(8).Parent = r
-	U.Pad(8, 8, 10, 8).Parent = r
-	U.List(Enum.FillDirection.Vertical, 6).Parent = r
+	local r = App.SU.Block(parent, order)
 	local top = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 1 })
+	c.Top[x.Key] = top
 	U.Text({ Parent = top, Text = x.Name, Font = T.Bold, TextSize = 13, TextColor3 = on == nil and T.Sub or T.Text, Size = UDim2.new(1, -300, 1, 0) })
+	U.Help(top, App.AB_HELP, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, U.TextWidth(x.Name, 13, T.Bold) + 8, 0.5, 0) }, x.Name)
 	local right = U.Frame({ Parent = top, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(300, 30) })
 	U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
 	local pill = U.Pill(right, "", T.Sub, 1)
@@ -11223,7 +11409,7 @@ function App.ABBlock(parent, order, t, x)
 		kb = U.Button(right, b and ("Key  " .. AB.KeyShort(b.K)) or "Set key", b and "primary" or nil, function()
 			if App.ABBind and App.ABBind.Key == key then
 				App.ABBind = nil
-				App.ABDraw()
+				draw()
 				return
 			end
 			App.ABBind = { Key = key, At = os.clock() }
@@ -11235,7 +11421,7 @@ function App.ABBlock(parent, order, t, x)
 				local cur = AB.BindOf(key)
 				if not cur then return end
 				AB.SetBind(key, cur.K, not cur.All)
-				App.ABDraw()
+				App.SU.Draw()
 				App.Flash(x.Name .. ": " .. (cur.All and "one tower per press (the next one that's ready)" or "every ready tower at once"), T.Good)
 			end, 44, 6)
 		end
@@ -11253,20 +11439,20 @@ function App.ABBlock(parent, order, t, x)
 				Store.Save()
 				App.Flash(x.Name .. (v and " goes on the towers you pick" or ": you use it yourself"), v and T.Good or T.Sub)
 			end
-			App.ABDraw()
+			draw()
 		end)
 		sw.LayoutOrder = 9
 	end
 	local sub = U.Text({ Parent = r, Text = "", RichText = true, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
 	local function wave(row, n, cur, set)
-		App.StepBox(row, n, "From wave", cur > 0 and tostring(cur) or "any", function(d) set(math.clamp(cur + d, 0, 200)) App.ABDraw() end, true)
+		App.StepBox(row, n, "From wave", cur > 0 and tostring(cur) or "any", function(d) set(math.clamp(cur + d, 0, 200)) draw() end, true)
 	end
 	if spot and on then
 		local items = {}
 		for _, s in ipairs(AB.SPOTS) do
 			table.insert(items, { s[2], spot.Aim == s[1], function()
 				AB.SetSpot(key, "Aim", s[1])
-				App.ABDraw()
+				draw()
 				if s[1] == "mine" and not Live.Lobby then
 					if not AB.SpotFor(key) then AB.PickStart(key) return end
 					AB.ShowSpot(key)
@@ -11279,7 +11465,7 @@ function App.ABBlock(parent, order, t, x)
 		U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = row
 		if spot.Aim == "crowd" or spot.Aim == "mine" and not AB.IsPatrol(key) then
 			local min = math.max(tonumber(spot.Min) or 1, 1)
-			App.StepBox(row, 1, "Enemies together, at least", tostring(min), function(d) AB.SetSpot(key, "Min", math.clamp(min + d, 1, 50)) App.ABDraw() end)
+			App.StepBox(row, 1, "Enemies together, at least", tostring(min), function(d) AB.SetSpot(key, "Min", math.clamp(min + d, 1, 50)) draw() end)
 			U.Frame({ Parent = row, Size = UDim2.fromOffset(14, 1), LayoutOrder = 9 })
 		end
 		wave(row, 10, tonumber(spot.Wave) or 0, function(v) AB.SetSpot(key, "Wave", v) end)
@@ -11307,7 +11493,7 @@ function App.ABBlock(parent, order, t, x)
 					local ok, why = AB.StartAimTeach({ Key = key, Tower = t.Name })
 					App.Flash(ok and ("Use " .. x.Name .. " by hand on any tower now (60s)") or ("Can't learn now: " .. tostring(why)), ok and T.Accent or T.Warn)
 				end
-				App.ABDraw()
+				draw()
 			end, 88)
 			b.AnchorPoint, b.Position = Vector2.new(1, 0.5), UDim2.new(1, 0, 0.5, 0)
 		end
@@ -11323,7 +11509,7 @@ function App.ABBlock(parent, order, t, x)
 					table.insert(items, { at and (at .. "   " .. n) or n, at ~= nil, function()
 						if at then table.remove(rule.Targets, at) else table.insert(rule.Targets, n) end
 						Store.Save()
-						App.ABDraw()
+						draw()
 					end })
 				end
 			end
@@ -11333,48 +11519,7 @@ function App.ABBlock(parent, order, t, x)
 		U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = row
 		wave(row, 1, tonumber(rule.Wave) or 0, function(v) rule.Wave = v Store.Save() end)
 	end
-	table.insert(App.ABRows, { Row = r, Sub = sub, Pill = pill, Key = key, Kind = kind })
-end
-function App.RenderAbilities(towers)
-	for _, c in ipairs(App.ABList:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
-	App.ABRows, App.ABHeads = {}, {}
-	if #towers == 0 then
-		U.Empty(App.ABList, "No abilities yet", "Place a tower that has one (a Medic, EDJ, Hangar...) and it shows here with everything it can do.", 1, 92)
-		return
-	end
-	for i, t in ipairs(towers) do
-		local k = AR.Key(t.Name)
-		local open = App.ABOpen[k] == true
-		local f = U.Frame({ Parent = App.ABList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = i })
-		U.Corner(10).Parent = f
-		U.Pad(8, 8, 8, 8).Parent = f
-		U.List(Enum.FillDirection.Vertical, 8).Parent = f
-		U.HoverBorder(f)
-		-- the whole top of the card opens and folds it
-		local head = U.New("TextButton", { Parent = f, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 36), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 0 })
-		App.TowerIcon(head, t.Name, 34, { Position = UDim2.fromOffset(0, 1) }, t.Placed == 0)
-		U.Text({ Parent = head, Text = t.Name, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(44, 1), Size = UDim2.new(1, -150, 0, 17) })
-		local info = U.Text({ Parent = head, Text = "", RichText = true, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.fromOffset(44, 19), Size = UDim2.new(1, -150, 0, 15) })
-		local right = U.Frame({ Parent = head, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3), Size = UDim2.fromOffset(100, 30) })
-		U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
-		local pill = U.Pill(right, "", T.Sub, 1)
-		local _, paint = U.Icon(right, open and "down" or "next", 14, { LayoutOrder = 2 })
-		paint(open and T.Text or T.Sub)
-		head.MouseEnter:Connect(function() paint(T.AccentHi) end)
-		head.MouseLeave:Connect(function() paint(open and T.Text or T.Sub) end)
-		head.MouseButton1Click:Connect(function() App.ABFold(k, not open) end)
-		if open then
-			local always = {}
-			for j, x in ipairs(t.Abs) do
-				if x.Kind == "passive" then table.insert(always, x.Name) else App.ABBlock(f, j, t, x) end
-			end
-			if #always > 0 then
-				U.Text({ Parent = f, Text = "Always on by itself: " .. table.concat(always, ", "), Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y,
-					Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 99 })
-			end
-		end
-		App.ABHeads[k] = { Card = f, Head = head, Info = info, Pill = pill }
-	end
+	table.insert(c.AB, { Row = r, Sub = sub, Pill = pill, Key = key, Kind = kind })
 end
 -- the line under an ability: what kind it is, how many towers, what it costs, what it's doing now
 function App.ABLine(x, g)
@@ -11393,7 +11538,7 @@ function App.ABLine(x, g)
 	if rule and rule.On then
 		local n = AB.SpotGone[x.Key] or 0
 		if n > 0 then table.insert(bits, "aimed " .. n .. (n == 1 and " time" or " times")) end
-		local why = Cfg.AutoAbility and (AB.SpotWhy[x.Key] or AB.SpotHit[x.Key]) or (not Cfg.AutoAbility and "waiting for the switch at the top" or nil)
+		local why = Cfg.AutoAbility and (AB.SpotWhy[x.Key] or AB.SpotHit[x.Key]) or (not Cfg.AutoAbility and "abilities are switched off at the top of this page" or nil)
 		if why then table.insert(bits, '<font color="' .. T.Hex(AB.SpotBad[x.Key] and T.Bad or T.Text) .. '">' .. U.Esc(why) .. "</font>") end
 	elseif x.Kind == "tower" then
 		local r = AB.AimRules()[x.Key]
@@ -11406,43 +11551,10 @@ function App.ABLine(x, g)
 	end
 	return table.concat(bits, "  ·  ")
 end
-App.PageUpdate.Abilities = function()
-	local towers = AB.Towers()
-	local keys = { tostring(AB.AimTeach and AB.AimTeach.Key), tostring(Cfg.DevMode), table.concat(App.UQGroupTypes(), ",") }
-	for _, t in ipairs(towers) do
-		table.insert(keys, t.Name .. (t.Placed > 0 and "*" or ""))
-		for _, x in ipairs(t.Abs) do
-			local b = AB.BindOf(x.Key)
-			table.insert(keys, x.Key .. ":" .. x.Kind .. ":" .. (b and (b.K .. (b.All and "a" or "")) or "") .. ":" .. tostring(AB.AimCalls()[x.Key] ~= nil) .. ":" .. tostring(AB.SPOT[x.Kind] ~= nil and AB.SpotRule(x.Key).Aim == "mine" and AB.SpotFor(x.Key) ~= nil))
-		end
-	end
-	local sig = table.concat(keys, "|")
-	if sig ~= App.ABSig then
-		App.ABSig = sig
-		App.RenderAbilities(towers)
-		App.ABAll.Visible, App.ABAll.Text = #towers > 1, App.ABAnyOpen() and "Fold all" or "Open all"
-	end
-	local groups = {}
-	for _, t in ipairs(towers) do
-		local h = App.ABHeads and App.ABHeads[AR.Key(t.Name)]
-		if h then
-			local txt = App.ABHeadLine(t)
-			if h.Info.Text ~= txt then h.Info.Text = txt end
-			local st, col = App.ABHeadState(t)
-			h.Pill.Visible = st ~= nil
-			if st then U.SetPill(h.Pill, st, col) end
-		end
-		for _, x in ipairs(t.Abs) do groups[x.Key] = x.G end
-	end
-	for _, x in ipairs(App.ABRows) do
-		local g = groups[x.Key]
-		local txt = App.ABLine(x, g)
-		if x.Sub.Text ~= txt then x.Sub.Text = txt end
-		x.Pill.Visible = g ~= nil
-		if g then U.SetPill(x.Pill, App.AbilityState(g)) end
-	end
+-- what the abilities are doing, in one line
+function App.ABNow()
 	local any, ready, soon, all = App.NextAbility()
-	local bits, aimed = { AB.Used .. " used this session" }, false
+	local bits, aimed = { U.Plural(AB.Used, "ability", "abilities") .. " used this session" }, false
 	if Cfg.AutoAbility then
 		if ready > 0 then table.insert(bits, ready .. " ready now") elseif any and soon < math.huge and soon > 0 then table.insert(bits, "next ready in " .. math.ceil(soon) .. "s") end
 	end
@@ -11451,34 +11563,20 @@ App.PageUpdate.Abilities = function()
 		local n = #AB.Foes()
 		table.insert(bits, AB.FoeFrom and (U.Plural(n, "enemy", "enemies") .. " on the map") or "still looking for the enemies")
 	end
-	App.ABCount.Text = table.concat(bits, "  ·  ")
+	return table.concat(bits, "  ·  ")
 end
 do
 	local c, slot, st = App.TeachCard(30, "Aimed abilities",
 		"Abilities you aim at a tower, like a Medic's Uber, so Wspr can use them on the right tower. Ones aimed at the enemies need no teaching.",
-		"Just use it once by hand on any tower: Wspr sees how it's sent. Or open the tower on the Abilities tab, press Learn next to an ability that's switched on, and use it then.")
+		"Just use it once by hand on any tower: Wspr sees how it's sent. Or open the tower on the Setup tab, press Learn next to an ability that's switched on, and use it then.")
 	App.TeachAim = st
-	U.Button(slot, "Open Abilities", "ghost", function() App.Go("Abilities") end, nil, 1)
+	U.Button(slot, "Open Setup", "ghost", function() App.Go("Setup") end, nil, 1)
 end
 
 --// ==========================================================
---// PAGE: TARGETING (which enemies each tower goes for)
+--// TARGETING on a tower's card (which enemies it goes for)
 --// ==========================================================
-App.PG = App.ScrollPage("Targeting", "Targeting", "Pick a tower and what it goes for. Wspr sets it on every one you place.")
-do
-	local hero = U.Panel(App.PG.Scroll, 1, 10)
-	App.OptionSwitch(hero, "Set targeting automatically", "A second after a tower is placed it goes on what you picked for it. Change one by hand in the game and Wspr leaves that one alone.", "AimAuto", 1, function() App.TGDraw() end)
-	App.TGCount = U.Text({ Parent = hero, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
-	local p = U.Panel(App.PG.Scroll, 2, 10)
-	U.Section(p, "Your towers", 0, nil, "The choices come from the game, so a tower with its own kinds of targeting shows those. As it is: Wspr doesn't touch it. One by one: put a single tower on something else, for this match. A guide with auto upgrade on sets the targeting of its own towers, and auto-replace gives a tower that died its targeting back.")
-	App.TGList = U.Frame({ Parent = p, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
-	U.List(Enum.FillDirection.Vertical, 8).Parent = App.TGList
-	App.TGRows, App.TGOpen, App.TGSig = {}, {}, nil
-end
-function App.TGDraw()
-	App.TGSig = nil
-	pcall(App.PageUpdate.Targeting)
-end
+App.TGOpen = {}   -- the towers with "One by one" open
 -- the choices as buttons: first the "nothing" one, then the tower's own list
 function App.TGChips(parent, order, name, none, cur, pick, hand)
 	local items = { { none, cur == nil and not hand, function() pick(nil) end } }   -- hand: it's on what you (or the guide) set, no button is lit
@@ -11498,162 +11596,104 @@ function App.TGPlaced(name)
 	end)
 	return out
 end
-function App.TGRender(types)
-	for _, c in ipairs(App.TGList:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
-	App.TGRows = {}
-	if #types == 0 then
-		U.Empty(App.TGList, "No towers yet", "Your equipped towers show here once a match has started.", 1, 92)
-		return
+function App.SU.Targeting(c, parent, order, name)
+	local k = AR.Key(name)
+	local pick = AB.TG.Picks()[k]
+	local placed = App.TGPlaced(name)
+	local r = App.SU.Block(parent, order, 8)
+	local top = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = 1 })
+	c.Top.Targeting = top
+	U.Text({ Parent = top, Text = "Targeting", Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Size = UDim2.new(1, -230, 0, 17) })
+	U.Help(top, "The choices come from the game, so a tower with its own kinds of targeting shows those. As it is: Wspr doesn't touch it. One by one: put a single tower on something else, for this match. A guide with auto upgrade sets targeting too: while it runs, its choice counts for the towers it placed.", { Position = UDim2.fromOffset(U.TextWidth("Targeting", 13, T.Bold) + 8, 0) }, "Targeting")
+	local sub = U.Text({ Parent = top, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(0, 19), Size = UDim2.new(1, 0, 0, 15) })
+	local right = U.Frame({ Parent = top, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(220, 30) })
+	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+	local again = U.Button(right, "Set again", "ghost", function()
+		AB.TG.Set(name, (AB.TG.Picks()[k] or {}).To)
+		App.SU.Draw(k)
+		App.Flash("Every " .. name .. " goes back on what you picked", T.Good)
+	end, 84, 1)
+	again.Visible = false
+	if #placed > 0 then
+		U.Button(right, App.TGOpen[k] and "Fold up" or "One by one", "ghost", function()
+			App.TGOpen[k] = not App.TGOpen[k] or nil
+			App.SU.Draw(k)
+		end, 96, 2)
+		sub.Size = UDim2.new(1, -230, 0, 15)
 	end
-	for i, name in ipairs(types) do
-		local k = AR.Key(name)
-		local pick = AB.TG.Picks()[k]
-		local placed = App.TGPlaced(name)
-		local r = U.Frame({ Parent = App.TGList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = i })
-		U.Corner(10).Parent = r
-		U.Pad(10, 12, 10, 12).Parent = r
-		U.List(Enum.FillDirection.Vertical, 8).Parent = r
-		U.HoverBorder(r)
-		local top = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 36), LayoutOrder = 1 })
-		App.TowerIcon(top, name, 34, { Position = UDim2.fromOffset(0, 1) }, #placed == 0)
-		U.Text({ Parent = top, Text = name, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(44, 1), Size = UDim2.new(1, -270, 0, 17) })
-		local sub = U.Text({ Parent = top, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(44, 19), Size = UDim2.new(1, -44, 0, 15) })
-		local right = U.Frame({ Parent = top, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(220, 30) })
-		U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
-		local again = U.Button(right, "Set again", "ghost", function()
-			AB.TG.Set(name, (AB.TG.Picks()[k] or {}).To)
-			App.TGDraw()
-			App.Flash("Every " .. name .. " goes back on what you picked", T.Good)
-		end, 84, 1)
-		again.Visible = false
-		if #placed > 0 then
-			U.Button(right, App.TGOpen[k] and "Fold up" or "One by one", "ghost", function()
-				App.TGOpen[k] = not App.TGOpen[k] or nil
-				App.TGDraw()
-			end, 96, 2)
-			sub.Size = UDim2.new(1, -270, 0, 15)
-		end
-		App.TGChips(r, 2, name, "As it is", pick and pick.To, function(to)
-			AB.TG.Set(name, to)
-			App.TGDraw()
-			App.Flash(to and (name .. " goes for: " .. SR.Spaced(to) .. (Cfg.AimAuto and "" or ". Switch it on at the top")) or (name .. ": Wspr leaves its targeting alone"), to and T.Good or T.Sub)
-		end)
-		local row = { Name = name, Sub = sub, Again = again, Ones = {} }
-		table.insert(App.TGRows, row)
-		if App.TGOpen[k] then
-			for j, e in ipairs(placed) do
-				local h = tostring(e.Hash)
-				local o = U.Frame({ Parent = r, BackgroundColor3 = T.White, BackgroundTransparency = 0.96, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 10 + j })
-				U.Corner(8).Parent = o
-				U.Pad(8, 10, 8, 10).Parent = o
-				U.List(Enum.FillDirection.Vertical, 6).Parent = o
-				local head = U.Frame({ Parent = o, Size = UDim2.new(1, 0, 0, 26), LayoutOrder = 1 })
-				local line = U.Text({ Parent = head, Text = "", Font = T.Font, TextSize = 12, TextColor3 = T.Text, Size = UDim2.new(1, -90, 1, 0) })
-				local show = U.Button(head, "Show me", "ghost", function()
-					local now = AR.FindByHash(h)
-					if now and now.M then App.Focus(now.M) end
-				end, 82)
-				show.AnchorPoint, show.Position, show.Size = Vector2.new(1, 0), UDim2.new(1, 0, 0, 0), UDim2.fromOffset(82, 26)
-				App.TGChips(o, 2, name, "Like the rest", AB.TG.One[h], function(to)
-					AB.TG.SetOne(h, to)
-					App.TGDraw()
-					App.Flash(name .. " #" .. j .. (to and (" goes for: " .. SR.Spaced(to) .. " (this match)") or " is like the rest again"), T.Good)
-				end, AB.TG.Hand[h])
-				table.insert(row.Ones, { H = h, J = j, Line = line })
-			end
+	App.TGChips(r, 2, name, "As it is", pick and pick.To, function(to)
+		AB.TG.Set(name, to)
+		App.SU.Draw(k)
+		App.Flash(to and (name .. " goes for: " .. SR.Spaced(to) .. (Cfg.AimAuto and "" or ". Switch Targeting on at the top")) or (name .. ": Wspr leaves its targeting alone"), to and T.Good or T.Sub)
+	end)
+	local row = { Name = name, Sub = sub, Again = again, Ones = {} }
+	c.TG = row
+	if App.TGOpen[k] then
+		for j, e in ipairs(placed) do
+			local h = tostring(e.Hash)
+			local o = U.Frame({ Parent = r, BackgroundColor3 = T.White, BackgroundTransparency = 0.96, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 10 + j })
+			U.Corner(8).Parent = o
+			U.Pad(8, 10, 8, 10).Parent = o
+			U.List(Enum.FillDirection.Vertical, 6).Parent = o
+			local head = U.Frame({ Parent = o, Size = UDim2.new(1, 0, 0, 26), LayoutOrder = 1 })
+			local line = U.Text({ Parent = head, Text = "", Font = T.Font, TextSize = 12, TextColor3 = T.Text, Size = UDim2.new(1, -90, 1, 0) })
+			local show = U.Button(head, "Show me", "ghost", function()
+				local now = AR.FindByHash(h)
+				if now and now.M then App.Focus(now.M) end
+			end, 82)
+			show.AnchorPoint, show.Position, show.Size = Vector2.new(1, 0), UDim2.new(1, 0, 0, 0), UDim2.fromOffset(82, 26)
+			App.TGChips(o, 2, name, "Like the rest", AB.TG.One[h], function(to)
+				AB.TG.SetOne(h, to)
+				App.SU.Draw(k)
+				App.Flash(name .. " #" .. j .. (to and (" goes for: " .. SR.Spaced(to) .. " (this match)") or " is like the rest again"), T.Good)
+			end, AB.TG.Hand[h])
+			table.insert(row.Ones, { H = h, J = j, Line = line })
 		end
 	end
 end
-App.PageUpdate.Targeting = function()
-	local types = App.UQGroupTypes()
-	local keys = {}
-	for _, n in ipairs(types) do
-		local placed, p = App.TGPlaced(n), AB.TG.Picks()[AR.Key(n)]
-		local s = n .. ":" .. tostring(p and p.To) .. ":" .. #AB.TG.Choices(n) .. ":" .. (#placed > 0 and "y" or "")
-		if App.TGOpen[AR.Key(n)] then for _, e in ipairs(placed) do s = s .. "," .. tostring(e.Hash) .. tostring(AB.TG.One[tostring(e.Hash)]) .. (AB.TG.Hand[tostring(e.Hash)] and "h" or "") end end
-		table.insert(keys, s)
+-- how the towers of this kind are doing with it
+function App.TGPaint(r)
+	local placed, p = App.TGPlaced(r.Name), AB.TG.Picks()[AR.Key(r.Name)]
+	local n = { on = 0, wait = 0, no = 0, hand = 0, guide = 0, one = 0, none = 0 }
+	for _, e in ipairs(placed) do
+		local h = tostring(e.Hash)
+		local d = AB.TG.Done[h]
+		if AB.TG.Hand[h] == "guide" then n.guide += 1 elseif AB.TG.Hand[h] then n.hand += 1
+		elseif AB.TG.One[h] then n.one += 1
+		elseif d and d.Ok == "none" then n.none += 1
+		elseif d and d.Ok == "no" then n.no += 1 elseif d and d.Ok then n.on += 1 else n.wait += 1 end
 	end
-	local sig = table.concat(keys, "|")
-	if sig ~= App.TGSig then
-		App.TGSig = sig
-		App.TGRender(types)
+	local bits = { #placed > 0 and (#placed .. " placed") or "not placed yet" }
+	if p then
+		if #placed == 0 then table.insert(bits, "goes on " .. SR.Spaced(p.To) .. " when you place it") end
+		if n.on > 0 then table.insert(bits, n.on .. " on " .. SR.Spaced(p.To)) end
+		if n.wait > 0 then table.insert(bits, n.wait .. (Cfg.AimAuto and " being set" or " waiting: targeting is switched off")) end
+		if n.no > 0 then table.insert(bits, n.no .. " didn't take it") end
+		if n.none > 0 then table.insert(bits, "it can't go on " .. SR.Spaced(p.To)) end
 	end
-	for _, r in ipairs(App.TGRows) do
-		local placed, p = App.TGPlaced(r.Name), AB.TG.Picks()[AR.Key(r.Name)]
-		local n = { on = 0, wait = 0, no = 0, hand = 0, guide = 0, one = 0, none = 0 }
-		for _, e in ipairs(placed) do
-			local h = tostring(e.Hash)
-			local d = AB.TG.Done[h]
-			if AB.TG.Hand[h] == "guide" then n.guide += 1 elseif AB.TG.Hand[h] then n.hand += 1
-			elseif AB.TG.One[h] then n.one += 1
-			elseif d and d.Ok == "none" then n.none += 1
-			elseif d and d.Ok == "no" then n.no += 1 elseif d and d.Ok then n.on += 1 else n.wait += 1 end
-		end
-		local bits = { #placed > 0 and (#placed .. " placed") or "not placed yet" }
-		if p then
-			if #placed == 0 then table.insert(bits, "goes on " .. SR.Spaced(p.To) .. " when you place it") end
-			if n.on > 0 then table.insert(bits, n.on .. " on " .. SR.Spaced(p.To)) end
-			if n.wait > 0 then table.insert(bits, n.wait .. (Cfg.AimAuto and " being set" or " waiting for the switch at the top")) end
-			if n.no > 0 then table.insert(bits, n.no .. " didn't take it") end
-			if n.none > 0 then table.insert(bits, "it can't go on " .. SR.Spaced(p.To)) end
-		end
-		if n.one > 0 then table.insert(bits, n.one .. " with its own pick") end
-		if n.guide > 0 then table.insert(bits, n.guide .. " set by the guide") end
-		if n.hand > 0 then table.insert(bits, n.hand .. " changed by you") end
-		local txt = table.concat(bits, "  ·  ")
-		if r.Sub.Text ~= txt then r.Sub.Text = txt end
-		r.Again.Visible = p ~= nil and n.hand + n.no > 0
-		for _, o in ipairs(r.Ones) do
-			local e = AR.FindByHash(o.H)
-			local now = e and AB.TG.Now(e)
-			local hand = AB.TG.Hand[o.H]
-			local t2 = "#" .. o.J .. (e and ("  ·  level " .. App.LevelText(e.Level)) or "") .. (now and ("  ·  on " .. now) or "") .. (hand == "guide" and "  ·  set by the guide" or (hand and "  ·  changed by you" or ""))
-			if o.Line.Text ~= t2 then o.Line.Text = t2 end
-		end
+	if n.one > 0 then table.insert(bits, n.one .. " with its own pick") end
+	if n.guide > 0 then table.insert(bits, n.guide .. " set by the guide") end
+	if n.hand > 0 then table.insert(bits, n.hand .. " changed by you") end
+	local txt = table.concat(bits, "  ·  ")
+	if r.Sub.Text ~= txt then r.Sub.Text = txt end
+	r.Again.Visible = p ~= nil and n.hand + n.no > 0
+	for _, o in ipairs(r.Ones) do
+		local e = AR.FindByHash(o.H)
+		local now = e and AB.TG.Now(e)
+		local hand = AB.TG.Hand[o.H]
+		local t2 = "#" .. o.J .. (e and ("  ·  level " .. App.LevelText(e.Level)) or "") .. (now and ("  ·  on " .. now) or "") .. (hand == "guide" and "  ·  set by the guide" or (hand and "  ·  changed by you" or ""))
+		if o.Line.Text ~= t2 then o.Line.Text = t2 end
 	end
-	local set = 0
-	for _ in pairs(AB.TG.Picks()) do set += 1 end
-	App.TGCount.Text = (set > 0 and (U.Plural(set, "kind of tower", "kinds of tower") .. " with a pick") or "Nothing picked yet: choose what a tower goes for below")
-		.. (AB.TG.N > 0 and ("  ·  " .. U.Plural(AB.TG.N, "tower") .. " set this session") or "")
 end
 
 --// ==========================================================
---// PAGE: UPGRADES (the upgrade queue)
+--// UPGRADES: the queue, and the goals on a tower's card
 --// ==========================================================
-App.PUQ = App.ScrollPage("Upgrades", "Upgrade queue", "Upgrades bought as soon as you can afford them.")
-do
-	local sc = App.PUQ.Scroll
-	local hero = U.Panel(sc, 1, 10)
-	local _, slot = U.OptionRow(hero, "Buy queued upgrades", "Top of the list first, one level at a time. Replacing dead towers always goes first.", 1, 44)
-	App.BindSwitch("UpgradeQueue", (U.Switch(slot, Cfg.UpgradeQueue, function(v) App.SetOption("UpgradeQueue", v, true) end)))
-	App.UQCount = U.Text({ Parent = hero, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
-	local list = U.Panel(sc, 2, 4)
-	local _, qslot = U.Section(list, "Queue", 0, true, "Open one of your towers on the My towers tab, pick the level you want on each path under Upgrade queue, then press Add to queue. A tower that's sold or dies leaves the queue. A tower you add yourself keeps your levels for the match, even after it's done: no group takes it.")
-	U.Button(qslot, "Clear", "ghost", function()
-		if #UQ.List == 0 then return end
-		local n = #UQ.List
-		for _, q in ipairs(UQ.List) do if q.Group then UQ.GroupSkip[tostring(q.Hash)] = true end end
-		UQ.List = {}
-		App.QTarget = nil
-		App.SelSig = nil
-		App.Flash("Cleared the upgrade queue (" .. U.Plural(n, "tower") .. ")", T.Sub)
-	end, nil, 1)
-	App.UQList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
-	U.List(Enum.FillDirection.Vertical, 4).Parent = App.UQList
-	App.UQRows, App.UQSig = {}, nil
-	-- by tower type
-	local gp = U.Panel(sc, 3, 6)
-	local gpSec = U.Section(gp, "Upgrade by tower type", 0, nil, "Set the levels for a tower type and switch it on: every one of your towers of that type below those levels is queued, towers you place later too. Press Split to send some of them to another path, e.g. 1 Oil Derrick to 4-0 and All the rest to 0-4: towers join in the order you place them and keep their group. Saved for your next matches.")
-	U.SectionFilter(gpSec, "Upgrade by tower type", true, function(q) App.Filters.Types = q U.FilterRows(App.UQGroupList, q) end)
-	App.UQGroupList = U.Frame({ Parent = gp, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
-	U.List(Enum.FillDirection.Vertical, 4).Parent = App.UQGroupList
-	App.UQGroupRows, App.UQGroupSig = {}, nil
-end
 function App.RenderUpgradeQueue()
 	for _, x in ipairs(App.UQRows) do x.Row:Destroy() end
 	App.UQRows = {}
 	if #UQ.List == 0 then
-		local f = U.Empty(App.UQList, "Nothing queued", "Open a tower on the My towers tab and add it from there.", 1, 92)
+		local f = U.Empty(App.UQList, "Nothing queued", "Set a goal on a tower's card on the Setup tab.", 1, 92)
 		table.insert(App.UQRows, { Row = f })
 		return
 	end
@@ -11672,7 +11712,7 @@ function App.RenderUpgradeQueue()
 			local _, at = UQ.Find(h)
 			if at then UQ.Move(at, d) end
 			App.UQSig = nil
-			pcall(App.PageUpdate.Upgrades)
+			pcall(App.PageUpdate.Queue)
 		end
 		if i > 1 then U.Button(right, "Up", "ghost", function() moveBy(-1) end, 40, 1) end
 		if i < #UQ.List then U.Button(right, "Down", "ghost", function() moveBy(1) end, 52, 2) end
@@ -11682,7 +11722,7 @@ function App.RenderUpgradeQueue()
 			UQ.Remove(h)
 			App.SelSig = nil
 			App.UQSig = nil
-			pcall(App.PageUpdate.Upgrades)
+			pcall(App.PageUpdate.Queue)
 		end, 70, 3)
 		table.insert(App.UQRows, { Row = r, Sub = sub, Q = q, Strip = strip })
 	end
@@ -11754,179 +11794,132 @@ function App.LevelStepper(parent, p, arr, order, changed)
 	show()
 	return box
 end
-function App.RenderUQGroups()
-	for _, x in ipairs(App.UQGroupRows) do x.Row:Destroy() end
-	App.UQGroupRows = {}
-	local types = App.UQGroupTypes()
-	if #types == 0 then
-		local f = U.Empty(App.UQGroupList, "No tower types yet", "Your loadout shows here once Wspr has found it.", 1, 92)
-		table.insert(App.UQGroupRows, { Row = f })
-		return
-	end
-	local order = 0
-	for _, name in ipairs(types) do
-		local list = UQ.TypeGroups(name)
-		if #list == 0 then list = { { Id = AR.Key(name), G = nil } } end   -- not saved yet
-		local have = App.UQTypeLevels(name)
-		for k, x in ipairs(list) do
-			order += 1
-			local id, g = x.Id, x.G
-			local paths = (have and #have) or (g and #g.Target > 0 and #g.Target) or 2
-			local target, first = {}, {}
+-- the goals on a tower's card: one block, or one for each group after Split
+function App.SU.Upgrades(c, parent, order, name)
+	local list = UQ.TypeGroups(name)
+	if #list == 0 then list = { { Id = AR.Key(name), G = nil } } end   -- not saved yet
+	local have = App.UQTypeLevels(name)
+	for k, x in ipairs(list) do
+		local id, g = x.Id, x.G
+		local paths = (have and #have) or (g and #g.Target > 0 and #g.Target) or 2
+		local target, first = {}, {}
+		for p = 1, paths do
+			target[p] = (g and tonumber(g.Target[p])) or (#list == 1 and have and have[p]) or 0
+			first[p] = (g and type(g.First) == "table" and tonumber(g.First[p])) or 0
+		end
+		local count = tonumber(g and g.Count) or 0   -- 0: all the rest
+		local W = math.max(44 + paths * 104 + 48, 300)   -- label, steppers, switch
+		local r = U.Frame({ Parent = parent, BackgroundColor3 = T.White, BackgroundTransparency = 0.96, Size = UDim2.new(1, 0, 0, 102), LayoutOrder = order + k })
+		U.Corner(8).Parent = r
+		if k == 1 then c.Top.Upgrades = r end
+		local title = "Upgrades" .. (#list > 1 and ("  ·  group " .. k) or "")
+		U.Text({ Parent = r, Text = title, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(10, 8), Size = UDim2.new(1, -24 - W, 0, 17) })
+		if k == 1 then U.Help(r, "Pick the levels and switch it on: every one of these towers below those levels is queued, ones you place later too. First: a step all of them reach before any goes past it. Press Split to send some of them to another path, e.g. 1 Oil Derrick to 4-0 and All the rest to 0-4: towers join in the order you place them and keep their group. Saved for your next matches.", { Position = UDim2.fromOffset(U.TextWidth(title, 13, T.Bold) + 18, 8) }, "Upgrades") end
+		local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(10, 27), Size = UDim2.new(1, -24 - W, 0, 15) })
+		local hint = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Position = UDim2.fromOffset(10, 46), Size = UDim2.new(1, -24 - W, 0, 50), TextWrapped = true, TextTruncate = Enum.TextTruncate.None, TextYAlignment = Enum.TextYAlignment.Top })
+		local function copy(a) local t = {} for p = 1, paths do t[p] = a[p] end return t end
+		local function showHint()
+			local any, differs = false, false
 			for p = 1, paths do
-				target[p] = (g and tonumber(g.Target[p])) or (#list == 1 and have and have[p]) or 0
-				first[p] = (g and type(g.First) == "table" and tonumber(g.First[p])) or 0
+				if math.min(first[p], target[p]) > 0 then any = true end
+				if math.min(first[p], target[p]) ~= target[p] then differs = true end
 			end
-			local count = tonumber(g and g.Count) or 0   -- 0: all the rest
-			local W = math.max(44 + paths * 104 + 48, 300)   -- label, steppers, switch
-			local r = U.Frame({ Parent = App.UQGroupList, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 96), LayoutOrder = order })
-			r:SetAttribute("WsprFilter", name)
-			U.Corner(10).Parent = r
-			local setStrip = App.RowStrip(r, g ~= nil and g.On == true, 7, 28, 6)
-			App.TowerIcon(r, name, 28, { Position = UDim2.fromOffset(14, 6) })
-			U.Text({ Parent = r, Text = name .. (#list > 1 and ("  ·  group " .. k) or ""), Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(52, 5), Size = UDim2.new(1, -64 - W, 0, 16) })
-			local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(52, 21), Size = UDim2.new(1, -64 - W, 0, 14) })
-			local hint = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Position = UDim2.fromOffset(52, 40), Size = UDim2.new(1, -64 - W, 0, 52), TextWrapped = true, TextTruncate = Enum.TextTruncate.None, TextYAlignment = Enum.TextYAlignment.Top })
-			local function copy(a) local t = {} for p = 1, paths do t[p] = a[p] end return t end
-			local function showHint()
-				local any, differs = false, false
-				for p = 1, paths do
-					if math.min(first[p], target[p]) > 0 then any = true end
-					if math.min(first[p], target[p]) ~= target[p] then differs = true end
-				end
-				local who
-				if count > 0 then
-					who = "Takes the first " .. U.Plural(count, name) .. " you place."
-				elseif #list > 1 then
-					who = "Takes every " .. name .. " the other groups don't."
-				else
-					who = "Takes every " .. name .. ". Press Split to send some to another path."
-				end
-				hint.Text = who .. ((any and differs) and " All of them reach First before any goes past it." or " First is optional.")
+			local who
+			if count > 0 then
+				who = "Takes the first " .. U.Plural(count, name) .. " you place."
+			elseif #list > 1 then
+				who = "Takes every " .. name .. " the other groups don't."
+			else
+				who = "Takes every " .. name .. ". Press Split to send some to another path."
 			end
-			local function save()
-				UQ.SetGroup(id, name, copy(target), nil, copy(first))
-				App.UQSig = nil
-				showHint()
-			end
-			-- goal row
-			local top = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 3), Size = UDim2.fromOffset(W, 30) })
-			U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = top
-			U.Text({ Parent = top, Text = "Goal", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(36, 30), LayoutOrder = 0 })
-			for p = 1, paths do App.LevelStepper(top, p, target, p, save) end
-			local swHolder = U.Frame({ Parent = top, Size = UDim2.fromOffset(40, 22), LayoutOrder = 10 })
-			U.Switch(swHolder, g ~= nil and g.On, function(v)
-				local ng = UQ.SetGroup(id, name, copy(target), v, copy(first))
-				App.UQSig = nil
-				setStrip(v and true or false)
-				if v and not UQ.GroupWants(ng) then
-					App.Flash("Pick a goal above 0 for " .. name .. " first", T.Warn)
-				elseif v then
-					local f = UQ.GroupFirst(ng)
-					App.Flash((count > 0 and ("The first " .. U.Plural(count, name)) or ("Every " .. name)) .. (f and (" goes to " .. UQ.Text(f) .. ", then to ") or " goes up to ") .. UQ.Text(target), T.Good)
-				else
-					App.Flash(name .. ": upgrade by type is off", T.Sub)
-				end
-			end)
-			-- first-step row
-			local bottom = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 33), Size = UDim2.fromOffset(W, 30) })
-			U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = bottom
-			U.Text({ Parent = bottom, Text = "First", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(36, 30), LayoutOrder = 0 })
-			for p = 1, paths do App.LevelStepper(bottom, p, first, p, save) end
-			U.Frame({ Parent = bottom, Size = UDim2.fromOffset(40, 22), LayoutOrder = 10 })   -- lines up with the switch above
-			-- How many, Split, Remove
-			local third = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 63), Size = UDim2.fromOffset(W, 30) })
-			U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = third
-			U.Text({ Parent = third, Text = "How many", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(math.ceil(U.TextWidth("How many", 12, T.Font)) + 4, 30), LayoutOrder = 0 })
-			local val
-			local function showCount()
-				val.Text = count > 0 and tostring(count) or "All"
-				val.TextColor3 = count > 0 and T.AccentHi or T.Sub
-			end
-			local function saveCount()
-				UQ.SetGroup(id, name, copy(target), nil, copy(first), count > 0 and count or false)
-				App.UQSig = nil
-				showCount()
-				showHint()
-			end
-			-- below 1 is "All" (all the rest)
-			U.Button(third, "-", nil, function() if count > 0 then count -= 1 saveCount() end end, 24, 1)
-			val = U.Text({ Parent = third, Text = "", Font = T.Bold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(28, 30), LayoutOrder = 2 })
-			U.Button(third, "+", nil, function() if count < UQ.COUNT_MAX then count += 1 saveCount() end end, 24, 3)
-			showCount()
-			U.Button(third, "Split", "ghost", function()
-				save()
-				local nid = UQ.AddSplit(name)
-				App.UQGroupSig = nil
-				pcall(App.PageUpdate.Upgrades)
-				App.Flash("Added group " .. UQ.GroupNum(nid) .. " for " .. name .. ": set its goal and How many, then switch it on", T.Good)
-			end, 50, 4)
-			if #list > 1 then
-				U.Button(third, "Remove", "danger", function()
-					UQ.RemoveGroup(id)
-					App.UQGroupSig = nil
-					App.UQSig = nil
-					pcall(App.PageUpdate.Upgrades)
-					App.Flash("Removed " .. name .. " group " .. k, T.Sub)
-				end, 64, 5)
-			end
+			hint.Text = who .. ((any and differs) and " All of them reach First before any goes past it." or " First is optional.")
+		end
+		local function save()
+			UQ.SetGroup(id, name, copy(target), nil, copy(first))
+			App.UQSig = nil
 			showHint()
-			table.insert(App.UQGroupRows, { Row = r, Sub = sub, Name = name, Id = id })
 		end
-	end
-	U.FilterRows(App.UQGroupList, App.Filters.Types)
-end
-App.PageUpdate.Upgrades = function()
-	-- tower types and their groups (rebuilt only when the list, the groups or the number of paths changes)
-	local gkeys = {}
-	for _, n in ipairs(App.UQGroupTypes()) do
-		local have = App.UQTypeLevels(n)
-		local ids = {}
-		for _, x in ipairs(UQ.TypeGroups(n)) do table.insert(ids, x.Id) end
-		table.insert(gkeys, AR.Key(n) .. ":" .. tostring(have and #have or 0) .. ":" .. table.concat(ids, ","))
-	end
-	local gsig = table.concat(gkeys, "|")
-	if gsig ~= App.UQGroupSig then
-		App.UQGroupSig = gsig
-		App.RenderUQGroups()
-	end
-	for _, x in ipairs(App.UQGroupRows) do
-		if x.Sub and x.Id then
-			local g = UQ.Groups()[x.Id]
-			local placed, queued = UQ.GroupCounts(x.Id)
-			local state = "off"
-			if g and g.On then
-				if not UQ.GroupWants(g) then
-					state = "on  ·  pick a goal"
-				else
-					local _, there, count, first = UQ.GroupNow(x.Id, g)
-					if first and there < count then
-						state = string.format("first step: %d of %d at %s", there, count, UQ.Text(first))
-					else
-						state = "on  ·  up to " .. UQ.Text(g.Target)
-					end
-				end
+		-- goal row
+		local top = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 6), Size = UDim2.fromOffset(W, 30) })
+		U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = top
+		U.Text({ Parent = top, Text = "Goal", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(36, 30), LayoutOrder = 0 })
+		for p = 1, paths do App.LevelStepper(top, p, target, p, save) end
+		local swHolder = U.Frame({ Parent = top, Size = UDim2.fromOffset(40, 22), LayoutOrder = 10 })
+		U.Switch(swHolder, g ~= nil and g.On, function(v)
+			local ng = UQ.SetGroup(id, name, copy(target), v, copy(first))
+			App.UQSig = nil
+			if v and not UQ.GroupWants(ng) then
+				App.Flash("Pick a goal above 0 for " .. name .. " first", T.Warn)
+			elseif v then
+				local f = UQ.GroupFirst(ng)
+				App.Flash((count > 0 and ("The first " .. U.Plural(count, name)) or ("Every " .. name)) .. (f and (" goes to " .. UQ.Text(f) .. ", then to ") or " goes up to ") .. UQ.Text(target), T.Good)
+			else
+				App.Flash(name .. ": Wspr doesn't upgrade it", T.Sub)
 			end
-			local cap = tonumber(g and g.Count)
-			x.Sub.Text = string.format("%s  ·  %s  ·  %s", cap and (placed .. " of " .. cap .. " in it") or (placed .. " in it"), queued .. " queued", state)
+		end)
+		-- first-step row
+		local bottom = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 36), Size = UDim2.fromOffset(W, 30) })
+		U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = bottom
+		U.Text({ Parent = bottom, Text = "First", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(36, 30), LayoutOrder = 0 })
+		for p = 1, paths do App.LevelStepper(bottom, p, first, p, save) end
+		U.Frame({ Parent = bottom, Size = UDim2.fromOffset(40, 22), LayoutOrder = 10 })   -- lines up with the switch above
+		-- How many, Split, Remove
+		local third = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 66), Size = UDim2.fromOffset(W, 30) })
+		U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = third
+		U.Text({ Parent = third, Text = "How many", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(math.ceil(U.TextWidth("How many", 12, T.Font)) + 4, 30), LayoutOrder = 0 })
+		local val
+		local function showCount()
+			val.Text = count > 0 and tostring(count) or "All"
+			val.TextColor3 = count > 0 and T.AccentHi or T.Sub
+		end
+		local function saveCount()
+			UQ.SetGroup(id, name, copy(target), nil, copy(first), count > 0 and count or false)
+			App.UQSig = nil
+			showCount()
+			showHint()
+		end
+		-- below 1 is "All" (all the rest)
+		U.Button(third, "-", nil, function() if count > 0 then count -= 1 saveCount() end end, 24, 1)
+		val = U.Text({ Parent = third, Text = "", Font = T.Bold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(28, 30), LayoutOrder = 2 })
+		U.Button(third, "+", nil, function() if count < UQ.COUNT_MAX then count += 1 saveCount() end end, 24, 3)
+		showCount()
+		U.Button(third, "Split", "ghost", function()
+			save()
+			local nid = UQ.AddSplit(name)
+			App.SU.Draw(c.K)
+			App.Flash("Added group " .. UQ.GroupNum(nid) .. " for " .. name .. ": set its goal and How many, then switch it on", T.Good)
+		end, 50, 4)
+		if #list > 1 then
+			U.Button(third, "Remove", "danger", function()
+				UQ.RemoveGroup(id)
+				App.UQSig = nil
+				App.SU.Draw(c.K)
+				App.Flash("Removed " .. name .. " group " .. k, T.Sub)
+			end, 64, 5)
+		end
+		showHint()
+		table.insert(c.UQ, { Row = r, Sub = sub, Id = id })
+	end
+end
+function App.SU.UpgradeLine(id)
+	local g = UQ.Groups()[id]
+	local placed, queued = UQ.GroupCounts(id)
+	if not (g and g.On) then return "Off  ·  pick a goal, then switch it on" end
+	local state = "on"
+	if g and g.On then
+		if not UQ.GroupWants(g) then
+			state = "on  ·  pick a goal"
+		else
+			local _, there, count, first = UQ.GroupNow(id, g)
+			if first and there < count then
+				state = string.format("first step: %d of %d at %s", there, count, UQ.Text(first))
+			else
+				state = "on  ·  up to " .. UQ.Text(g.Target)
+			end
 		end
 	end
-	local keys = {}
-	for _, q in ipairs(UQ.List) do table.insert(keys, tostring(q.Hash)) end
-	local sig = table.concat(keys, "|")
-	if sig ~= App.UQSig then
-		App.UQSig = sig
-		App.RenderUpgradeQueue()
-	end
-	for _, x in ipairs(App.UQRows) do
-		local q = x.Q
-		if q and x.Sub then
-			local cur = AR.FindByHash(q.Hash)
-			x.Sub.Text = string.format("%s  →  %s  ·  %s", cur and App.LevelText(cur.Level) or "?", UQ.Text(q.Target), Cfg.UpgradeQueue and (q.Why or "waiting") or "paused")
-			if x.Strip then x.Strip(Cfg.UpgradeQueue and true or false) end
-		end
-	end
-	App.UQCount.Text = U.Plural(UQ.Bought, "level") .. " bought from the queue this match" .. (Cfg.UpgradeQueue and "" or "  ·  paused")
+	local cap = tonumber(g and g.Count)
+	return state .. (cap and ("  ·  " .. placed .. " of " .. cap .. " in it") or "") .. (queued > 0 and ("  ·  " .. queued .. " queued") or "")
 end
 
 --// ==========================================================
@@ -16223,7 +16216,14 @@ do
 	U.Text({ Parent = vs, Text = "A wave is the number on your screen when the skip vote comes up. If votes don't go through, press the game's skip button once yourself and Wspr learns how.",
 		Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 6 })
 
-	local wg = U.Panel(sc, 4, 8)
+	-- leaving the match (a red button: not at the top)
+	local mt = U.Panel(sc, 5, 10)
+	U.Section(mt, "The lobby", 0)
+	local _, lslot = U.OptionRow(mt, "Back to the lobby", "Leave this match and go to the TDX lobby. Wspr starts again there.", 1, 140)
+	App.LobbyBtn = U.Button(lslot, "Go to lobby", "danger", function(btn) App.BackToLobby(btn) end, 130)
+	App.OptionSwitch(mt, "Back to lobby after the match", "When the match ends (Victory, Defeat or Game over on screen), saves the battle log and presses RETURN TO LOBBY 5s later. With auto join on, the next match is joined from there.", "AutoLobby", 2)
+
+	local wg = U.Panel(sc, 6, 8)
 	local _, slot = U.Section(wg, "Wave source", 0, true)
 	U.Button(slot, "Automatic", nil, function()
 		Cfg.WaveSource = false
@@ -16239,7 +16239,7 @@ do
 	App.WaveRows = {}
 
 	-- cash goals: "tell me when I can afford X"
-	local cg = U.Panel(sc, 3, 8)
+	local cg = U.Panel(sc, 4, 8)
 	U.Section(cg, "Cash goals", 0)
 	U.Text({ Parent = cg, Text = "Wspr tells you the moment you can afford it, even while the window is hidden.", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 	local addRow = U.Frame({ Parent = cg, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 2 })
@@ -16795,7 +16795,7 @@ function Prof.Apply(data)
 	VS.Done = {}
 	UQ.GroupSkip = {}
 	pcall(UQ.SyncGroups)
-	App.ABSig, App.ABarSig, App.TGSig, App.ARChooseSig, App.LoadoutCountSig, App.UQGroupSig, App.SelSig = nil, nil, nil, nil, nil, nil, nil
+	App.SU.Stale, App.ABarSig, App.UQSig, App.SelSig = true, nil, nil, nil
 	AB.TG.Done, AB.SpotBad, AB.SpotFails, AB.SpotArea = {}, {}, {}, {}
 	Reg.Dirty = true
 end
@@ -17045,7 +17045,8 @@ end
 --// ==========================================================
 --// PAGE: SETTINGS
 --// ==========================================================
-App.PS = App.ScrollPage("Settings", "Settings", "Saved automatically.")
+App.PS = App.ScrollPage("Settings", "Settings", "Click a section to open it. Everything is saved automatically.")
+App.PS.Scroll:FindFirstChildOfClass("UIListLayout").Padding = UDim.new(0, 8)   -- all the sections on one screen
 -- the status card's parts, in order, and how see-through it can be
 App.HUD_ROWS = { { "Numbers", "Wave, cash, towers" }, { "Replace", "Auto-replace" }, { "Ability", "Auto-ability" }, { "Record", "Recording" }, { "Skip", "Auto skip" }, { "Hint", "Tip line" } }
 App.HUD_CLEAR = { Off = 0.06, Low = 0.35, Medium = 0.6, High = 0.85 }
@@ -17101,8 +17102,7 @@ end
 do
 	local sc = App.PS.Scroll
 	-- appearance
-	local look = U.Panel(sc, 1, 10)
-	U.Section(look, "Appearance", 0)
+	local look = App.Fold(sc, 1, "Appearance", "Size, pictures, background and animations")
 	local _, sslot = U.OptionRow(look, "Interface size", "Bigger or smaller window. It always fits your screen.", 3, 220)
 	local SIZES = { ["90%"] = 0.9, ["100%"] = 1, ["110%"] = 1.1, ["125%"] = 1.25 }
 	local cur = "100%"
@@ -17113,10 +17113,9 @@ do
 		App.Fit()
 	end, 220)
 	U.Divider(look, 4)
-	App.OptionSwitch(look, "Tower pictures", "Each tower's picture instead of its letters, on Players, Loadout and Abilities. Downloaded once.", "TowerPics", 5, function()
+	App.OptionSwitch(look, "Tower pictures", "Each tower's picture instead of its letters, on Setup, Players and the guide. Downloaded once.", "TowerPics", 5, function()
 		App.PlayersSig = nil
-		pcall(App.RenderLoadout)
-		App.ABSig = nil
+		App.SU.Stale = true
 	end)
 	U.Divider(look, 6)
 	App.OptionSwitch(look, "Larger minimise", "A bigger minimise button. On a page without tabs, a click on the window's top bar minimises it too.", "BigMinimize", 7, function() App.ApplyBigMin(true) end)
@@ -17130,19 +17129,15 @@ do
 	end, 220)
 	U.Divider(look, 10)
 	App.OptionSwitch(look, "Animations", "Pages that slide, buttons that react, the window folding into its square. Off: everything is instant.", "Motion", 11)
-	U.Divider(look, 12)
-	App.OptionSwitch(look, "Loading screen", "The card with the logo while Wspr starts.", "Intro", 13)
 
-	local world = U.Panel(sc, 2, 10)
-	U.Section(world, "In the world", 0)
+	local world = App.Fold(sc, 4, "In the world", "Tags and glow on your towers, pop-ups")
 	App.OptionSwitch(world, "Floating tags", "Hash, name and level above each of your towers.", "Tags", 1, function() App.Layout() end)
 	U.Divider(world, 2)
 	App.OptionSwitch(world, "Glow", "Colour each of your towers by its hash.", "Glow", 3)
 	U.Divider(world, 4)
 	App.OptionSwitch(world, "Notifications while hidden", "Pop-ups like \"Replaced EDJ\" even when the window is hidden.", "Toasts", 5)
 
-	local card = U.Panel(sc, 3, 10)
-	U.Section(card, "Status card", 0)
+	local card = App.Fold(sc, 3, "Status card", "The small card while the window is hidden")
 	App.OptionSwitch(card, "Show the status card", "A small card with the match and automation while the window is hidden. Change it here and it shows itself for a few seconds.", "StatusHud", 1, function() App.ApplyHud(true) end)
 	U.Divider(card, 2)
 	local crow = U.Frame({ Parent = card, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3 })
@@ -17187,8 +17182,7 @@ do
 		App.ApplyHud(true)
 	end, 260)
 
-	local keys = U.Panel(sc, 4, 10)
-	U.Section(keys, "Keyboard", 0)
+	local keys = App.Fold(sc, 2, "Keyboard", "Wspr's own keys and your shortcuts")
 	U.Text({ Parent = keys, Text = "Click a key, then press the one you want. Backspace empties a shortcut. Shortcuts work in a match while the window is hidden too, not while you type in chat.", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 	for i, k in ipairs(App.KEYS) do
 		App.KeyRow(keys, k.Label, k.Key, i * 2)
@@ -17197,16 +17191,7 @@ do
 	local _, eslot = U.OptionRow(keys, "Cancel a pick, the camera or the inspector", nil, 40, 60)
 	U.Pill(eslot, "Esc", T.Sub)
 
-	if not Live.Lobby then
-		local mt = U.Panel(sc, 0, 10)
-		U.Section(mt, "This match", 0)
-		local _, lslot = U.OptionRow(mt, "Back to the lobby", "Leave this match and go to the TDX lobby. Wspr starts again there.", 1, 140)
-		App.LobbyBtn = U.Button(lslot, "Go to lobby", "danger", function(btn) App.BackToLobby(btn) end, 130)
-		App.OptionSwitch(mt, "Back to lobby after the match", "When the match ends (Victory, Defeat or Game over on screen), saves the battle log and presses RETURN TO LOBBY 5s later. With auto join on, the next match is joined from there.", "AutoLobby", 2)
-	end
-
-	local det = U.Panel(sc, 5, 10)
-	U.Section(det, "Troubleshooting", 0)
+	local det = App.Fold(sc, 6, "Troubleshooting", "Missing towers, logs, starting over with your settings")
 	U.Text({ Parent = det, Text = "If towers are missing from the list, try these in order.", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 	local acts = U.Frame({ Parent = det, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Horizontal, 8).Parent = acts
@@ -17215,15 +17200,19 @@ do
 	U.Button(acts, "Rescan folders", nil, function() D.Scan() Reg.Dirty = true App.Flash("Folders rescanned", T.Sub) end, nil, 3)
 	U.Divider(det, 3)
 	App.OptionSwitch(det, "Log tower remotes", "Writes every place / upgrade / sell call to the console and the report.", "SpyLog", 4)
-	U.Divider(det, 5)
-	App.OptionSwitch(det, "Start again after a teleport", "Wspr starts by itself in your next match, even if your executor's auto-execute doesn't run after a teleport.", "LoadAfterTeleport", 6,
-		function() if Cfg.LoadAfterTeleport then pcall(App.QueueTeleport) end end)
-	U.Divider(det, 7)
-	App.OptionSwitch(det, "Open in the lobby", "Wspr opens a smaller window in the lobby, with auto join. Off: it only shows a notice there.", "LobbyWindow", 8)
 
-	local reset = U.Panel(sc, 6, 10)
-	U.Section(reset, "Reset", 0)
-	local racts = U.Frame({ Parent = reset, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 1 })
+	local start = App.Fold(sc, 5, "Starting up", "After a teleport, in the lobby, the loading screen")
+	App.OptionSwitch(start, "Start again after a teleport", "Wspr starts by itself in your next match, even if your executor's auto-execute doesn't run after a teleport.", "LoadAfterTeleport", 6,
+		function() if Cfg.LoadAfterTeleport then pcall(App.QueueTeleport) end end)
+	U.Divider(start, 7)
+	App.OptionSwitch(start, "Open in the lobby", "Wspr opens a smaller window in the lobby, with auto join. Off: it only shows a notice there.", "LobbyWindow", 8)
+	U.Divider(start, 9)
+	App.OptionSwitch(start, "Loading screen", "The card with the logo while Wspr starts.", "Intro", 10)
+
+	local reset = det
+	U.Divider(det, 20)
+	local racts = U.Frame({ Parent = reset, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 21 })
+	racts:SetAttribute("WsprFind", "Reset all settings")
 	U.List(Enum.FillDirection.Horizontal, 8).Parent = racts
 	U.Button(racts, "Centre the window", nil, function()
 		App.Holder.Position = UDim2.fromScale(0.5, 0.5)
@@ -17255,8 +17244,7 @@ do
 	end, nil, 2)
 
 	-- developer mode: the Teach page and the teach buttons
-	local dev = U.Panel(sc, 7, 10)
-	U.Section(dev, "Developer", 0, nil, "Teaching shows Wspr how the game does something (a new mode, the speed gamepass, an aimed ability). What Wspr already knows keeps working with this off.")
+	local dev = App.Fold(sc, 7, "Developer", "Teach Wspr how the game does something", "Teaching shows Wspr how the game does something (a new mode, the speed gamepass, an aimed ability). What Wspr already knows keeps working with this off.")
 	App.OptionSwitch(dev, "Developer mode", "Shows the Teach page and the Teach / Relearn buttons.", "DevMode", 1, function() App.DevApply() end)
 	local _, oslot = U.OptionRow(dev, "Teach Wspr", "Game modes, game speed, aimed abilities and more.", 2, 120)
 	App.DevOpen = U.Button(oslot, "Open Teach", "primary", function() App.Go("Teach") end, 110)
@@ -17265,7 +17253,7 @@ do
 end
 function App.DevApply()
 	App.DevRow.Visible = Cfg.DevMode and true or false
-	App.AJSig, App.ABSig = nil, nil
+	App.AJSig, App.SU.Stale = nil, true
 	if Cfg.DevMode then
 		App.Flash("Developer mode is on: Teach is under Settings, and the teach buttons are back", T.Accent)
 	else
@@ -18475,11 +18463,9 @@ function App.Tick()
 	if App.SelEntry then pcall(App.UpdateInspStats, App.SelEntry) end
 	-- sidebar
 	App.NavBadge("Players", tostring(#S.Players:GetPlayers()))
-	App.NavBadge("Auto-replace", (Cfg.AutoReplace and #AR.Queue > 0) and tostring(#AR.Queue) or nil, T.Warn)
-	App.NavDot("Auto-replace", Cfg.AutoReplace and T.Good or T.Muted)
-	App.NavDot("Abilities", Cfg.AutoAbility and T.Good or T.Muted)
-	App.NavDot("Targeting", (Cfg.AimAuto and (next(AB.TG.Picks()) or next(AB.TG.One))) and T.Good or T.Muted)
-	App.NavBadge("Upgrades", #UQ.List > 0 and tostring(#UQ.List) or nil, (#UQ.List > 0 and Cfg.UpgradeQueue) and T.Accent or nil)
+	local dead = Cfg.AutoReplace and #AR.Queue or 0
+	if dead > 0 then App.NavBadge("Queue", tostring(dead), T.Warn) else App.NavBadge("Queue", #UQ.List > 0 and tostring(#UQ.List) or nil, Cfg.UpgradeQueue and T.Accent or nil) end
+	App.NavDot("Setup", (Cfg.AutoReplace or Cfg.AutoAbility or (Cfg.AimAuto and (next(AB.TG.Picks()) or next(AB.TG.One)))) and T.Good or T.Muted)
 	App.NavDot("Strategy", SR.Recording and T.Bad or nil)
 	App.NavDot("Battle log", BL.R and T.Bad or nil)   -- red: this match is being recorded
 	pcall(SR.Autosave)
@@ -20527,7 +20513,7 @@ function AB.OnAimTeachCall(remote, method, args)
 	AB.StopAimTeach()
 	Con.Log("INFO", "learned how to aim " .. t.Key .. ": " .. remote.Name)
 	App.Flash("Learned " .. (string.match(t.Key, "·%s*(.+)$") or t.Key) .. ". Pick the towers it goes on.", T.Good)
-	App.ABSig = nil
+	App.SU.Stale = true
 end
 -- send a learned aimed ability: from this tower (hash), at that tower (entry)
 function AB.SendAim(call, selfE, selfHash, target)
@@ -20607,7 +20593,7 @@ end
 function AB.AimStep()
 	if AB.AimTeach and os.clock() > AB.AimTeach.Until then
 		AB.StopAimTeach()
-		App.ABSig = nil
+		App.SU.Stale = true
 		App.Flash("Didn't see the ability used in 60s - press Learn again", T.Warn)
 	end
 	if Live.Lobby then return end
@@ -21702,7 +21688,7 @@ function AB.PickAt(x, y)
 		or not AB.SpotRule(P.Key).On and ": spot set. Switch it on and it goes there"
 		or not placed and (" goes to your spot once a " .. tower .. " with it is placed")
 		or AB.IsPatrol(P.Key) and " goes to your spot and stays there" or " goes on your spot when enemies are there"), T.Good)
-	App.ABDraw()
+	App.SU.Draw()
 	AB.SpotStep()   -- now, not at the next look
 end
 -- your spot as a ring on the map, for a few seconds
@@ -21851,7 +21837,7 @@ function AB.Learn(e, a, remote, method, args, at)
 		AB.SpotArea[tostring(e.Hash) .. "|" .. key] = { P = s.P, R = AB.RadiusOf(a.Ab, key), T = os.clock(), Until = os.clock() + 15 }
 		local here, range = e.M and D.Pivot(e.M), AB.RangeOf(e, a.Ab)
 		if here and range and AB.Flat(here, p) > range * 1.05 then AB.SpotFree[key] = true end
-		App.ABSig = nil
+		App.SU.Stale = true
 		local rule = AB.SpotRule(key)
 		if rule.On and rule.Aim == "mine" and Cfg.AutoAbility then App.Flash(a.Name .. (AB.IsPatrol(key) and " stays on that spot now" or ": that's your spot now"), T.Good) end
 	end
@@ -21874,7 +21860,7 @@ function AB.Learn(e, a, remote, method, args, at)
 		AB.AimCalls()[key] = { Remote = remote:GetFullName(), Method = method, N = n, Args = enc, Self = at.Self, Target = tower,
 			SelfModel = at.SelfModel or nil, TargetModel = at.TowerModel or nil, Learned = os.date("%Y-%m-%d %H:%M") }
 		Store.Save()
-		App.ABSig = nil
+		App.SU.Stale = true
 		Con.Log("INFO", "saw how " .. key .. " is aimed at a tower: " .. remote.Name)
 		return
 	end
@@ -21895,10 +21881,10 @@ function AB.Learn(e, a, remote, method, args, at)
 	if sig(old) ~= sig(c) then
 		AB.SpotCalls()[key] = c
 		Store.Save()
-		App.ABSig = nil
+		App.SU.Stale = true
 		Con.Log("INFO", "saw how " .. key .. " is aimed: " .. remote.Name .. " (" .. n .. " values)")
 		if not old and AB.SpotRule(key).On == false and (a.Kind == "line" or a.Kind == "enemy") then
-			App.Flash("Wspr knows how " .. a.Name .. " is aimed now: switch it on under Abilities if you want", T.Good)
+			App.Flash("Wspr knows how " .. a.Name .. " is aimed now: switch it on on its tower's card (Setup tab) if you want", T.Good)
 		end
 	end
 end
@@ -22380,8 +22366,7 @@ function App.ABBindKey(name)
 		AB.SetBind(bind.Key, name, old and old.All)
 		App.Flash(label .. " is on " .. AB.KeyShort(name) .. (other and other ~= bind.Key and ("  (taken from " .. other .. ")") or ""), T.Good)
 	end
-	App.ABSig = nil
-	pcall(App.PageUpdate.Abilities)
+	App.SU.Draw()
 end
 -- the Guide buttons (Strategy page, battle log)
 -- go: start at once, without asking where a plan's towers are on the map
