@@ -63,6 +63,24 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.24.2
+"Your spot" works, and you pick it on the map.
+
+**New**
+- **Pick on the map.** Choose **Your spot** for Patrol and click where the jets should go: a ring follows your mouse, and one click sends them there. The spot is kept for that map, so it's there again next time.
+- **Each Hangar can have its own spot.** Use Patrol by hand on one Hangar and only that one moves.
+
+**Fixed**
+- **"Your spot" was ignored, and the jets stayed on the first enemies.** Wspr sent nothing while no enemy stood on your spot, or while it didn't know the spot yet. Patrol now goes there right away and stays, with or without enemies.
+- **Wspr could miss it when you used an ability by hand:** on a tower you placed early in the match, when the game doesn't number its abilities, or when it sends something extra along.
+- **Patrol was sent to a spot only once.** It now gets the same spot again every 10 seconds while there are enemies, in case the game lets it run out.
+- **Your spot was forgotten after every match.**
+- Abilities that go along a line, like Tan Bomber, keep the direction you drew on "Your spot".
+
+**Changed**
+- The ability's key asks you to pick a spot if it doesn't have one yet.
+- Copy Report shows your spot and the last abilities you used by hand.
+
 ### 1.24.1
 Hangar's Patrol goes to the right enemy.
 

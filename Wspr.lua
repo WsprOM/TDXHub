@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.24.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.24.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -102,7 +102,7 @@ local Cfg = {
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideAuto = false, PlanPos = false, GuideKey = "RightBracket",
 	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyGuideAuto = false, KeyDraw = false, KeyHide = false, HudHide = {}, HudScale = 1, HudClear = "Off",
 	Dust = "Calm", Motion = true, Intro = true, GuideSmall = false,
-	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, SpotCalls = {}, SpotRules = {}, AbilitySeen = {}, AimAuto = true, AimPicks = {}, Profile = "Default", Profiles = {},
+	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, SpotCalls = {}, SpotRules = {}, MySpots = {}, AbilitySeen = {}, AimAuto = true, AimPicks = {}, Profile = "Default", Profiles = {},
 	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, AutoLobby = false, EquipCall = false, UnequipCall = false, InvOpen = false,
 }
 local DEFAULTS = {}
@@ -174,6 +174,18 @@ function Store.Accept(k, v)
 		for name, r in pairs(v) do
 			if type(name) ~= "string" or type(r) ~= "table" or type(r.On) ~= "boolean" or type(r.Aim) ~= "string"
 				or (r.Wave ~= nil and type(r.Wave) ~= "number") or (r.Min ~= nil and type(r.Min) ~= "number") then return false end
+		end
+		return true
+	end
+	if k == "MySpots" then
+		-- "Castellan Reach" -> { ["Hangar · Patrol"] = { x, y, z, and which way a line goes } }
+		if type(v) ~= "table" then return false end
+		for map, l in pairs(v) do
+			if type(map) ~= "string" or type(l) ~= "table" then return false end
+			for name, p in pairs(l) do
+				if type(name) ~= "string" or type(p) ~= "table" or (#p ~= 3 and #p ~= 5) then return false end
+				for _, x in ipairs(p) do if type(x) ~= "number" or x ~= x then return false end end
+			end
 		end
 		return true
 	end
@@ -8017,7 +8029,7 @@ function App.Own(o)
 end
 App.Host = App.Parent()
 do
-	local OLD = { WsprPlan = 1, WsprPlanMap = 1, WsprGuide = 1, WsprAbilityBar = 1, Wspr = 1, WsprLobby = 1, WsprHud = 1, WsprToasts = 1, WsprWorld = 1, WsprTag = 1, Eleven = 1, ElevenLobby = 1, ElevenHud = 1, ElevenToasts = 1, ElevenWorld = 1, ElevenTag = 1, PrismHolo = 1, PrismHoloWorld = 1, PrismTag = 1, PrismHUD = 1 }
+	local OLD = { WsprPick = 1, WsprPlan = 1, WsprPlanMap = 1, WsprGuide = 1, WsprAbilityBar = 1, Wspr = 1, WsprLobby = 1, WsprHud = 1, WsprToasts = 1, WsprWorld = 1, WsprTag = 1, Eleven = 1, ElevenLobby = 1, ElevenHud = 1, ElevenToasts = 1, ElevenWorld = 1, ElevenTag = 1, PrismHolo = 1, PrismHoloWorld = 1, PrismTag = 1, PrismHUD = 1 }
 	for _, old in ipairs(App.Host:GetChildren()) do if OLD[old.Name] then pcall(function() old:Destroy() end) end end
 end
 App.Root = U.New("ScreenGui", { Name = "Wspr", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 60 })
@@ -11064,7 +11076,7 @@ do
 	App.OptionSwitch(hero, "Ability hotbar", "Your abilities with a key, at the bottom of the screen: cooldowns, how many are ready, click to use. Drag it by its handle.", "AbilityBar", 3)
 	App.ABCount = U.Text({ Parent = hero, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4 })
 	local list = U.Panel(sc, 2, 10)
-	U.Section(list, "Your towers' abilities", 0, nil, "Wspr reads these from your towers, and keeps them for the next match. Aimed at enemies: switch it on and pick where it goes: the biggest crowd, the first or strongest enemy, or the spot you used last. Aimed at a tower (a Medic's Uber): pick the towers it goes on, first pick first. Set key, then press a key: it uses that ability right away. One: the next tower that's ready; All: every ready one. With Wspr's aiming off, the key starts the game's own aiming. Backspace clears a key.")
+	U.Section(list, "Your towers' abilities", 0, nil, "Wspr reads these from your towers, and keeps them for the next match. Aimed at enemies: switch it on and pick where it goes: the biggest crowd, the first or strongest enemy, or your own spot (you pick it on the map, and it's kept for that map). Aimed at a tower (a Medic's Uber): pick the towers it goes on, first pick first. Set key, then press a key: it uses that ability right away. One: the next tower that's ready; All: every ready one. With Wspr's aiming off, the key starts the game's own aiming. Backspace clears a key.")
 	App.ABList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 16).Parent = App.ABList
 	App.ABRows, App.ABSig = {}, nil
@@ -11144,18 +11156,32 @@ function App.ABBlock(parent, order, t, x)
 			table.insert(items, { s[2], spot.Aim == s[1], function()
 				AB.SetSpot(key, "Aim", s[1])
 				App.ABDraw()
-				App.Flash(x.Name .. " goes on " .. s[3] .. ((s[1] == "mine" and not AB.MySpot[key]) and ". Use it once yourself so Wspr knows where" or ""), T.Good)
+				if s[1] == "mine" and not Live.Lobby then
+					if not AB.SpotFor(key) then AB.PickStart(key) return end
+					AB.ShowSpot(key)
+				end
+				App.Flash(x.Name .. " goes on " .. s[3] .. (s[1] == "mine" and Live.Lobby and ". You pick it on the map, in a match" or ""), T.Good)
 			end })
 		end
 		App.Chips(r, 3, "Aim at", items, 48)
 		local row = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 4 })
 		U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = row
-		if spot.Aim == "crowd" or spot.Aim == "mine" then
+		if spot.Aim == "crowd" or spot.Aim == "mine" and not AB.IsPatrol(key) then
 			local min = math.max(tonumber(spot.Min) or 1, 1)
 			App.StepBox(row, 1, "Enemies together, at least", tostring(min), function(d) AB.SetSpot(key, "Min", math.clamp(min + d, 1, 50)) App.ABDraw() end)
 			U.Frame({ Parent = row, Size = UDim2.fromOffset(14, 1), LayoutOrder = 9 })
 		end
 		wave(row, 10, tonumber(spot.Wave) or 0, function(v) AB.SetSpot(key, "Wave", v) end)
+		if spot.Aim == "mine" then
+			local has = AB.SpotFor(key) ~= nil
+			local f = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = 5 })
+			U.Text({ Parent = f, Text = Live.Lobby and "You pick the spot on the map, in a match. It's kept for that map." or has and "Your spot is set for this map. Use it by hand on one tower to give that tower its own spot." or "No spot yet. Pick it on the map, or use it once by hand.",
+				Font = T.Regular, TextSize = 12, TextColor3 = (has or Live.Lobby) and T.Sub or T.Warn, TextWrapped = true, Size = UDim2.new(1, -140, 1, 0) })
+			if not Live.Lobby then
+				local b = U.Button(f, "Pick on the map", not has and "primary" or nil, function() AB.PickStart(key) end, 128)
+				b.AnchorPoint, b.Position = Vector2.new(1, 0.5), UDim2.new(1, 0, 0.5, 0)
+			end
+		end
 	elseif kind == "tower" and (on or (AB.AimTeach and AB.AimTeach.Key == key)) then
 		rule = AB.Rule(key)
 		local call, teaching = AB.AimCalls()[key], AB.AimTeach and AB.AimTeach.Key == key
@@ -11263,7 +11289,7 @@ App.PageUpdate.Abilities = function()
 		table.insert(keys, t.Name .. (t.Placed > 0 and "*" or ""))
 		for _, x in ipairs(t.Abs) do
 			local b = AB.BindOf(x.Key)
-			table.insert(keys, x.Key .. ":" .. x.Kind .. ":" .. (b and (b.K .. (b.All and "a" or "")) or "") .. ":" .. tostring(AB.AimCalls()[x.Key] ~= nil))
+			table.insert(keys, x.Key .. ":" .. x.Kind .. ":" .. (b and (b.K .. (b.All and "a" or "")) or "") .. ":" .. tostring(AB.AimCalls()[x.Key] ~= nil) .. ":" .. tostring(AB.SPOT[x.Kind] ~= nil and AB.SpotRule(x.Key).Aim == "mine" and AB.SpotFor(x.Key) ~= nil))
 		end
 	end
 	local sig = table.concat(keys, "|")
@@ -14096,6 +14122,7 @@ end
 function W.Unbind() if W.Bound then W.Bound = nil pcall(function() S.RunService:UnbindFromRenderStep("WsprDraw") end) end end
 function W.Frame()
 	if not Live.Alive then return end
+	if AB.Pick then U.Safe("pick a spot", AB.PickFrame) end
 	for i = 1, 2 do
 		local ok, err = true, nil
 		if i == 2 then ok, err = pcall(W.Project) elseif W.Up() then ok, err = pcall(W.Step) end
@@ -20262,12 +20289,13 @@ function AB.Rule(key)
 	return r
 end
 -- one of your towers or a teammate's, by hash or model: its entry
-function AB.TowerEntry(v)
+-- (a small whole number could be a choice like "2" too: it only counts as a tower with any)
+function AB.TowerEntry(v, any)
 	if typeof(v) == "Instance" then
 		for _, e in ipairs(Reg.List) do if e.M == v and e.Hash ~= nil then return e, true end end
 		return nil
 	end
-	if type(v) == "string" or (type(v) == "number" and math.abs(v) >= 100) then
+	if type(v) == "string" or (type(v) == "number" and (any or math.abs(v) >= 100)) then
 		local e = AR.FindByHash(v)
 		if e then return e, false end
 	end
@@ -20291,9 +20319,10 @@ function AB.OnAimTeachCall(remote, method, args)
 	local n = args.n or #args
 	if n == 0 or n > 8 then return end
 	local selfIdx, targetIdx, selfModel, targetModel
-	local key = AR.Key(t.Tower)
+	local key, num = AR.Key(t.Tower), false
 	for i = 1, n do
-		local e, model = AB.TowerEntry(args[i])
+		local e, model = AB.TowerEntry(args[i], i == 1 or num)
+		if not e and type(args[i]) == "number" then num = true end   -- the ability's own number: a small one after it is a tower
 		if e then
 			if not selfIdx and e.Mine and AR.Key(e.Name) == key then
 				selfIdx, selfModel = i, model
@@ -20911,6 +20940,8 @@ AB.SPOTS = {
 }
 AB.MySpot, AB.SpotArea, AB.SpotFree, AB.SpotBad, AB.SpotFails, AB.SpotWhy, AB.SpotGone, AB.SpotHit = {}, {}, {}, {}, {}, {}, {}, {}
 AB.SpotNext = setmetatable({}, { __mode = "k" })
+AB.SentAt = {}   -- [tower] = the last spot Wspr itself sent
+AB.KEEP = 10     -- seconds until a Patrol that stays where it is gets the same spot again, in case the game let it run out
 function AB.IsPatrol(key) return string.find(string.lower(string.match(tostring(key), "·%s*(.+)$") or ""), "patrol", 1, true) ~= nil end
 -- it keeps working where you put it (Patrol): only moved when the enemies have moved on
 function AB.Stays(g) return AB.IsPatrol(g.Key) end
@@ -20924,12 +20955,64 @@ function AB.SpotRule(key)
 	if r then return r end
 	return { On = AB.IsPatrol(key), Aim = "crowd", Wave = 0, Min = AB.IsPatrol(key) and 1 or 3 }
 end
+function AB.AreaOf(at, key) return string.sub(at, -#key - 1) == "|" .. key end   -- (a whole name: not "Super Hangar" for "Hangar")
 function AB.SetSpot(key, k, v)
 	local r = AB.SpotRules()[key] or AB.SpotRule(key)
 	r[k] = v
 	AB.SpotRules()[key] = r
-	AB.SpotBad[key], AB.SpotFails[key] = nil, nil
-	for at in pairs(AB.SpotArea) do if string.sub(at, -#key) == key then AB.SpotArea[at] = nil end end
+	AB.SpotBad[key], AB.SpotFails[key], AB.SpotHit[key], AB.SpotWhy[key] = nil, nil, nil, nil
+	for at in pairs(AB.SpotArea) do if AB.AreaOf(at, key) then AB.SpotArea[at] = nil end end
+	-- waiting after a no, or for an answer: what you just picked goes as soon as the game lets it
+	for _, g in ipairs(AB.Collect()) do
+		if g.Key == key then for _, ab in ipairs(g.Items) do if AB.Ready(ab) then AB.SpotNext[ab] = nil end end end
+	end
+	Store.Save()
+end
+-- YOUR SPOTS: AB.MySpot[ability] = { All = the one for every tower of that kind, [a tower's hash] = its own, from using it
+-- by hand on that tower }. A spot = { P, DX, DZ = which way a line goes }. The one for all is kept per map (Cfg.MySpots),
+-- so it's there again the next time you play that map
+function AB.SpotMap()
+	local c = AB.MapAt
+	if c and os.clock() - c.T < 5 then return c.Name end
+	local ok, n = pcall(SR.MapName)
+	n = ok and not Live.Lobby and type(n) == "string" and n ~= "" and n ~= "unknown map" and n or nil
+	AB.MapAt = { T = os.clock(), Name = n }
+	return n
+end
+function AB.SpotFor(key, hash)
+	local m = AB.MySpot[key]
+	local s = m and (hash ~= nil and m[tostring(hash)] or m.All)
+	if s then return s end
+	local map = AB.SpotMap()
+	local c = map and type(Cfg.MySpots) == "table" and Cfg.MySpots[map]
+	c = type(c) == "table" and c[key]
+	if type(c) ~= "table" then return nil end
+	s = { P = Vector3.new(c[1], c[2], c[3]), DX = c[4], DZ = c[5], Old = true }
+	AB.MySpot[key] = m or {}
+	AB.MySpot[key].All = s
+	return s
+end
+-- hash: you used it by hand on that tower, so it's that tower's. Without: picked on the map, for all of them
+function AB.SetMySpot(key, hash, s)
+	local m = AB.MySpot[key]
+	local h = hash ~= nil and tostring(hash) or nil
+	if not h then m = { All = s }
+	else
+		AB.SpotFor(key)   -- (the one kept for this map, if there is one)
+		m = AB.MySpot[key] or {}
+		m[h] = s
+		s.From = h
+		-- moving one tower doesn't take the others along: only the tower that set the spot for all can change it
+		if m.All and not m.All.Old and m.All.From ~= h then AB.MySpot[key] = m return end
+		m.All = s
+	end
+	AB.MySpot[key] = m
+	local map = AB.SpotMap()
+	if not map then return end
+	if type(Cfg.MySpots) ~= "table" then Cfg.MySpots = {} end
+	if type(Cfg.MySpots[map]) ~= "table" then Cfg.MySpots[map] = {} end
+	local function r(v) return math.floor(v * 100 + 0.5) / 100 end
+	Cfg.MySpots[map][key] = { r(s.P.X), r(s.P.Y), r(s.P.Z), s.DX and r(s.DX) or nil, s.DX and r(s.DZ) or nil }
 	Store.Save()
 end
 function AB.SpotCalls()
@@ -20951,19 +21034,37 @@ AB.NumSeen, AB.SpotTurn, AB.NoLead = {}, {}, {}
 -- the spot for one tower's ability, by what you picked. nil and why when there isn't one
 function AB.PickSpot(g, e, ab, rule)
 	local foes = AB.Foes()
-	if #foes == 0 then return nil, AB.FoeFrom and "no enemies on the map" or "looking for the enemies" end
+	if #foes == 0 and rule.Aim ~= "mine" then return nil, AB.FoeFrom and "no enemies on the map" or "looking for the enemies" end
 	local r, here, now = AB.RadiusOf(ab, g.Key), e.M and D.Pivot(e.M), os.clock()
 	local function near(p, by)
 		local out = {}
 		for _, f in ipairs(foes) do if AB.Flat(f.P, p) <= by then table.insert(out, f) end end
 		return out
 	end
+	-- which way a line goes: along the group, the way it's stretched out
+	local function along(p)
+		local xx, xz, zz = 0, 0, 0
+		for _, f in ipairs(near(p, r * 1.6)) do
+			local x, z = f.P.X - p.X, f.P.Z - p.Z
+			xx += x * x xz += x * z zz += z * z
+		end
+		local a = 0.5 * math.atan2(2 * xz, xx - zz)
+		return math.cos(a), math.sin(a)
+	end
 	if rule.Aim == "mine" then
-		local m = AB.MySpot[g.Key]
-		if not m then return nil, "use it once yourself: Wspr keeps that spot for this match" end
-		local n = #near(m.P, r * 1.2)
-		if n < math.max(tonumber(rule.Min) or 1, 1) then return nil, n == 0 and "no enemies at your spot" or string.format("%d enemies at your spot, it waits for %d", n, rule.Min) end
-		return { P = m.P, N = n, R = r }
+		local m = AB.SpotFor(g.Key, e.Hash)
+		if not m then return nil, "it has no spot yet: press Pick on the map" end
+		local group = near(m.P, r * 1.2)
+		local n, min = #group, math.max(tonumber(rule.Min) or 1, 1)
+		-- a Patrol goes there and stays, whether they're there yet or not. One with a cooldown waits for them
+		if not AB.Stays(g) and n < min then return nil, n == 0 and "no enemies at your spot" or string.format("%d enemies at your spot, it waits for %d", n, min) end
+		local s = { P = m.P, N = n, R = r, DX = m.DX, DZ = m.DZ, Mine = true }
+		if g.Kind == "line" and not s.DX then s.DX, s.DZ = along(m.P) end
+		if g.Kind == "enemy" then
+			for _, f in ipairs(group) do if not s.Foe or AB.Flat(f.P, m.P) < AB.Flat(s.Foe.P, m.P) then s.Foe = f end end
+			if not s.Foe then return nil, "no enemies at your spot" end
+		end
+		return s
 	end
 	-- only the enemies it reaches, when the ability itself says how far that is. The tower's own range is often just how
 	-- far it shoots, and a Patrol flies further: then the game gets asked once, a no means it does count
@@ -20985,7 +21086,7 @@ function AB.PickSpot(g, e, ab, rule)
 		local taken = {}
 		if AB.Stays(g) then
 			for at, a in pairs(AB.SpotArea) do
-				if at ~= tostring(e.Hash) .. "|" .. g.Key and string.sub(at, -#g.Key) == g.Key and os.clock() - a.T < 40 then
+				if at ~= tostring(e.Hash) .. "|" .. g.Key and AB.AreaOf(at, g.Key) and os.clock() - a.T < 40 then
 					for _, f in ipairs(near(a.P, a.R)) do taken[f] = true end
 				end
 			end
@@ -21058,26 +21159,26 @@ function AB.PickSpot(g, e, ab, rule)
 	p = ahead or p
 	if range and here and free == nil and AB.Flat(p, here) > range then far = true end
 	local s = { P = AB.Ground(p, foes), N = #group, R = r, Foe = best, Far = far, Lead = ahead ~= nil }
-	if g.Kind == "line" then
-		-- along the group: the way it's stretched out
-		local xx, xz, zz = 0, 0, 0
-		for _, f in ipairs(near(p, r * 1.6)) do
-			local x, z = f.P.X - p.X, f.P.Z - p.Z
-			xx += x * x xz += x * z zz += z * z
-		end
-		local a = 0.5 * math.atan2(2 * xz, xx - zz)
-		s.DX, s.DZ = math.cos(a), math.sin(a)
-	end
+	if g.Kind == "line" then s.DX, s.DZ = along(p) end
 	return s
 end
 -- a Patrol that's where it should be stays there
 function AB.StayPut(g, h, s, rule)
 	local a = AB.SpotArea[tostring(h) .. "|" .. g.Key]
 	if not a then return false end
-	if a.Until and os.clock() < a.Until then return true, "you moved it: Wspr waits a moment" end
-	if AB.Flat(a.P, s.P) < a.R * 0.3 then return true end
+	local now, foes = os.clock(), AB.Foes()
+	if s.Mine then
+		-- on your spot and nowhere else, whatever the enemies do
+		if AB.Flat(a.P, s.P) > 2 then return false end
+		s.Again = true
+		return now - a.T < AB.KEEP or #foes == 0, "it's on your spot"
+	end
+	if a.Until and now < a.Until then return true, "you moved it: Wspr waits a moment" end
+	s.Again = AB.Flat(a.P, s.P) < a.R * 0.3
+	if now - a.T >= AB.KEEP then return false end
+	if s.Again then return true end
 	local n, there = 0, false
-	for _, f in ipairs(AB.Foes()) do
+	for _, f in ipairs(foes) do
 		if AB.Flat(f.P, a.P) <= a.R * 1.1 then
 			n += 1
 			if f == s.Foe and AB.Flat(f.P, a.P) <= a.R * 0.75 then there = true end
@@ -21085,7 +21186,7 @@ function AB.StayPut(g, h, s, rule)
 	end
 	if rule.Aim ~= "crowd" then return there end
 	if n == 0 then return false end
-	return os.clock() - a.T < 6 or s.N < n * 1.5
+	return now - a.T < 6 or s.N < n * 1.5
 end
 
 -- ---------- using it ----------
@@ -21140,7 +21241,10 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 	AB.Busy[ab] = true
 	AB.AutoFired[h] = now   -- recordings leave Wspr's own uses out
 	AB.ChainLast[key] = now
-	AB.SpotArea[h .. "|" .. key] = { P = s.P, R = s.R, T = now }
+	local set = { P = s.P, R = s.R, T = now }
+	AB.SpotArea[h .. "|" .. key], AB.SentAt[h] = set, set
+	-- it didn't go: back to what was there, unless you've picked something else in the meantime
+	local function back() if AB.SpotArea[h .. "|" .. key] == set then AB.SpotArea[h .. "|" .. key] = area end end
 	local function over(took, said)
 		AB.Busy[ab] = nil
 		local cd = math.max(AB.Cooldown(ab), AB.FullCooldown(g) - (os.clock() - now), took == nil and 4 or 0.5)
@@ -21148,6 +21252,7 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 			AB.SpotNext[ab] = os.clock() + cd
 			if s.Far then AB.SpotFree[key] = took == true end
 			if took == nil then AB.SpotHit[key] = AB.SpotHit[key] or "sent, the game doesn't say if it worked" else AB.SpotFails[key], AB.SpotHit[key] = nil, nil end
+			if s.Again then return end   -- the same spot once more: nothing new to tell
 			AB.SpotGone[key] = (AB.SpotGone[key] or 0) + 1
 			AB.SpotLast = { Key = key, N = s.N, T = os.clock() }
 			AB.Used += 1
@@ -21156,7 +21261,13 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 			if not AB.Stays(g) or not area then Con.Event("ability", g.Name .. " on " .. U.Plural(s.N, "enemy", "enemies") .. "  ·  " .. g.Tower) end
 			return
 		end
-		AB.SpotArea[h .. "|" .. key] = area
+		back()
+		if s.Again and area then
+			-- it's there already and the game doesn't want to hear it twice: that's not a no to the spot
+			area.T = os.clock()
+			AB.SpotNext[ab] = os.clock() + 1
+			return
+		end
 		if s.Lead and not AB.NoLead[key] and not s.Far then
 			-- ahead of it may be a spot the game doesn't take: right on it from now on
 			AB.NoLead[key] = true
@@ -21174,8 +21285,9 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 		AB.SpotNext[ab] = os.clock() + 2 * f
 		Con.Log("WARN", "aimed " .. g.Name .. " wasn't taken by the game: " .. tostring(said))
 		if f >= 4 then
-			AB.SpotBad[key] = "stopped: the game said no " .. f .. " times. Use it once yourself and Wspr sees how it's aimed"
-			App.Flash("Stopped aiming " .. g.Name .. ": the game doesn't take it. Use it once yourself, then Wspr knows how.", T.Warn)
+			AB.SpotBad[key] = s.Mine and "stopped: the game said no to your spot " .. f .. " times. Pick another one"
+				or "stopped: the game said no " .. f .. " times. Use it once yourself and Wspr sees how it's aimed"
+			App.Flash("Stopped aiming " .. g.Name .. (s.Mine and ": the game doesn't take your spot. Pick another one." or ": the game doesn't take it. Use it once yourself, then Wspr knows how."), T.Warn)
 		end
 	end
 	local ok, why = AB.SendSpot(call, e, s, function(sent, reply)
@@ -21186,7 +21298,8 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 		else over(nil) end
 	end)
 	if not ok then
-		AB.Busy[ab], AB.SpotArea[h .. "|" .. key] = nil, area
+		AB.Busy[ab] = nil
+		back()
 		AB.SpotNext[ab] = os.clock() + 5
 		return false, why
 	end
@@ -21223,7 +21336,7 @@ function AB.SpotTry(g, rule)
 				elseif stay then state = sw or "it's where the enemies are"
 				else
 					local ok, w2 = AB.FireSpot(g, i, e, ab, call, s, rule)
-					state = ok and ("on " .. U.Plural(s.N, "enemy", "enemies")) or w2
+					state = ok and (s.Mine and stays and "on your spot" or "on " .. U.Plural(s.N, "enemy", "enemies")) or w2
 					if ok and not stays then return state end
 				end
 			end
@@ -21239,15 +21352,17 @@ function AB.SpotStep()
 			local rule = AB.SpotRule(g.Key)
 			-- they're watched while it cools down too, and for your key: that's how Wspr knows who's in front
 			if rule.On and (Cfg.AutoAbility or AB.BindOf(g.Key)) then AB.Foes() end
-			AB.SpotWhy[g.Key] = rule.On and Cfg.AutoAbility and AB.SpotTry(g, rule) or nil
+			local doing = rule.On and Cfg.AutoAbility and (AB.SpotTry(g, rule) or AB.Stays(g) and AB.SpotWhy[g.Key]) or nil
+			AB.SpotWhy[g.Key] = doing
 		end
 	end
 end
 -- your key for it, while Wspr aims it: straight at the enemies. True if it went
 function AB.SpotKey(g, list, at)
 	local rule = AB.SpotRule(g.Key)
+	if rule.Aim == "mine" and not AB.SpotFor(g.Key) then return AB.PickStart(g.Key) end   -- no spot yet: pick it now
 	local call, why = AB.SpotCall(g)
-	local n = 0
+	local n, sent, mine = 0, false, false
 	for _, ab in ipairs(call and list or {}) do
 		local e = AR.FindByHash(g.Hashes[at[ab]])
 		local s, w
@@ -21255,60 +21370,241 @@ function AB.SpotKey(g, list, at)
 		if s then
 			AB.SpotBad[g.Key] = nil
 			local ok, w2 = AB.FireSpot(g, at[ab], e, ab, call, s, rule)
-			if ok then n += s.N else why = w2 end
+			if ok then n, sent, mine = n + s.N, true, s.Mine else why = w2 end
 		else
 			why = w or why
 		end
 	end
-	App.Flash(g.Name .. (n > 0 and ("  →  " .. AB.SpotName(rule.Aim) .. " (" .. U.Plural(n, "enemy", "enemies") .. ")") or (": " .. tostring(why))), n > 0 and T.Violet or T.Warn)
-	App.ABarPop(g.Key, n > 0)
-	return n > 0
+	App.Flash(g.Name .. (sent and ("  →  " .. AB.SpotName(rule.Aim) .. ((not mine or n > 0) and " (" .. U.Plural(n, "enemy", "enemies") .. ")" or "")) or (": " .. tostring(why))), sent and T.Violet or T.Warn)
+	App.ABarPop(g.Key, sent)
+	return sent
 end
 function AB.SpotName(aim)
 	for _, x in ipairs(AB.SPOTS) do if x[1] == aim then return x[3] end end
 	return tostring(aim)
 end
 
+-- ---------- picking your spot on the map ----------
+-- the window goes away, a ring follows your mouse, one click sets the spot. It needs nothing from the game, so it works
+-- whether or not Wspr can see you use the ability yourself
+function AB.PickStart(key)
+	local W, name = App.Planner.W, string.match(key, "·%s*(.+)$") or key
+	if Live.Lobby then App.Flash("Join a match first: you pick the spot on the map itself", T.Warn) return false end
+	if W.Up() and W.Edit then App.Flash("Finish drawing first, then pick the spot", T.Warn) return false end
+	AB.PickStop()
+	AB.HideSpot()
+	local P = { Key = key, Name = name, Back = App.Visible }
+	AB.Pick = P
+	P.Gui = U.New("ScreenGui", { Name = "WsprPick", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 63 })
+	table.insert(App.Guis, P.Gui)
+	local cam = workspace.CurrentCamera
+	local vw = cam and cam.ViewportSize.X or 1280
+	local text = "Click on the map where " .. name .. " should go"
+	local w = math.min(U.TextWidth(text, 14, T.Bold) + 4, vw - 150)
+	local h = math.max(30, U.TextHeight(text, 14, T.Bold, w))
+	local card = U.Frame({ Parent = P.Gui, BackgroundColor3 = T.Card, BackgroundTransparency = 0.06, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 84), Size = UDim2.fromOffset(w + 122, h + 20), Active = true })
+	U.Corner(12).Parent = card
+	U.Stroke(0.88).Parent = card
+	U.Text({ Parent = card, Text = text, Font = T.Bold, TextSize = 14, TextColor3 = T.Text, TextWrapped = true, Position = UDim2.fromOffset(16, 10), Size = UDim2.fromOffset(w, h) })
+	local b = U.Button(card, "Cancel", "ghost", function() AB.PickStop(true) end, 76)
+	b.AnchorPoint, b.Position = Vector2.new(1, 0.5), UDim2.new(1, -14, 0.5, 0)
+	P.Gui.Parent = App.Host
+	W.Layer()
+	W.Screen2.Enabled = true   -- (also while your drawings are hidden)
+	App.ABarGui.Enabled = false
+	local uis = S.UserInputService
+	-- a click goes here first, so the game doesn't pick a tower with it. If the game keeps it, the second one hears it
+	pcall(function()
+		S.ContextActionService:BindActionAtPriority("WsprPickSpot", function(_, state, input)
+			if not AB.Pick then return os.clock() - (AB.PickedAt or 0) < 0.3 and Enum.ContextActionResult.Sink or Enum.ContextActionResult.Pass end
+			if input.KeyCode == Enum.KeyCode.Backspace then
+				if uis:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
+				if state == Enum.UserInputState.Begin then AB.PickStop(true) end
+			elseif state == Enum.UserInputState.Begin then
+				local m = uis:GetMouseLocation()
+				U.Safe("pick a spot", AB.PickAt, m.X, m.Y)
+			end
+			return Enum.ContextActionResult.Sink
+		end, false, 5001, Enum.UserInputType.MouseButton1, Enum.KeyCode.Backspace)
+	end)
+	P.Conns = { On(uis.InputBegan, function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+		task.defer(function()
+			if AB.Pick ~= P or os.clock() - (P.Heard or 0) < 0.1 then return end
+			local m = uis:GetMouseLocation()
+			if not W.OverGui(m.X, m.Y) then U.Safe("pick a spot", AB.PickAt, m.X, m.Y) end
+		end)
+	end) }
+	pcall(function()
+		if not uis.TouchEnabled then return end
+		table.insert(P.Conns, On(uis.TouchTapInWorld, function(p, gui) if not gui then U.Safe("pick a spot", AB.PickAt, p.X, p.Y + S.GuiService:GetGuiInset().Y) end end))
+	end)
+	App.SetVisible(false)   -- out of the way, so you see the map
+	return true
+end
+-- back: show the window again, if it was there
+function AB.PickStop(back)
+	local P, W = AB.Pick, App.Planner.W
+	if not P then return end
+	AB.Pick = nil
+	for _, c in ipairs(P.Conns or {}) do Live.Drop(c) end
+	W.PenStart()
+	W.PenEnd()
+	W.SetHidden(W.Hidden)
+	local i = table.find(App.Guis, P.Gui)
+	if i then table.remove(App.Guis, i) end
+	P.Gui:Destroy()
+	Theme.Prune()
+	-- (a moment later: letting go of the button is still part of the click)
+	local function off() if not AB.Pick then pcall(function() S.ContextActionService:UnbindAction("WsprPickSpot") end) end end
+	if Live.Alive then task.delay(0.4, off) else off() end
+	if back and P.Back and not App.Visible then App.SetVisible(true) end
+end
+-- every frame while you're picking: the ring under your mouse
+function AB.PickFrame()
+	local P, W = AB.Pick, App.Planner.W
+	if App.Visible or W.Up() and W.Edit then AB.PickStop() return end
+	local cam, m = workspace.CurrentCamera, S.UserInputService:GetMouseLocation()
+	local c = cam and cam.CFrame
+	if not c or (m.X == P.X and m.Y == P.Y and c == P.CF) then return end
+	P.X, P.Y, P.CF = m.X, m.Y, c
+	local p = W.Spot(m.X, m.Y)
+	W.PenStart()
+	if p then
+		p += Vector3.new(0, 0.25, 0)
+		W.PenDot(p, 0.8, T.White, 0.1)
+		W.PenRing(p, AB.RING, 0.4, T.AccentHi, 0.1)
+	end
+	W.PenEnd()
+end
+AB.RING = 5   -- it marks the middle: the game doesn't say how wide the jets fly
+function AB.PickAt(x, y)
+	local P = AB.Pick
+	if not P then return end
+	P.Heard = os.clock()
+	local p = App.Planner.W.Spot(x, y)
+	if not p then App.Flash("There's no ground there. Click on the map itself.", T.Warn) return end
+	AB.PickedAt = os.clock()
+	AB.PickStop(true)
+	AB.SetMySpot(P.Key, nil, { P = p })
+	AB.SetSpot(P.Key, "Aim", "mine")
+	AB.ShowSpot(P.Key)
+	local placed = false
+	for _, g in ipairs(AB.Collect()) do if g.Key == P.Key then placed = true end end
+	local tower = string.match(P.Key, "^(.-)%s*·") or "tower"
+	App.Flash(P.Name .. (not Cfg.AutoAbility and ": spot set. Switch on Use abilities automatically and it goes there"
+		or not AB.SpotRule(P.Key).On and ": spot set. Switch it on and it goes there"
+		or not placed and (" goes to your spot once a " .. tower .. " with it is placed")
+		or AB.IsPatrol(P.Key) and " goes to your spot and stays there" or " goes on your spot when enemies are there"), T.Good)
+	App.ABDraw()
+	AB.SpotStep()   -- now, not at the next look
+end
+-- your spot as a ring on the map, for a few seconds
+function AB.ShowSpot(key)
+	local W = App.Planner.W
+	AB.HideSpot()
+	local list, seen = {}, {}
+	local function add(s)
+		local k = s and math.floor(s.P.X) .. "," .. math.floor(s.P.Z)
+		if s and not seen[k] then seen[k] = true table.insert(list, s) end
+	end
+	for _, g in ipairs(AB.Collect()) do if g.Key == key then for _, h in ipairs(g.Hashes) do add(AB.SpotFor(key, h)) end end end
+	if #list == 0 then add(AB.SpotFor(key)) end
+	if #list == 0 then return end
+	local f, name = W.Group("YourSpot"), string.match(key, "·%s*(.+)$") or key
+	AB.SpotF = f
+	for _, s in ipairs(list) do
+		local p = s.P + Vector3.new(0, 0.25, 0)
+		W.Disc(f, p, AB.RING, AB.RING - 0.4, T.AccentHi, 0.1)
+		W.Disc(f, p, 0.8, 0, T.White, 0.1, 3)
+		W.Label(f, name, p, nil, 14)
+	end
+	W.Stale = true
+	task.delay(6, function() if AB.SpotF == f then AB.HideSpot() end end)
+end
+function AB.HideSpot()
+	if not AB.SpotF then return end
+	pcall(function() AB.SpotF:Destroy() end)
+	AB.SpotF = nil
+	App.Planner.W.Gone, App.Planner.W.Stale = true, true
+end
+
 -- ---------- learning from you ----------
 -- every ability you use yourself shows Wspr how the game sends it: which number it has, where the spot is in the
 -- call. Nothing to press, and an ability the game asks to be aimed in its own way works from then on
+-- (AB.Saw: the last few, for Copy Report)
+AB.Saw = {}
 function AB.SeeUse(remote, method, args)
-	if not string.find(string.lower(remote.Name), "abilit", 1, true) or not SR.ActOk(remote.Name) then return end
+	local l = string.lower(remote.Name)
+	local abil, again = string.find(l, "abilit", 1, true) ~= nil, string.find(l, "retarget", 1, true) ~= nil
+	if not (abil or again) or not SR.ActOk(remote.Name) then return end
 	local n = args.n or #args
 	if n < 2 or n > 8 then return end
-	local at, me = {}, nil
+	local at, me, said = {}, nil, {}
 	for i = 1, n do
 		local v = args[i]
 		local tv = typeof(v)
+		said[i] = tv == "number" and tostring(math.floor(v * 100) / 100) or tv
 		if tv == "Vector3" or tv == "CFrame" then
 			if not at.Spot then at.Spot = i elseif not at.To and tv == "Vector3" then at.To = i end
 		elseif v ~= nil then
-			local e, model = AB.TowerEntry(v)
+			-- the towers you place early have low numbers: one counts as a tower when it comes first, or once the
+			-- ability's own number has been
+			local e, model = AB.TowerEntry(v, i == 1 or at.Num ~= nil)
 			if e and e.Mine and not me then me, at.Self, at.SelfModel = e, i, model
 			elseif e then at.Tower, at.TowerModel = at.Tower or i, model
-			elseif not at.Num and type(v) == "number" and v % 1 == 0 and v >= 1 and v <= 20 then at.Num = i end
+			elseif not at.Num and tv == "number" and v % 1 == 0 and v >= 1 and v <= 20 then at.Num = i end
 		end
 	end
-	if not me then return end
+	local function saw(what)
+		table.insert(AB.Saw, 1, remote.Name .. "(" .. table.concat(said, ", ") .. ")  ->  " .. what)
+		AB.Saw[5] = nil
+	end
+	if not me then saw("none of your towers in it") return end
+	local own, p = AB.SentAt[tostring(me.Hash)], at.Spot and AB.PosOf(args[at.Spot])
+	if own and p and os.clock() - own.T < 5 and AB.Flat(own.P, p) < 0.5 then return end   -- Wspr's own
 	local fits, was = {}, {}
 	for _, a in ipairs(AB.List(me.Obj, me.Name)) do
 		was[a.Ab] = AB.Cooldown(a.Ab)
 		local fit
-		if at.Spot then fit = AB.SPOT[a.Kind] or a.Kind == "move" elseif at.Tower then fit = a.Kind == "tower" else fit = a.Auto or a.Kind == "enemy" end
-		if fit then table.insert(fits, a) end
+		if not abil then fit = at.Spot ~= nil and (AB.IsPatrol(AB.Key(me.Name, a.Name)) or AB.Get(a.Ab, "IsManualAimRetargeting"))
+		elseif at.Spot then fit = AB.SPOT[a.Kind] or a.Kind == "move" elseif at.Tower then fit = a.Kind == "tower" else fit = a.Auto or a.Kind == "enemy" end
+		if fit then
+			table.insert(fits, a)
+			if at.Spot then AB.SpotNext[a.Ab] = math.max(AB.SpotNext[a.Ab] or 0, os.clock() + 2) end   -- you're using it: Wspr doesn't get in between
+		end
 	end
-	local num = at.Num and args[at.Num]
-	if #fits == 1 then AB.Learn(me, fits[1], remote, method, args, at) return end
-	for _, a in ipairs(fits) do if num and a.Num == num then AB.Learn(me, a, remote, method, args, at) return end end
+	if #fits == 0 then saw(tostring(me.Name) .. ", no ability that fits") return end
+	local function take(a)
+		saw(tostring(me.Name) .. " " .. a.Name)
+		AB.Learn(me, a, remote, method, args, at)
+	end
+	local one, left = AB.WhichOne(me, fits, at.Num and args[at.Num], at.To ~= nil)
+	if one then take(one) return end
 	-- which one was it? The one that's cooling down a moment later
-	if #fits > 1 then
-		task.delay(1, function()
-			if not Live.Alive then return end
-			for _, a in ipairs(fits) do
-				if AB.Cooldown(a.Ab) > was[a.Ab] + 0.5 then AB.Learn(me, a, remote, method, args, at) return end
-			end
-		end)
+	task.delay(1, function()
+		if not Live.Alive then return end
+		for _, a in ipairs(left) do
+			if AB.Cooldown(a.Ab) > was[a.Ab] + 0.5 then take(a) return end
+		end
+		-- the game doesn't show that either: a line has two spots in the call, the others one
+		local fit = {}
+		for _, a in ipairs(left) do if at.Spot and (a.Kind == "line") == (at.To ~= nil) then table.insert(fit, a) end end
+		if #fit == 1 then take(fit[1]) else saw(tostring(me.Name) .. ", can't tell which ability") end
+	end)
+end
+-- which of these it was, by its number. nil and the ones it can still be when that doesn't settle it
+function AB.WhichOne(me, fits, num)
+	if #fits == 1 then return fits[1] end
+	local left = {}
+	for _, a in ipairs(fits) do
+		local key = AB.Key(me.Name, a.Name)
+		local n = a.Num or AB.NumSeen[key] or (AB.IsPatrol(key) and 1 or nil)
+		if num and n == num then return a end
+		if not (num and n) then table.insert(left, a) end
 	end
+	if #left == 1 and num then return left[1] end
+	return nil, #left > 0 and left or fits
 end
 function AB.Learn(e, a, remote, method, args, at)
 	local key, n = AB.Key(e.Name, a.Name), args.n or #args
@@ -21329,6 +21625,30 @@ function AB.Learn(e, a, remote, method, args, at)
 	local tower = a.Kind == "tower" and at.Tower
 	if tower and (AB.AimCalls()[key] or AB.AimTeach) then return end
 	if not tower and not AB.SPOT[a.Kind] then return end
+	AB.SpotBad[key], AB.SpotFails[key] = nil, nil
+	-- where you aimed comes first: it's right even when the rest of the call can't be kept
+	local p, len = at.Spot and AB.PosOf(args[at.Spot]), nil
+	if p then
+		local s = { P = p }
+		if at.To then
+			-- a line: its second spot is where it ends, or only a direction
+			local v = args[at.To]
+			local ends = v.Magnitude > 1.05
+			local x, z = ends and v.X - p.X or v.X, ends and v.Z - p.Z or v.Z
+			local long = math.sqrt(x * x + z * z)
+			if ends then len = math.floor(long * 10 + 0.5) / 10 end
+			if long > 0.05 then s.DX, s.DZ = x / long, z / long end
+			if ends then s.P = Vector3.new(p.X + x / 2, p.Y, p.Z + z / 2) end
+		end
+		AB.SetMySpot(key, e.Hash, s)
+		-- you moved a Patrol yourself: it stays there for a bit
+		AB.SpotArea[tostring(e.Hash) .. "|" .. key] = { P = s.P, R = AB.RadiusOf(a.Ab, key), T = os.clock(), Until = os.clock() + 15 }
+		local here, range = e.M and D.Pivot(e.M), AB.RangeOf(e, a.Ab)
+		if here and range and AB.Flat(here, p) > range * 1.05 then AB.SpotFree[key] = true end
+		App.ABSig = nil
+		local rule = AB.SpotRule(key)
+		if rule.On and rule.Aim == "mine" and Cfg.AutoAbility then App.Flash(a.Name .. (AB.IsPatrol(key) and " stays on that spot now" or ": that's your spot now"), T.Good) end
+	end
 	local enc = {}
 	for i = 1, n do
 		if i == at.Self then enc[i] = { t = "self" }
@@ -21354,20 +21674,7 @@ function AB.Learn(e, a, remote, method, args, at)
 	end
 	local c = { Remote = remote:GetFullName(), Method = method, N = n, Args = enc, Self = at.Self, SelfModel = at.SelfModel or nil,
 		NumAt = at.Num, Num = at.Num and args[at.Num] or nil, Spot = at.Spot, To = at.To, Foe = foe, FoeModel = foeModel or nil }
-	local p = at.Spot and AB.PosOf(args[at.Spot])
-	if p then
-		AB.MySpot[key] = { P = p, T = os.clock() }
-		if at.To then
-			local v = args[at.To]
-			local len = math.sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z)
-			if len > 1.05 then c.Len = math.floor(AB.Flat(v, p) * 10 + 0.5) / 10 end
-		end
-		-- you moved a Patrol yourself: it stays there for a bit
-		AB.SpotArea[tostring(e.Hash) .. "|" .. key] = { P = p, R = AB.RadiusOf(a.Ab, key), T = os.clock(), Until = os.clock() + 15 }
-		local here, range = e.M and D.Pivot(e.M), AB.RangeOf(e, a.Ab)
-		if here and range and AB.Flat(here, p) > range * 1.05 then AB.SpotFree[key] = true end
-	end
-	AB.SpotBad[key], AB.SpotFails[key] = nil, nil
+	c.Len = len
 	-- (the length of a line you drew is different every time: that alone isn't worth writing the settings again)
 	local function sig(x)
 		if type(x) ~= "table" then return "" end
@@ -21537,8 +21844,13 @@ function AB.FoeReport(out)
 		table.sort(names)
 		if #names > 0 then table.insert(out, "  its fields: " .. table.concat(names, ", ")) end
 	end
+	for _, x in ipairs(AB.Saw) do table.insert(out, "  used by hand: " .. x) end
 	for _, g in ipairs(AB.Collect()) do
 		if not g.Auto then
+			local rule, own, m = AB.SpotRule(g.Key), 0, AB.SpotFor(g.Key)
+			for k in pairs(AB.MySpot[g.Key] or {}) do if k ~= "All" then own += 1 end end
+			table.insert(out, string.format("  %s  on=%s  aim=%s  your spot=%s  towers with their own=%d", g.Key, tostring(rule.On), tostring(rule.Aim),
+				m and string.format("%.0f %.0f %.0f%s", m.P.X, m.P.Y, m.P.Z, m.Old and " (kept from before)" or "") or "none", own))
 			local ab, fl = g.Items[1], {}
 			for _, x in ipairs(AB.KIND_FLAGS) do if AB.Get(ab, x[1]) then table.insert(fl, x[1]) end end
 			local c = AB.SpotCalls()[g.Key]
@@ -21790,7 +22102,7 @@ end
 function App.ABarTick(t)
 	local binds = App.ABarBinds()
 	local show = Cfg.AbilityBar and not Live.Lobby and next(binds) ~= nil
-	App.ABarGui.Enabled = show and true or false
+	App.ABarGui.Enabled = show and not AB.Pick and true or false   -- (picking a spot: not in the way)
 	if not show then return end
 	local keys = {}
 	for k, b in pairs(binds) do table.insert(keys, k .. "=" .. b.K) end
@@ -21896,6 +22208,7 @@ G.Wspr = {
 		pcall(App.Unfocus)
 		pcall(GD.Stop, true)
 		pcall(GD.Flush)
+		pcall(AB.PickStop)
 		pcall(App.Planner.W.Close, true)
 		pcall(App.Planner.Close, true)
 		pcall(App.Planner.Flush)
