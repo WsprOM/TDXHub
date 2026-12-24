@@ -9,7 +9,7 @@ if env.WsprMapPhoto then pcall(env.WsprMapPhoto) end   -- run twice: the first o
 
 local FOV = 20                 -- a narrow lens from far up: walls and buildings hardly lean
 local K = Enum.KeyCode
-local HELP = "MAP PHOTO\n\nWASD / arrows   move\nQ / E   zoom out / in\nR   turn 90°\nC   back to the middle\nL   clear fog and brighten, on / off\nX   hide what the mouse points at (a roof, a crane)\nZ   bring the last one back\nShift   move slowly\n\nH   hide this box, then take your screenshot\nP   finish"
+local HELP = "MAP PHOTO\n\nWASD / arrows   move\nMouse wheel or Q / E   zoom\nR   turn 90°\nC   back to the middle\nL   clear fog and brighten, on / off\nX   hide what the mouse points at (a roof, a crane)\nZ   bring the last one back\nShift   move and zoom slowly\n\nH   hide this box, then take your screenshot\nP   finish"
 local undo, cons, running = {}, {}, true
 local old = {}                 -- [thing] = { property = its value before }
 
@@ -54,6 +54,8 @@ local function findMap()
 end
 local mid, sizeX, sizeZ = findMap()
 local at, height, turn = mid, 500, 0
+local goal = height            -- where the zoom is going: it glides there
+local LOW, HIGH = 40, 9000
 local function fit()
 	local cam = workspace.CurrentCamera
 	local aspect = cam.ViewportSize.X / math.max(1, cam.ViewportSize.Y)
@@ -61,6 +63,7 @@ local function fit()
 	local long, short = math.max(sizeX, sizeZ), math.min(sizeX, sizeZ)
 	at = mid
 	height = math.max(100, math.max(short, long / aspect) * 1.25 / 2 / math.tan(math.rad(FOV / 2)))
+	goal = height
 end
 fit()
 
@@ -161,6 +164,7 @@ local function stop()
 	for _, c in ipairs(cons) do pcall(function() c:Disconnect() end) end
 	pcall(function() RUN:UnbindFromRenderStep("WsprMapPhoto") end)
 	pcall(function() CAS:UnbindAction("WsprMapPhoto") end)
+	pcall(function() CAS:UnbindAction("WsprMapPhotoWheel") end)
 	for o, props in pairs(old) do for k, was in pairs(props) do pcall(function() o[k] = was[1] end) end end
 	for t, on in pairs(CORE) do pcall(function() SGUI:SetCoreGuiEnabled(Enum.CoreGuiType[t], on) end) end
 	for _, f in ipairs(undo) do pcall(f) end
@@ -192,10 +196,21 @@ CAS:BindActionAtPriority("WsprMapPhoto", function(_, state, input)
 	end
 	return Enum.ContextActionResult.Sink
 end, false, 100000, K.W, K.A, K.S, K.D, K.Up, K.Left, K.Down, K.Right, K.Q, K.E, K.R, K.C, K.L, K.X, K.Z, K.H, K.P, K.Space)
+-- the mouse wheel: up is closer. (It's bound as well, so the game doesn't use it for its own camera meanwhile)
+pcall(function()
+	CAS:BindActionAtPriority("WsprMapPhotoWheel", function() return Enum.ContextActionResult.Sink end, false, 100000, Enum.UserInputType.MouseWheel)
+end)
+table.insert(cons, UIS.InputChanged:Connect(function(input)
+	if input.UserInputType ~= Enum.UserInputType.MouseWheel then return end
+	local fine = UIS:IsKeyDown(K.LeftShift)
+	goal = math.clamp(goal * (fine and 0.98 or 0.88) ^ math.clamp(input.Position.Z, -3, 3), LOW, HIGH)
+end))
 RUN:BindToRenderStep("WsprMapPhoto", Enum.RenderPriority.Last.Value, function(dt)
 	local function down(a, b) return (UIS:IsKeyDown(a) or (b and UIS:IsKeyDown(b))) and 1 or 0 end
 	local slow = down(K.LeftShift) == 1 and 0.2 or 1
-	height = math.clamp(height * (1 + (down(K.Q) - down(K.E)) * dt * 0.8 * slow), 40, 9000)
+	goal = math.clamp(goal * (1 + (down(K.Q) - down(K.E)) * dt * 0.8 * slow), LOW, HIGH)
+	height += (goal - height) * math.min(1, dt * 14)
+	if math.abs(goal - height) < goal * 0.0005 then height = goal end   -- there: it stands still for the picture
 	local rot = CFrame.Angles(0, math.rad(turn), 0) * CFrame.Angles(-math.pi / 2, 0, 0)
 	local step = height * 0.25 * dt * slow
 	at += rot.RightVector * (down(K.D, K.Right) - down(K.A, K.Left)) * step + rot.UpVector * (down(K.W, K.Up) - down(K.S, K.Down)) * step
