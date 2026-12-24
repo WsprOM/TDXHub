@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.24.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.24.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -20434,7 +20434,6 @@ AB.PROG_KEYS = { "Progress", "PathProgress", "DistanceTraveled", "DistanceTravel
 AB.PROG_IN = { "MovementHandler", "MoveHandler", "PathHandler", "Movement", "Path" }
 AB.RANGE_KEYS = { "Range", "MaxRange", "AimRange", "AbilityRange", "TargetRange", "MaxDistance" }
 AB.RADIUS_KEYS = { "Radius", "AreaRadius", "PatrolRadius", "AoeRadius", "AOERadius", "BlastRadius", "EffectRadius", "SplashRadius", "ExplosionRadius" }
-AB.FoeFirst = setmetatable({}, { __mode = "k" })   -- [enemy] = when Wspr first saw it
 AB.FoeModel = setmetatable({}, { __mode = "k" })
 -- a field of a game object, its class's fields too. Never an error
 function AB.Field(t, k)
@@ -20532,25 +20531,137 @@ function AB.FoeHp(obj, model)
 	end
 	return hp
 end
--- how far along the path the game says it is, if it says so. Where that's kept is looked up once
-function AB.FoeProg(obj, model)
-	local at = AB.ProgAt
-	if at then
-		local t = at[1] and AB.Field(obj, at[1]) or obj
-		local v = at.Attr and (model and model:GetAttribute(at[2])) or AB.Field(t, at[2])
-		return type(v) == "number" and v or nil
-	end
-	for _, k in ipairs(AB.PROG_KEYS) do
-		if type(AB.Field(obj, k)) == "number" then AB.ProgAt = { false, k } break end
-		for _, p in ipairs(AB.PROG_IN) do
-			if type(AB.Field(AB.Field(obj, p), k)) == "number" then AB.ProgAt = { p, k } break end
-		end
-		if not AB.ProgAt and model and type(model:GetAttribute(k)) == "number" then AB.ProgAt = { false, k, Attr = true } end
-		if AB.ProgAt then break end
-	end
-	return AB.ProgAt and AB.FoeProg(obj, model) or nil
+-- ---------- who's in front ----------
+-- Told by watching the enemies walk, not by what the game calls things: a number counts only once it's seen going one
+-- way while they walk (up or down, both are fine), and so does the map's path. Without either, Wspr goes by how far each
+-- enemy has walked. It remembers the way they went, so one that turns up halfway gets its place too.
+function AB.FoeForget()
+	AB.FoeTrack = setmetatable({}, { __mode = "k" })   -- [enemy] = { First, Seen, P = where, T = since when, Walk, Frame, DX, DZ, Speed, V = its numbers }
+	AB.Nums, AB.NumTried, AB.PathVote = {}, 0, { Sum = 0, Abs = 0, Moves = 0, Same = 0, Back = 0 }
+	AB.WalkMap, AB.WalkUp, AB.WalkN, AB.WalkFrom = {}, {}, 0, nil
+	AB.FoeSorted, AB.FoeOrder, AB.FoeSure = nil, nil, nil
 end
--- every enemy on the map: { P = where, Hp, Prog, Age = seconds on the map, Model, Obj, Id }. Read again 4 times a second at most
+AB.FoeForget()
+AB.NUM_WORDS = { "dist", "prog", "path", "node", "waypoint", "travel", "alpha", "remain", "along" }
+function AB.NumName(k)
+	local l = string.lower(k)
+	for _, w in ipairs({ "speed", "time", "count", "max", "length", "size" }) do if string.find(l, w, 1, true) then return false end end
+	for _, w in ipairs(AB.NUM_WORDS) do if string.find(l, w, 1, true) then return true end end
+	return false
+end
+-- the numbers the game keeps with an enemy that could say how far it is. Looked up on the first few enemies
+function AB.NumFind(obj, model)
+	if #AB.Nums > 0 or AB.NumTried >= 12 then return end
+	AB.NumTried += 1
+	local seen = {}
+	local function add(inn, k, attr)
+		local name = (inn and (inn .. ".") or "") .. k
+		if seen[name] or #AB.Nums >= 10 then return end
+		seen[name] = true
+		table.insert(AB.Nums, { In = inn, Key = k, Attr = attr, Name = name, Sum = 0, Abs = 0, Moves = 0, Same = 0, Back = 0 })
+	end
+	local function look(t, inn)
+		if type(t) ~= "table" then return end
+		for _, k in ipairs(AB.PROG_KEYS) do if type(AB.Field(t, k)) == "number" then add(inn, k) end end
+		for k, v in next, t do if type(k) == "string" and type(v) == "number" and AB.NumName(k) then add(inn, k) end end
+	end
+	pcall(look, obj, nil)
+	for _, p in ipairs(AB.PROG_IN) do pcall(look, AB.Field(obj, p), p) end
+	pcall(function() for k, v in pairs(model:GetAttributes()) do if type(v) == "number" and AB.NumName(k) then add(nil, k, true) end end end)
+	for _, k in ipairs(AB.PROG_KEYS) do pcall(function() if type(model:GetAttribute(k)) == "number" then add(nil, k, true) end end) end
+end
+function AB.NumRead(at, obj, model)
+	local v
+	if at.Attr then v = model and model:GetAttribute(at.Key)
+	elseif at.In then v = AB.Field(AB.Field(obj, at.In), at.Key)
+	else v = AB.Field(obj, at.Key) end
+	return type(v) == "number" and v == v and v or nil
+end
+-- an enemy walked on: did this number go up, down, or not at all?
+function AB.Vote(at, d)
+	if d == 0 then at.Same += 1
+	else
+		-- a big step back (it starts again at every corner) says nothing about the whole way
+		if at.Moves >= 4 and d * at.Sum < 0 and math.abs(d) > 6 * at.Abs / at.Moves then at.Back += 1 end
+		at.Sum += d
+		at.Abs += math.abs(d)
+		at.Moves += 1
+	end
+	if at.Moves + at.Same > 600 then at.Sum /= 2 at.Abs /= 2 at.Moves /= 2 at.Same /= 2 at.Back = math.max(at.Back - 1, 0) end
+end
+-- 1: grows on the way, -1: shrinks, nil: not known, or no use
+function AB.Sign(at)
+	if at.Moves < 4 or at.Back >= 2 or math.abs(at.Sum) < 0.85 * at.Abs or at.Moves < at.Same then return nil end
+	return at.Sum > 0 and 1 or -1
+end
+-- how far one has walked. Walks are measured from where Wspr first saw somebody; where one walks into another's
+-- track, the two are put on one measure
+AB.CELL = 6
+function AB.WalkRoot(id, w)
+	local up, n = AB.WalkUp[id], 0
+	while up and n < 400 do
+		id, w, n = up.To, w + up.Off, n + 1
+		up = AB.WalkUp[id]
+	end
+	return id, w
+end
+function AB.WalkStep(tr, p, moved)
+	local C, ax, az = AB.CELL, tr.P.X, tr.P.Z
+	local dx, dz = (p.X - ax) / moved, (p.Z - az) / moved
+	local function link(m)
+		if dx * m.DX + dz * m.DZ < 0.3 then return false end   -- the path next to it, the other way
+		local a, wa = AB.WalkRoot(tr.Frame, tr.Walk + moved)
+		local b, wb = AB.WalkRoot(m.F, m.W + (p.X - m.X) * dx + (p.Z - m.Z) * dz)   -- (that footprint is a little before or after it)
+		if a == b then return false end
+		AB.WalkUp[a] = { To = b, Off = wb - wa }
+		tr.Frame, tr.Walk = b, wb - moved
+		return true
+	end
+	-- the piece it walked, a square at a time
+	local steps = math.min(math.ceil(moved / C), 20)
+	for i = 1, steps do
+		local s = moved * i / steps
+		local k = math.floor((ax + dx * s) / C) * 65536 + math.floor((az + dz * s) / C)
+		local m = AB.WalkMap[k]
+		if not m then AB.WalkMap[k] = { F = tr.Frame, W = tr.Walk + s, X = ax + dx * s, Z = az + dz * s, DX = dx, DZ = dz }
+		elseif i == steps and m.F ~= tr.Frame and link(m) then tr.Tied = true end
+	end
+	if not tr.Tied then
+		-- they don't all walk on the same line: the squares beside it count too
+		local cx, cz = math.floor(p.X / C), math.floor(p.Z / C)
+		for _, o in ipairs({ 65536, -65536, 1, -1 }) do
+			local m = AB.WalkMap[cx * 65536 + cz + o]
+			if m and m.F ~= tr.Frame and link(m) then tr.Tied = true break end
+		end
+	end
+	tr.Walk += moved
+	tr.DX, tr.DZ = dx, dz
+end
+-- one enemy seen at a spot. Says what's known about it
+function AB.Track(key, p, obj, model, now)
+	local tr = AB.FoeTrack[key]
+	local moved = tr and AB.Flat(p, tr.P) or 0
+	-- gone for a while or suddenly somewhere else: the game used the model again for a new one
+	if not tr or now - tr.Seen > 2 or moved > 30 + 80 * (now - tr.T) then
+		AB.WalkN += 1
+		tr = { First = now, P = p, T = now, Walk = 0, Frame = AB.WalkN, V = {} }
+		AB.FoeTrack[key] = tr
+		AB.NumFind(obj, model)
+		for i, at in ipairs(AB.Nums) do tr.V[i] = AB.NumRead(at, obj, model) end
+	elseif moved >= 1 then
+		for i, at in ipairs(AB.Nums) do
+			local v, was = AB.NumRead(at, obj, model), tr.V[i]
+			if v and was then AB.Vote(at, v - was) end
+			tr.V[i] = v
+		end
+		AB.WalkStep(tr, p, moved)
+		tr.Speed = moved / math.max(now - tr.T, 0.05)
+		tr.P, tr.T, tr.Moved = p, now, true
+	end
+	tr.Seen = now
+	return tr
+end
+-- every enemy on the map: { P = where, Hp, Age = seconds on the map, Tr = its track, Model, Obj, Id }. Read again 4 times a second at most
 function AB.Foes()
 	local now = os.clock()
 	if AB.FoeList and now - AB.FoeAt < 0.25 then return AB.FoeList end
@@ -20571,8 +20682,9 @@ function AB.Foes()
 		local hp = AB.FoeHp(obj, model)
 		if hp and hp <= 0 then return end
 		seen[key] = true
-		AB.FoeFirst[key] = AB.FoeFirst[key] or now
-		table.insert(out, { P = p, Hp = hp or 0, Prog = AB.FoeProg(obj, model), Age = now - AB.FoeFirst[key], Model = model, Obj = obj, Id = obj and Hash.KeyOf(obj) or nil })
+		AB.WalkFrom = AB.WalkFrom or now
+		local tr = AB.Track(key, p, obj, model, now)
+		table.insert(out, { P = p, Hp = hp or 0, Tr = tr, Age = now - tr.First, Model = model, Obj = obj, Id = obj and Hash.KeyOf(obj) or nil })
 	end
 	if not AB.FoeSrc and not AB.FoeBusy and now - (AB.FoeTry or -99) > 20 then
 		AB.FoeTry = now
@@ -20677,39 +20789,74 @@ function AB.PathLeft(p)
 	end
 	return left
 end
--- who's first: Go is bigger the further along an enemy is. By the game's own number, else by the path, else by how
--- long it's been on the map. If the oldest enemies come out last, that number means something else: time counts then
+-- who's first: Go is bigger the further along an enemy is. By the game's own number, else by the path, else by how far
+-- each one has walked. AB.FoeSure: it's known, not just the best guess so far
 function AB.FoeSort(list)
 	if AB.FoeSorted == list then return end
 	AB.FoeSorted = list
-	local how
-	local function check()
-		local n, a, g = #list, 0, 0
-		for _, f in ipairs(list) do a += f.Age g += f.Go end
-		local sum = 0
-		for _, f in ipairs(list) do sum += (f.Age - a / n) * (f.Go - g / n) end
-		return n < 4 or sum >= 0
+	local n, how, sure = #list, nil, true
+	-- nobody has taken a step yet: what the names say is the best guess there is
+	local still = true
+	for _, f in ipairs(list) do if f.Tr.Moved then still = false break end end
+	local function signOf(v, name)
+		local sign = AB.Sign(v)
+		if sign or not still or v.Moves + v.Same > 0 then return sign end
+		local l = string.lower(name)
+		return (string.find(l, "remain", 1, true) or string.find(l, "left", 1, true)) and -1 or 1
 	end
-	local all = #list > 0
-	for _, f in ipairs(list) do
-		if f.Prog == nil then all = false break end
-		f.Go = f.Prog + f.Age * 1e-6
-	end
-	if all and check() then how = "the game's " .. tostring(AB.ProgAt and AB.ProgAt[2]) end
-	if not how and #list > 0 and #AB.Paths() > 0 then
-		all = true
-		for _, f in ipairs(list) do
-			local left = AB.PathLeft(f.P)
-			if not left then all = false break end
-			f.Go = -left
+	for i, at in ipairs(AB.Nums) do
+		local sign = signOf(at, at.Name)
+		if sign then
+			local all = true
+			for _, f in ipairs(list) do
+				local v = AB.NumRead(at, f.Obj, f.Model)
+				if not v then all = false break end
+				f.Way = sign * v
+			end
+			if all then how = "the game's " .. at.Name .. (sign < 0 and " (it counts down)" or "") break end
 		end
-		if all and check() then how = "the map's path" end
+	end
+	if not how and n > 0 and #AB.Paths() > 0 then
+		-- the path's own numbers can run either way too
+		for i = 1, math.min(n, 15) do
+			local tr = list[i].Tr
+			local left = AB.PathLeft(tr.P)
+			if left and tr.Left and tr.LeftWalk and tr.Walk - tr.LeftWalk >= 1 and tr.LeftFrame == tr.Frame then AB.Vote(AB.PathVote, tr.Left - left) end
+			if left and (tr.LeftWalk ~= tr.Walk or tr.LeftFrame ~= tr.Frame) then tr.Left, tr.LeftWalk, tr.LeftFrame = left, tr.Walk, tr.Frame end
+		end
+		local sign = signOf(AB.PathVote, "path")
+		if sign then
+			local all = true
+			for _, f in ipairs(list) do
+				local left = AB.PathLeft(f.P)
+				if not left then all = false break end
+				f.Way = -sign * left
+			end
+			if all then how = "the map's path" .. (sign < 0 and " (numbered from the end)" or "") end
+		end
+	end
+	local roots, count = {}, 0
+	for _, f in ipairs(list) do
+		local id, w = AB.WalkRoot(f.Tr.Frame, f.Tr.Walk)
+		f.Walk = w
+		if f.Tr.Moved and not roots[id] then roots[id] = true count += 1 end
+		if not how then f.Way = w end
 	end
 	if not how then
-		for _, f in ipairs(list) do f.Go = f.Age end
-		how = "time on the map"
+		how = "how far they walked"
+		-- just started watching a map that's full of enemies: a few seconds until they've crossed each other's tracks
+		sure = n < 2 or (count == 1) or (AB.WalkFrom ~= nil and os.clock() - AB.WalkFrom > 6)
 	end
-	AB.FoeOrder = how
+	local s = table.clone(list)
+	for i, f in ipairs(s) do f.I = i end
+	table.sort(s, function(a, b)
+		if a.Way ~= b.Way then return a.Way > b.Way end
+		if a.Walk ~= b.Walk then return a.Walk > b.Walk end
+		if a.Age ~= b.Age then return a.Age > b.Age end
+		return a.I < b.I
+	end)
+	for i, f in ipairs(s) do f.Go = n - i + 1 end
+	AB.FoeOrder, AB.FoeSure = how, sure
 end
 -- the ground under a spot, like your click would hit it: an enemy's own position is its middle, up in the air, and
 -- the game says no to a spot that isn't on the ground
@@ -20737,7 +20884,7 @@ end
 -- how far a tower's ability reaches (nil: the game doesn't say), and how big the area it hits is
 function AB.RangeOf(e, ab)
 	local r = AB.NumOf(ab, AB.RANGE_KEYS, 1, 2000)
-	if r then return r end
+	if r then return r, true end   -- (true: the ability's own)
 	local obj = e and e.Obj
 	for _, k in ipairs({ "GetRange", "GetCurrentRange" }) do
 		if type(AB.Field(obj, k)) == "function" then
@@ -20800,12 +20947,12 @@ function AB.SpotCall(g)
 	end
 	return nil, "use it once yourself: Wspr sees how it's aimed"
 end
-AB.NumSeen, AB.SpotTurn = {}, {}
+AB.NumSeen, AB.SpotTurn, AB.NoLead = {}, {}, {}
 -- the spot for one tower's ability, by what you picked. nil and why when there isn't one
 function AB.PickSpot(g, e, ab, rule)
 	local foes = AB.Foes()
 	if #foes == 0 then return nil, AB.FoeFrom and "no enemies on the map" or "looking for the enemies" end
-	local r, here = AB.RadiusOf(ab, g.Key), e.M and D.Pivot(e.M)
+	local r, here, now = AB.RadiusOf(ab, g.Key), e.M and D.Pivot(e.M), os.clock()
 	local function near(p, by)
 		local out = {}
 		for _, f in ipairs(foes) do if AB.Flat(f.P, p) <= by then table.insert(out, f) end end
@@ -20818,11 +20965,12 @@ function AB.PickSpot(g, e, ab, rule)
 		if n < math.max(tonumber(rule.Min) or 1, 1) then return nil, n == 0 and "no enemies at your spot" or string.format("%d enemies at your spot, it waits for %d", n, rule.Min) end
 		return { P = m.P, N = n, R = r }
 	end
-	-- only the enemies it reaches, when the game says how far that is. If there are none, one try further away shows
-	-- whether that range counts for this ability at all
-	local range, free = AB.RangeOf(e, ab), AB.SpotFree[g.Key]
-	local list, far = foes, false
-	if range and here and free ~= true then
+	-- only the enemies it reaches, when the ability itself says how far that is. The tower's own range is often just how
+	-- far it shoots, and a Patrol flies further: then the game gets asked once, a no means it does count
+	local range, own = AB.RangeOf(e, ab)
+	local free, list, far = AB.SpotFree[g.Key], foes, false
+	local limit = range and here and free ~= true and (free == false or (own and not AB.Stays(g)))
+	if limit then
 		list = near(here, range)
 		if #list == 0 then
 			if free == false then return nil, "no enemies in its range" end
@@ -20830,6 +20978,7 @@ function AB.PickSpot(g, e, ab, rule)
 		end
 	end
 	AB.FoeSort(foes)
+	if (rule.Aim == "first" or rule.Aim == "last") and not AB.FoeSure and not rule.Now then return nil, "seeing who's in front" end
 	local best, score, group
 	if rule.Aim == "crowd" then
 		-- enemies another tower's Patrol is on already count for half: two Hangars take two crowds
@@ -20893,11 +21042,22 @@ function AB.PickSpot(g, e, ab, rule)
 				local v = AB.Flat(f.P, mid)
 				if v < d then p, d = f.P, v end
 			end
-		elseif not (range and here and not far and free ~= true) or AB.Flat(mid, here) <= range then
+		elseif not limit or far or AB.Flat(mid, here) <= range then
 			p = mid
 		end
 	end
-	local s = { P = AB.Ground(p, foes), N = #group, R = r, Foe = best, Far = far }
+	-- it keeps walking: a Patrol goes a little ahead of it, so it's over it for longer
+	local ahead = nil
+	if AB.Stays(g) and rule.Aim ~= "crowd" and g.Kind ~= "path" and g.Kind ~= "enemy" and not AB.NoLead[g.Key] and best.Tr.DX and now - best.Tr.T < 1.5 then
+		local by = math.min((best.Tr.Speed or 0) * 1.5, r * 0.8)
+		if by > 2 then
+			ahead = Vector3.new(p.X + best.Tr.DX * by, p.Y, p.Z + best.Tr.DZ * by)
+			if limit and not far and AB.Flat(ahead, here) > range then ahead = nil end
+		end
+	end
+	p = ahead or p
+	if range and here and free == nil and AB.Flat(p, here) > range then far = true end
+	local s = { P = AB.Ground(p, foes), N = #group, R = r, Foe = best, Far = far, Lead = ahead ~= nil }
 	if g.Kind == "line" then
 		-- along the group: the way it's stretched out
 		local xx, xz, zz = 0, 0, 0
@@ -20920,7 +21080,7 @@ function AB.StayPut(g, h, s, rule)
 	for _, f in ipairs(AB.Foes()) do
 		if AB.Flat(f.P, a.P) <= a.R * 1.1 then
 			n += 1
-			if f == s.Foe then there = true end
+			if f == s.Foe and AB.Flat(f.P, a.P) <= a.R * 0.75 then there = true end
 		end
 	end
 	if rule.Aim ~= "crowd" then return there end
@@ -20997,6 +21157,12 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 			return
 		end
 		AB.SpotArea[h .. "|" .. key] = area
+		if s.Lead and not AB.NoLead[key] and not s.Far then
+			-- ahead of it may be a spot the game doesn't take: right on it from now on
+			AB.NoLead[key] = true
+			AB.SpotNext[ab] = os.clock() + 1
+			return
+		end
 		if s.Far then
 			-- that far doesn't work, so its range does count
 			AB.SpotFree[key] = false
@@ -21067,11 +21233,13 @@ function AB.SpotTry(g, rule)
 end
 -- twice a second: every ability Wspr aims at the enemies
 function AB.SpotStep()
-	if Live.Lobby or not Cfg.AutoAbility then return end
+	if Live.Lobby or not (Cfg.AutoAbility or next(AB.Binds())) then return end
 	for _, g in ipairs(AB.Collect()) do
 		if AB.SPOT[g.Kind] then
 			local rule = AB.SpotRule(g.Key)
-			AB.SpotWhy[g.Key] = rule.On and AB.SpotTry(g, rule) or nil
+			-- they're watched while it cools down too, and for your key: that's how Wspr knows who's in front
+			if rule.On and (Cfg.AutoAbility or AB.BindOf(g.Key)) then AB.Foes() end
+			AB.SpotWhy[g.Key] = rule.On and Cfg.AutoAbility and AB.SpotTry(g, rule) or nil
 		end
 	end
 end
@@ -21083,7 +21251,7 @@ function AB.SpotKey(g, list, at)
 	for _, ab in ipairs(call and list or {}) do
 		local e = AR.FindByHash(g.Hashes[at[ab]])
 		local s, w
-		if e then s, w = AB.PickSpot(g, e, ab, { Aim = rule.Aim, Min = 1 }) end
+		if e then s, w = AB.PickSpot(g, e, ab, { Aim = rule.Aim, Min = 1, Now = true }) end
 		if s then
 			AB.SpotBad[g.Key] = nil
 			local ok, w2 = AB.FireSpot(g, at[ab], e, ab, call, s, rule)
@@ -21352,6 +21520,13 @@ function AB.FoeReport(out)
 	local list = AB.Foes()
 	AB.FoeSort(list)
 	table.insert(out, string.format("ENEMIES  from=%s  now=%d  first-by=%s", tostring(AB.FoeFrom or "not found"), #list, tostring(AB.FoeOrder)))
+	local function vote(name, v)
+		return string.format("%s %s (%.0f%% one way, moved %d, same %d, back %d)", name, AB.Sign(v) == 1 and "grows" or AB.Sign(v) == -1 and "shrinks" or "not used", v.Abs > 0 and v.Sum / v.Abs * 100 or 0, v.Moves, v.Same, v.Back)
+	end
+	local votes = {}
+	for _, at in ipairs(AB.Nums) do table.insert(votes, vote(at.Name, at)) end
+	if #(AB.PathList or {}) > 0 then table.insert(votes, vote("map path", AB.PathVote)) end
+	table.insert(out, "  who's in front: sure=" .. tostring(AB.FoeSure) .. "  " .. (#votes > 0 and table.concat(votes, ", ") or "no numbers, no path"))
 	local f = list[1]
 	if f then
 		table.insert(out, string.format("  one of them: at %.0f %.0f %.0f  health=%s  id=%s  model=%s", f.P.X, f.P.Y, f.P.Z, tostring(f.Hp), tostring(f.Id), f.Model and f.Model:GetFullName() or "none"))

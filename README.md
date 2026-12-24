@@ -63,6 +63,17 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.24.1
+Hangar's Patrol goes to the right enemy.
+
+**Fixed**
+- **"First" could go to the last enemy, and "Last" to the first.** Wspr now watches which way the enemies walk, instead of trusting the game's number or the map's path. If neither helps, it goes by how far each enemy has walked.
+- **Patrol only looked at enemies inside the Hangar's own range.** With a Hangar near the start, the "first" one it saw was one of the last. It now looks at the whole map, and only keeps to the range if the game says no.
+
+**Changed**
+- **Patrol flies a little ahead of a walking enemy** on First, Last, Strongest and Closest, so the enemy stays in its area for longer.
+- Copy Report says how Wspr tells who's in front.
+
 ### 1.24.0
 A tidier window, auto targeting, a new Abilities page, and Hangar's Patrol aimed at the enemies.
 
