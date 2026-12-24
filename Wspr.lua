@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.26.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.27.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -98,7 +98,7 @@ local Cfg = {
 	WaveSource = false, PlaceFormat = false, SellFormat = false, AutoAbility = false, AbilityOff = {}, StatusHud = true, HudPos = false, MiniHudPos = false,
 	ARSkip = {}, ARMinCash = {}, UQGroups = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
 	Theme = "Midnight", Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, BigMinimize = false, DevMode = false, UpgradeQueue = true, ChainAbilities = true, LoadAfterTeleport = true,
-	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false,
+	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false, SkipMaps = {}, SkipHold = false,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideAuto = false, PlanPos = false, GuideKey = "RightBracket",
 	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyGuideAuto = false, KeyDraw = false, KeyHide = false, HudHide = {}, HudScale = 1, HudClear = "Off",
 	Dust = "Calm", Motion = true, Intro = true, GuideSmall = false,
@@ -175,6 +175,12 @@ function Store.Accept(k, v)
 			if type(name) ~= "string" or type(r) ~= "table" or type(r.On) ~= "boolean" or type(r.Aim) ~= "string"
 				or (r.Wave ~= nil and type(r.Wave) ~= "number") or (r.Min ~= nil and type(r.Min) ~= "number") then return false end
 		end
+		return true
+	end
+	if k == "SkipMaps" then
+		-- "Castellan Reach" -> { M = "except", W = "20, 26" }
+		if type(v) ~= "table" then return false end
+		for map, x in pairs(v) do if type(map) ~= "string" or type(x) ~= "table" or type(x.M) ~= "string" or type(x.W) ~= "string" then return false end end
 		return true
 	end
 	if k == "MySpots" then
@@ -1710,7 +1716,7 @@ function Hash.InstallSpy()
 		if not G.WsprWatch(remote) then return end   -- a hook left by an older Wspr calls this for every remote
 		if not AR.IsOwn(remote, args) then            -- Wspr's own calls are booked where they're sent
 			pcall(AR.OnRemote, remote, method, args)   -- sell / place / upgrade bookkeeping for auto-replace
-			pcall(VS.OnRemote, remote, method, args)   -- your skip vote: auto skip learns it
+			pcall(VS.OnRemote, remote, method, args)   -- your skip vote: Wspr learns it
 			pcall(SR.OnRemoteCall, remote, method, args)   -- skip votes and game speed changes, for recordings
 			if G.WsprSpeedTeach then pcall(SR.OnTeachCall, remote, method, args) end
 			if G.WsprAimTeach then pcall(AB.OnAimTeachCall, remote, method, args) end   -- learning an aimed ability (Uber)
@@ -2033,6 +2039,14 @@ function Tele.RefreshWaves()
 	local ok, list = pcall(Tele.WaveCandidates)
 	if ok then Tele.WaveCands = list end
 end
+-- Until a match begins, TDX's wave number already says 50 (in every saved battle: up to a minute, while you can place
+-- towers). It's the time before wave 1. The real wave 50 comes after 49, or Wspr is loaded long after you joined
+Tele.IDLE_WAVE, Tele.IDLE_TIME = 50, 180
+function Tele.Idle(v)
+	if v ~= Tele.IDLE_WAVE or Tele.LastWave ~= nil then return false end
+	local ok, t = pcall(time)
+	return (ok and tonumber(t) or 0) < Tele.IDLE_TIME
+end
 function Tele.Wave()
 	local now = os.clock()
 	-- a wave number on your screen that's still there: look again only once a minute
@@ -2058,11 +2072,17 @@ function Tele.Wave()
 			if v then
 				if Cfg.WaveSource and c.Label == Cfg.WaveSource then
 					Tele.WaveUsed = c
+					if Tele.Idle(v) then return 0 end
 					Tele.LastWave, Tele.WaveJump = v, nil
 					return v
 				end
-				-- visible text on your screen beats hidden text and loose values
-				local score = c.Kind == "screen" and (Tele.Visible(c.Inst) and 3 or -1) or 1
+				-- visible text on your screen beats hidden text and loose values, and the game's own wave counter beats the
+				-- rest: a tower's or a boss's "wave 12" isn't the wave you're on. Hidden for a moment, it still counts
+				local score = 1
+				if c.Kind == "screen" then
+					local main = string.find(c.Label, "GameInfoBar", 1, true) and not string.find(c.Label, "PVP", 1, true)
+					score = Tele.Visible(c.Inst) and (main and 4 or 3) or (main and u and u.Label == c.Label and 3.5 or -1)
+				end
 				-- on a tie: the source we used last time, then a value that follows the last wave, then the higher one
 				local better = not best or score > bestScore
 				if not better and score == bestScore then
@@ -2076,8 +2096,10 @@ function Tele.Wave()
 		end
 	end
 	if bestVal == nil then return last end
-	-- waves only go up one at a time: a sudden jump (or a drop) has to stay for a few seconds before it counts
-	if last and not fits(bestVal) then
+	if Tele.Idle(bestVal) then Tele.WaveUsed = best return 0 end
+	-- waves only go up one at a time: a sudden jump (or a drop) has to stay for a few seconds before it counts, and so
+	-- does a new number from another place than the last one
+	if last and (not fits(bestVal) or (bestVal ~= last and u and u.Label ~= best.Label)) then
 		local j = Tele.WaveJump
 		if not (j and j.Value == bestVal) then
 			Tele.WaveJump = { Value = bestVal, Since = now }
@@ -3196,15 +3218,20 @@ function SR.OnSell(h)
 		end
 	end
 end
--- a skip vote (yours or auto skip's), once per wave
-function SR.OnSkip(w)
-	w = w or tonumber((App.Data or {}).Wave)
+-- a skip vote (yours or Wspr's), once per wave: the last one, because that's the one the game took. at: when it went out
+function SR.OnSkip(w, at)
+	w, at = w or tonumber((App.Data or {}).Wave), at or os.clock()
 	for _, R in ipairs(SR.Recorders()) do
-		local key = tostring(w or "?")
-		if not R.Skips[key] then
-			R.Skips[key] = true
-			SR.Add(R, { K = "skip" })
+		local key, c = tostring(w or "?"), VS.Cur
+		local s = R.Skips[key]
+		if not s then
+			s = SR.Add(R, { K = "skip" })
+			R.Skips[key] = s
+			if w then s.Wave = w end
 		end
+		s.T = math.floor((at - (R.Rec.Started or at)) * 10 + 0.5) / 10
+		if s.WT and c and c.W == w then s.WT = math.floor(math.max(0, at - c.Began) * 10 + 0.5) / 10 end
+		R.Rev += 1
 	end
 end
 -- game speed (1.5x...). The guide asks you to do them again, so only calls that are clearly about the game speed are
@@ -3258,9 +3285,9 @@ end
 function SR.OnRemoteCall(remote, method, args)
 	local l = string.lower(remote.Name)
 	local n = args.n or #args
-	local skip = string.find(l, "skip", 1, true) ~= nil
-	for i = 1, n do if type(args[i]) == "string" and string.find(string.lower(args[i]), "skip", 1, true) then skip = true end end
-	if skip then SR.OnSkip() return end
+	local vote = VS.VoteOf(remote, args)
+	if vote == "yes" then SR.OnSkip() end
+	if vote or string.find(l, "skip", 1, true) then return end
 	if SR.OnAct(remote, method, args) then return end   -- an ability / tower option on one of your towers
 	local path = remote:GetFullName()
 	local f = SR.SpeedFmt()
@@ -4328,6 +4355,26 @@ function BL.ClearNow()
 	end)
 end
 -- the saved battles, plus the one the last Wspr was recording when the match ended
+-- battles saved before 1.27.0 often begin at "wave 50" (see Tele.Idle), and the towers you placed early were saved with
+-- it: that was the time before wave 1, and the battle didn't reach wave 50
+function BL.FixStart(b)
+	local log = b.WaveLog
+	local a, z = type(log) == "table" and log[1], type(log) == "table" and log[2]
+	if not (type(a) == "table" and type(z) == "table" and type(a.W) == "number" and type(z.W) == "number" and a.W > z.W + 1 and z.W <= 1) then return false end
+	local to = tonumber(z.T) or 0
+	for _, list in ipairs({ b.Steps, type(b.SpeedLog) == "table" and b.SpeedLog or {} }) do
+		for _, s in ipairs(list) do
+			if type(s) == "table" and (s.Wave == a.W or s.W == a.W) and (tonumber(s.T) or 0) <= to then
+				if s.W ~= nil then s.W = z.W else s.Wave = z.W end
+			end
+		end
+	end
+	z.T = a.T
+	table.remove(log, 1)
+	b.Waves = 0
+	for _, x in ipairs(log) do if type(x) == "table" and type(x.W) == "number" and x.W > b.Waves then b.Waves = x.W end end
+	return true
+end
 function BL.Load()
 	if BL.Loaded then return end
 	BL.Loaded = true
@@ -4335,7 +4382,7 @@ function BL.Load()
 	if isfile(BL.File) then
 		local ok, data = pcall(function() return S.HttpService:JSONDecode(readfile(BL.File)) end)
 		if ok and type(data) == "table" and type(data.Battles) == "table" then
-			for _, b in ipairs(data.Battles) do if BL.Valid(b) then table.insert(BL.List, b) end end
+			for _, b in ipairs(data.Battles) do if BL.Valid(b) then pcall(BL.FixStart, b) table.insert(BL.List, b) end end
 		elseif not ok then
 			Con.Log("WARN", "couldn't read " .. BL.File .. ": " .. tostring(data))
 		end
@@ -4345,6 +4392,7 @@ function BL.Load()
 		local dup = false
 		for _, x in ipairs(BL.List) do if x.Id == b.Id then dup = true end end
 		if not dup and (#b.Steps > 0 or (type(b.WaveLog) == "table" and #b.WaveLog > 0)) then
+			pcall(BL.FixStart, b)
 			table.insert(BL.List, 1, b)
 			BL.WriteList()
 		end
@@ -4410,6 +4458,7 @@ function BL.Tick()
 		R.LastWave = w
 		table.insert(rec.WaveLog, { W = w, T = secs, Cash = AR.Cash(), Hp = d.Hp, Max = d.Max })
 		if w > (rec.Waves or 0) then rec.Waves = w end
+		if #rec.WaveLog == 2 then pcall(BL.FixStart, rec) end
 		R.Rev += 1
 	end
 	local sp = BL.SpeedNow()
@@ -4508,19 +4557,35 @@ function BL.Export(b)
 end
 
 --// ----------------------------------------------------------
---// AUTO SKIP  (votes to skip waves for you)
+--// WAVE SKIP  (votes to skip waves for you)
 --// ----------------------------------------------------------
--- Three ways: every wave, only the waves you list, or every wave except the ones you list. "The wave" is the wave
--- number on your screen when the skip vote comes up. When the game shows a skip button, Wspr votes the moment it
--- appears; with no button found it votes a few seconds into the wave, and twice more 10s apart in case the vote
--- wasn't open yet. The vote itself is learned from your own click on the game's skip button (kept in Wspr.json);
--- until then Wspr tries the game's remote with "skip" in its name.
-VS.Votes, VS.Done, VS.YouVoted, VS.Why = 0, {}, {}, "off"
+-- Three ways: every wave, only the waves you pick, or every wave except the ones you pick. "The wave" is the number on
+-- your screen when the game asks; skipping it makes the next one start early.
+-- What saved TDX matches show: the game asks about 10 seconds into a wave, on big waves only after a minute or more.
+-- A vote before that is ignored. One that counts makes the next wave start about 4 seconds later. So Wspr votes when
+-- the question comes up on your screen, then watches the wave number: no next wave means the vote didn't count, and it
+-- votes again. (Before, one vote was the end of it for that wave, whether the game took it or not.)
+VS.Votes, VS.Skipped, VS.Done, VS.YouVoted, VS.Got, VS.Why, VS.State = 0, 0, {}, {}, {}, "Off", "off"
 VS.MODES = { "all", "only", "except" }
--- "1-10, 15, 30+" -> { {1,10}, {15,15}, {30,inf} }, plus the bits that weren't understood
+VS.TOOK = 10      -- seconds after a vote in which the next wave has to start, for the vote to be the reason
+VS.AGAIN = 6      -- seconds before voting again when nothing happened
+VS.LEFT = 4       -- seconds into a wave in which a question that was already there belongs to the wave before
+VS.MAX_TRIES = 60 -- votes for one wave, at most
+VS.LAST = 999     -- the highest wave a list can name one by one ("30+" goes on for ever)
+VS.On = setmetatable({}, { __mode = "k" })   -- [thing on screen] = when it came up
+VS.Log = {}       -- the last waves it voted on (Copy report)
+-- "1-10, 15, 30+" -> { {1,10}, {15,15}, {30,inf} }, plus the bits that weren't understood. "5 to 10", "30 and up" and
+-- "start" (the time before wave 1) are fine too
 function VS.Parse(str)
 	local ranges, bad = {}, {}
-	local s = string.gsub(tostring(str or ""), "%s*%-%s*", "-")
+	local s = string.lower(tostring(str or ""))
+	s = string.gsub(string.gsub(s, "–", "-"), "—", "-")
+	s = string.gsub(s, "waves?", " ")
+	s = string.gsub(s, "start", "0")
+	s = string.gsub(s, "(%d+)%s+and%s+%a+", function(n) return n .. "+" end)   -- "30 and up", "30 and later"
+	s = string.gsub(s, "(%d)%s*to%s*(%d)", "%1-%2")
+	s = string.gsub(s, "%f[%a]and%f[%A]", " ")
+	s = string.gsub(string.gsub(s, "%s*%-%s*", "-"), "%s+%+", "+")
 	for tok in string.gmatch(s, "[^,;%s]+") do
 		local a, b = string.match(tok, "^(%d+)%-(%d+)$")
 		local one = string.match(tok, "^(%d+)$")
@@ -4549,19 +4614,107 @@ function VS.Text(ranges)
 	end
 	return table.concat(out, ", ")
 end
+-- a set of waves -> ranges. tail: it goes on after the last one
+function VS.Ranges(on, tail)
+	local out, from = {}, nil
+	for i = 0, VS.LAST + 1 do
+		local v = i <= VS.LAST and on[i]
+		if v and not from then from = i
+		elseif not v and from then
+			table.insert(out, { from, (tail and i > VS.LAST) and math.huge or i - 1 })
+			from = nil
+		end
+	end
+	return out
+end
+-- the map you're on (nil in the lobby, or while it isn't known)
+function VS.Map() return AB.SpotMap and AB.SpotMap() or nil end
+-- what's picked: the mode and the list, and the map when this map has its own
+function VS.Rule()
+	local map = VS.Map()
+	local own = map and type(Cfg.SkipMaps) == "table" and Cfg.SkipMaps[map]
+	local m, w = Cfg.SkipMode, Cfg.SkipWaves
+	if type(own) == "table" then m, w = own.M, own.W else map = nil end
+	return table.find(VS.MODES, m) and m or "all", tostring(w or ""), map
+end
+function VS.SetRule(mode, waves)
+	local _, _, map = VS.Rule()
+	if map then Cfg.SkipMaps[map] = { M = mode, W = waves } else Cfg.SkipMode, Cfg.SkipWaves = mode, waves end
+	Store.Save()
+end
+-- this map gets its own list (it starts as a copy of the usual one), or goes back to the usual one
+function VS.SetOwn(on)
+	local map = VS.Map()
+	if not map then return end
+	if type(Cfg.SkipMaps) ~= "table" then Cfg.SkipMaps = {} end
+	local m, w = VS.Rule()
+	Cfg.SkipMaps[map] = on and { M = m, W = w } or nil
+	Store.Save()
+end
 function VS.Listed(w)
-	local ranges = VS.Parse(Cfg.SkipWaves)
-	for _, r in ipairs(ranges) do if w >= r[1] and w <= r[2] then return true end end
+	local _, waves = VS.Rule()
+	if VS.Read ~= waves then VS.Read, VS.ReadList = waves, (VS.Parse(waves)) end
+	for _, r in ipairs(VS.ReadList) do if w >= r[1] and w <= r[2] then return true end end
 	return false
 end
 -- should wave w be skipped?
 function VS.Wants(w)
-	local mode = Cfg.SkipMode
+	local mode = VS.Rule()
 	if mode == "only" then return w ~= nil and VS.Listed(w) end
 	if mode == "except" then return w ~= nil and not VS.Listed(w) end
 	return true
 end
--- the skip buttons / panels on your screen (anything named or labelled "skip" in the game's own GUI)
+-- waves a to b: skip them, or don't (a click on the page's waves)
+function VS.Pick(a, b, skip)
+	local mode, waves = VS.Rule()
+	if mode == "all" then
+		if skip then return end
+		mode, waves = "except", ""
+	end
+	local on, tail = {}, false
+	for _, r in ipairs((VS.Parse(waves))) do
+		for i = r[1], math.min(r[2], VS.LAST) do on[i] = true end
+		if r[2] == math.huge then tail = true end
+	end
+	local put = (mode == "only") == skip
+	for i = a, math.min(b, VS.LAST) do on[i] = put or nil end
+	if b == math.huge then tail = put end
+	local out = VS.Ranges(on, tail)
+	if mode == "except" and #out == 0 then mode = "all" end
+	VS.SetRule(mode, VS.Text(out))
+end
+-- what comes next, from wave w
+function VS.Ahead(w)
+	w = w or 0
+	local wants = VS.Wants(w)
+	for n = w + 1, VS.LAST do
+		if VS.Wants(n) ~= wants then return wants and ("The next wave it won't skip is " .. n) or ("It skips again from wave " .. n) end
+	end
+	return wants and "It skips every wave from here on" or "No more waves to skip"
+end
+-- names that have "skip" in them and nothing to do with waves
+VS.NOT = { "tutorial", "cutscene", "intro", "dialog", "crate", "trailer", "setting" }
+function VS.Other(s)
+	s = string.lower(s)
+	for _, w in ipairs(VS.NOT) do if string.find(s, w, 1, true) then return true end end
+	return false
+end
+-- part of the game's skip question? (anything named or labelled "skip" in its own windows)
+function VS.IsPrompt(d)
+	if not d:IsA("GuiObject") then return false end
+	local hit = string.find(string.lower(d.Name), "skip", 1, true) ~= nil
+	if not hit and (d:IsA("TextLabel") or d:IsA("TextButton")) then
+		local ok, t = pcall(function() return d.Text end)
+		hit = ok and type(t) == "string" and #t < 40 and string.find(string.lower(t), "skip", 1, true) ~= nil
+	end
+	if not hit or App.Own(d) then return false end
+	local o = d
+	while o and not o:IsA("BasePlayerGui") do
+		if VS.Other(o.Name) then return false end
+		o = o.Parent
+	end
+	return true
+end
 function VS.Prompts()
 	local now = os.clock()
 	if VS.PromptList and now - (VS.PromptAt or 0) < (#VS.PromptList > 0 and 15 or 5) then return VS.PromptList end
@@ -4569,15 +4722,15 @@ function VS.Prompts()
 	local out = {}
 	local pg = LP:FindFirstChildOfClass("PlayerGui")
 	if pg then
-		for _, d in ipairs(pg:GetDescendants()) do
-			if d:IsA("GuiObject") then
-				local hit = string.find(string.lower(d.Name), "skip", 1, true) ~= nil
-				if not hit and (d:IsA("TextLabel") or d:IsA("TextButton")) then
-					local ok, t = pcall(function() return d.Text end)
-					hit = ok and type(t) == "string" and #t < 40 and string.find(string.lower(t), "skip", 1, true) ~= nil
-				end
-				if hit then table.insert(out, d) end
-			end
+		for _, d in ipairs(pg:GetDescendants()) do if VS.IsPrompt(d) then table.insert(out, d) end end
+		-- one the game makes just for this wave: seen at once, not at the next look through everything
+		if VS.Watched ~= pg then
+			VS.Watched = pg
+			On(pg.DescendantAdded, function(d)
+				if not (Cfg.AutoSkip and Live.Alive) then return end
+				local ok, yes = pcall(VS.IsPrompt, d)
+				if ok and yes and VS.PromptList and not table.find(VS.PromptList, d) then table.insert(VS.PromptList, d) end
+			end)
 		end
 	end
 	VS.PromptList = out
@@ -4593,64 +4746,130 @@ function VS.Shown(gui)
 	if not o or (o:IsA("ScreenGui") and not o.Enabled) then return false end
 	return gui.AbsoluteSize.X > 0 and gui.AbsoluteSize.Y > 0
 end
-function VS.PromptUp(list)
-	for _, g in ipairs(list) do if VS.Shown(g) then return true end end
-	return false
+-- really to be seen: not faded out, and not waiting outside the screen
+function VS.Seen(g)
+	if not VS.Shown(g) then return false end
+	local o = g
+	while o and not o:IsA("LayerCollector") do
+		if o:IsA("CanvasGroup") and o.GroupTransparency >= 0.95 then return false end
+		o = o.Parent
+	end
+	if (g:IsA("TextLabel") or g:IsA("TextButton")) and g.Text ~= "" and g.TextTransparency >= 0.95 then return false end
+	local cam = workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize
+	if not vp then return true end
+	local x, y = g.AbsolutePosition.X + g.AbsoluteSize.X / 2, g.AbsolutePosition.Y + g.AbsoluteSize.Y / 2
+	return x > 0 and x < vp.X and y > -60 and y < vp.Y
 end
--- the skip vote call: learned from your click, else a remote with "skip" in its name (no arguments)
-function VS.Call()
-	local t = VS.Tpl
-	if t and t.Remote.Parent then return t, "learned from your click" end
-	local fmt = Cfg.SkipFormat
-	if type(fmt) == "table" and type(fmt.Remote) == "string" then
-		local inst = game
-		for part in string.gmatch(fmt.Remote, "[^%.]+") do inst = inst and inst:FindFirstChild(part) end
-		if inst and (inst:IsA("RemoteFunction") or inst:IsA("RemoteEvent")) then
-			local args = { n = tonumber(fmt.N) or 0 }
-			for i = 1, args.n do
-				local e = type(fmt.Args) == "table" and (fmt.Args[i] or fmt.Args[tostring(i)])
-				if type(e) == "table" then args[i] = AR.Dec(e) end
+-- is the game asking about this wave right now? Counts each time it asks (c.Asks)
+function VS.Look(c, now)
+	local up, new = nil, false
+	for _, g in ipairs(VS.Prompts()) do
+		if VS.Seen(g) then
+			if not VS.On[g] then VS.On[g] = now end
+			if VS.On[g] >= c.Began or now - c.Began >= VS.LEFT then
+				up = up or g
+				new = new or VS.On[g] == now
 			end
-			VS.Tpl = { Remote = inst, Method = fmt.Method, Args = args }
-			return VS.Tpl, "learned from your click"
+		else
+			VS.On[g] = nil
 		end
 	end
+	if up and (new or not c.Up) and now - (c.AskAt or -99) > 1.5 then
+		c.Asks, c.AskAt = c.Asks + 1, now
+		if now - c.Last < 5 then c.Voted = c.Asks end   -- you just voted, or the game says the vote is in: not a new question
+	end
+	c.Up = up
+	if up then c.UpAt, c.Gui = now, up end
+	return up
+end
+-- how much a remote's name sounds like the skip vote (TDX: SkipWaveVoteCast). 0: it isn't one
+function VS.Fits(name)
+	local l = string.lower(name)
+	if not string.find(l, "skip", 1, true) or VS.Other(l) then return 0 end
+	local n = 1
+	for w, p in pairs({ wave = 2, vote = 2, cast = 1 }) do if string.find(l, w, 1, true) then n += p end end
+	return n
+end
+-- the game's own skip vote, found by its name
+function VS.Best()
 	local now = os.clock()
-	if not VS.GuessAt or now - VS.GuessAt > 30 or (VS.Guess and not VS.Guess.Remote.Parent) then
-		VS.GuessAt, VS.Guess = now, nil
-		local rem = S.ReplicatedStorage:FindFirstChild("Remotes")
-		for _, d in ipairs((rem or S.ReplicatedStorage):GetDescendants()) do
-			if (d:IsA("RemoteEvent") or d:IsA("RemoteFunction")) and string.find(string.lower(d.Name), "skip", 1, true) then
-				VS.Guess = { Remote = d, Method = d:IsA("RemoteFunction") and "InvokeServer" or "FireServer", Args = { n = 0 } }
-				break
+	if VS.GuessAt and now - VS.GuessAt < (VS.Guess and 30 or 5) and not (VS.Guess and not VS.Guess.Remote.Parent) then return VS.Guess end
+	VS.GuessAt, VS.Guess = now, nil
+	local best, rem = 0, S.ReplicatedStorage:FindFirstChild("Remotes")
+	for _, d in ipairs((rem or S.ReplicatedStorage):GetDescendants()) do
+		if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+			local n = VS.Fits(d.Name)
+			if n > best then
+				best = n
+				VS.Guess = { Remote = d, Method = d:IsA("RemoteFunction") and "InvokeServer" or "FireServer", Fit = n,
+					Args = string.find(string.lower(d.Name), "vote", 1, true) and { true, n = 1 } or { n = 0 } }
 			end
 		end
 	end
-	if VS.Guess then return VS.Guess, "guessed: " .. VS.Guess.Remote.Name end
+	return VS.Guess
+end
+-- the skip vote call: learned from your click, unless the game has one that fits better
+function VS.Call()
+	local best, t = VS.Best(), VS.Tpl
+	if not (t and t.Remote.Parent) then
+		t = nil
+		local fmt = Cfg.SkipFormat
+		if type(fmt) == "table" and type(fmt.Remote) == "string" then
+			local inst = game
+			for part in string.gmatch(fmt.Remote, "[^%.]+") do inst = inst and inst:FindFirstChild(part) end
+			if inst and (inst:IsA("RemoteFunction") or inst:IsA("RemoteEvent")) then
+				local args = { n = tonumber(fmt.N) or 0 }
+				for i = 1, args.n do
+					local e = type(fmt.Args) == "table" and (fmt.Args[i] or fmt.Args[tostring(i)])
+					if type(e) == "table" then args[i] = AR.Dec(e) end
+					if args[i] == false then args[i] = true end   -- learned from a "no": older versions voted no with it
+				end
+				t = { Remote = inst, Method = fmt.Method, Args = args }
+				VS.Tpl = t
+			end
+		end
+	end
+	if t and not (best and best.Fit > VS.Fits(t.Remote.Name)) then return t, "learned from your click" end
+	if best then return best, "found: " .. best.Remote.Name end
 	return nil, "not found"
 end
--- from the remote hook: you clicked the game's skip button. Learn the call, and don't vote again this wave
-function VS.OnRemote(remote, method, args)
-	local hit = string.find(string.lower(remote.Name), "skip", 1, true) ~= nil
+-- is this call a vote about skipping a wave? "yes", "no", or nil when it's something else
+function VS.VoteOf(remote, args)
 	local n = args.n or #args
-	if not hit then
+	local hit = VS.Fits(remote.Name) > 0
+	if not hit and not VS.Other(remote.Name) then
 		for i = 1, n do
-			local v = args[i]
-			if type(v) == "string" and string.find(string.lower(v), "skip", 1, true) then hit = true break end
+			if type(args[i]) == "string" and string.find(string.lower(args[i]), "skip", 1, true) then hit = true break end
 		end
 	end
-	if not hit then return end
+	if not hit then return nil end
+	for i = 1, n do if args[i] == false then return "no" end end
+	return "yes"
+end
+-- from the remote hook: you clicked the game's own skip buttons. Yes: learn the call, and don't vote on top of it.
+-- No: this wave is played to the end
+function VS.OnRemote(remote, method, args)
+	local vote = VS.VoteOf(remote, args)
+	if not vote then return end
+	local w, c, now = tonumber((App.Data or {}).Wave), VS.Cur, os.clock()
+	if not c or (w and c.W ~= w) then c = VS.Turn(w, now) end
+	c.No = vote == "no" or nil
+	if vote == "no" then
+		if w then VS.YouVoted[w] = nil end
+		return
+	end
+	if w then VS.YouVoted[w] = true end
+	c.Sent, c.Last, c.Voted, c.You = c.Sent + 1, now, c.Asks, true
+	local n = args.n or #args
 	local copy, enc, saveable = { n = n }, {}, true
 	for i = 1, n do
 		copy[i] = args[i]
 		enc[i] = AR.Enc(args[i])
 		if typeof(args[i]) == "Instance" then saveable = false end
 	end
-	local first = VS.Tpl == nil
+	if VS.Tpl == nil then Con.Log("INFO", "wave skip learned the vote from " .. remote.Name) end
 	VS.Tpl = { Remote = remote, Method = method, Args = copy }
-	local w = tonumber((App.Data or {}).Wave)
-	if w then VS.YouVoted[w] = true end
-	if first then Con.Log("INFO", "auto skip learned the skip vote from " .. remote.Name) end
 	local sig = remote:GetFullName() .. "|" .. method .. "|" .. n
 	if saveable and sig ~= VS.Sig then
 		VS.Sig = sig
@@ -4658,56 +4877,107 @@ function VS.OnRemote(remote, method, args)
 		Store.Save()
 	end
 end
-function VS.Send(w)
+-- a new wave: did the vote on the last one do it?
+function VS.Turn(w, now)
+	local c = VS.Cur
+	if c and c.W and w then
+		if w > c.W and c.Sent > 0 then
+			-- with others in the match your vote waits for theirs: then it counts while the question was still up
+			-- nothing was asked: only when it came as fast as it does after a vote (4 to 5 seconds), else the wave just ended
+			local after = now - c.Last
+			local ok = after <= VS.TOOK and (c.Asks > 0 or c.You ~= nil or after >= 2.5 and after <= 6) or (#S.Players:GetPlayers() > 1 and c.UpAt ~= nil and now - c.UpAt <= VS.TOOK)
+			if ok then
+				VS.Skipped += 1
+				VS.Got[c.W], VS.Done[c.W] = true, true
+				if c.Asks > 0 and not c.You then VS.Proven = true end   -- the question on screen is the real one
+				pcall(SR.OnSkip, c.W, c.Last)
+			end
+			table.insert(VS.Log, 1, string.format("wave %s: asked %s, %d %s%s, last at %.1fs, %s after %.1fs", tostring(c.W),
+				c.AskAt and string.format("%.1fs in", c.AskAt - c.Began) or "never", c.Sent, c.Sent == 1 and "vote" or "votes", c.You and " (you)" or "",
+				c.Last - c.Began, ok and "skipped" or "NOT skipped, next wave", now - c.Last))
+			VS.Log[13] = nil
+		elseif w <= 1 and c.W - w > 1 then
+			VS.Done, VS.YouVoted, VS.Got, VS.Skipped = {}, {}, {}, 0   -- a new match in the same server
+			for _, R in ipairs(SR.Recorders()) do R.Skips = {} end
+		end
+	end
+	VS.Cur = { W = w, Began = now, Sent = 0, Last = -math.huge, Asks = 0, Voted = 0 }
+	return VS.Cur
+end
+function VS.Name(w) return w == nil and "This wave" or w == 0 and "Before wave 1" or "Wave " .. w end
+function VS.Say(state, text)
+	VS.State, VS.Why = state, text
+end
+-- the tower Wspr waits for (Wait while a tower is being replaced)
+function VS.Holding()
+	if not (Cfg.SkipHold and Cfg.AutoReplace) then return nil end
+	for _, q in ipairs(AR.Queue) do if not q.Cancelled then return tostring(q.Name) end end
+	for k in pairs(AR.Dying) do if AR.WillReplace(k) then return tostring(k.Name) end end
+	return nil
+end
+-- blind: there's no question on screen to go by, this is a try
+function VS.Send(c, now, blind)
 	local t, from = VS.Call()
 	if not t then
-		VS.Why = "no skip vote found yet - press the game's skip button once"
+		VS.Say("none", "Press the game's skip button once, so Wspr learns it")
 		return false
 	end
 	local args = table.clone(t.Args)
 	local fn = t.Method == "InvokeServer" and t.Remote.InvokeServer or t.Remote.FireServer
+	local again = c.Sent > 0
+	local asked = c.Asks > c.Voted
+	c.Sent, c.Last, c.Voted = c.Sent + 1, now, c.Asks
 	VS.Votes += 1
-	VS.Last = w
-	pcall(SR.OnSkip, w)
-	VS.Why = w and ("voted to skip wave " .. w) or "voted to skip"
-	Con.Log("INFO", "auto skip: voted to skip wave " .. tostring(w) .. " (" .. from .. ")")
+	if not blind then
+		if c.W then VS.Done[c.W] = true end
+		if asked then pcall(SR.OnSkip, c.W, now) end
+	end
+	VS.Say(blind and "wait" or "voted", VS.Name(c.W) .. (blind and ": trying to skip" or again and ": voted again" or ": voted, the next wave is coming"))
+	if not again then Con.Log("INFO", "wave skip: voted on wave " .. tostring(c.W) .. " (" .. from .. ")") end
 	task.spawn(function()
 		Perf.Sent()
 		AR.MarkOwn(t.Remote, args, "skip")
 		local ok, err = pcall(fn, t.Remote, table.unpack(args, 1, args.n or 0))
 		AR.OwnDone(args)
-		if not ok then Con.Log("WARN", "auto skip: " .. tostring(err)) end
+		if not ok then Con.Log("WARN", "wave skip: " .. tostring(err)) end
 	end)
 	return true
 end
 -- called every tick (twice a second)
 function VS.Step()
-	if not Cfg.AutoSkip then VS.Why = "off" return end
+	local now, c = os.clock(), VS.Cur
 	local w = tonumber((App.Data or {}).Wave)
-	if w == nil and Cfg.SkipMode ~= "all" then VS.Why = "can't read the wave number" return end
-	local now = os.clock()
-	if w ~= VS.Wave or not VS.WaveAt then VS.Wave, VS.WaveAt, VS.Tries, VS.PromptWas = w, now, 0, false end
-	if w and not VS.Wants(w) then VS.Why = "not skipping wave " .. w return end
-	if (w and (VS.Done[w] or VS.YouVoted[w])) then VS.Why = "voted to skip wave " .. w return end
-	local prompts = VS.Prompts()
-	if #prompts > 0 then
-		local up = VS.PromptUp(prompts)
-		if up and not VS.PromptWas then
-			if VS.Send(w) and w then VS.Done[w] = true end
-		elseif not up then
-			VS.Why = "waiting for the skip vote" .. (w and (" (wave " .. w .. ")") or "")
-		end
-		VS.PromptWas = up
+	if w == nil and c then w = c.W end
+	if not c or c.W ~= w then c = VS.Turn(w, now) end   -- (also while it's off: your own votes count too)
+	if not Cfg.AutoSkip then VS.Say("off", "Off") return end
+	local name, up = VS.Name(w), VS.Look(c, now)
+	if w == nil and VS.Rule() ~= "all" then VS.Say("none", "Can't read the wave number yet") return end
+	if w and not VS.Wants(w) then VS.Say("play", name .. ": not skipped, as you picked") return end
+	if c.No then VS.Say("play", name .. ": not skipped, you voted no") return end
+	local fresh, since = up and c.Asks > c.Voted, now - c.Last
+	if not fresh and since < VS.AGAIN then
+		if not (c.Asks == 0 and not c.You) then VS.Say("voted", name .. ": voted, the next wave is coming") end
 		return
 	end
-	-- no skip button on screen to go by: a few seconds into the wave, then twice more
-	if VS.Tries < 3 and now - VS.WaveAt >= 3 + VS.Tries * 10 then
-		VS.Tries += 1
-		VS.Send(w)
-		if VS.Tries >= 3 and w then VS.Done[w] = true end
-	elseif VS.Tries == 0 then
-		VS.Why = "voting in a moment" .. (w and (" (wave " .. w .. ")") or "")
+	local hold = VS.Holding()
+	if hold then VS.Say("hold", name .. ": waiting until " .. hold .. " is back") return end
+	if c.Sent >= VS.MAX_TRIES then VS.Say("wait", name .. ": the game didn't take the vote") return end
+	if up then
+		if fresh or since >= (c.Sent < 4 and VS.AGAIN or 10) then
+			VS.Send(c, now)
+		elseif #S.Players:GetPlayers() > 1 then
+			VS.Say("voted", name .. ": voted, waiting for the others")
+		end
+		return
 	end
+	-- nothing on screen to go by, or it was never the real one: try now and then. The game ignores a vote it didn't ask for
+	if not VS.Proven and now - c.Began >= (#VS.PromptList == 0 and 5 or 20) and since >= (c.Sent < 4 and 5 or 10) then
+		VS.Send(c, now, true)
+		return
+	end
+	if (c.Voted > 0 or c.You) and #S.Players:GetPlayers() > 1 then VS.Say("voted", name .. ": voted, waiting for the others")
+	elseif c.Voted > 0 or c.You then VS.Say("wait", name .. ": not counted yet, will vote again")
+	elseif c.Sent == 0 or VS.Proven then VS.Say("wait", name .. ": waiting for the game to ask") end
 end
 
 --// ----------------------------------------------------------
@@ -9990,7 +10260,7 @@ function App.IsRenaming() return App.Renaming ~= nil and App.Renaming.Parent ~= 
 App.FindWords = {
 	Overview = "home status wave cash health", Towers = "list hash level stats inspect", Setup = "loadout equipped min money auto-replace replace dead towers rebuild upgrades levels path goal split abilities skills cooldown keys aim patrol hangar uber enemies crowd targeting first last strongest closest weakest",
 	Queue = "waiting auto-replace replaced died sold upgrades to buy", Strategy = "record guide share code notes speed add make edit type steps plan create", Planner = "draw map plan write picture",
-	["Battle log"] = "history matches record", Match = "skip waves vote base health goals reminders back to lobby leave return", Players = "team teammates", ["Auto join"] = "matchmaking party solo mode",
+	["Battle log"] = "history matches record", Match = "auto skip waves vote boss base health goals reminders back to lobby leave return", Players = "team teammates", ["Auto join"] = "matchmaking party solo mode",
 	Profiles = "setups save switch", Theme = "colour color look dark light accent", Settings = "options keys keyboard shortcuts size", About = "version keys credits", Teach = "learn relearn",
 }
 -- "Towers  ·  Loadout"
@@ -10049,7 +10319,7 @@ function App.FindMatches(q)
 		if ok then
 			local t, at = string.lower(e.Title), nil
 			at = string.find(t, words[1], 1, true)
-			local score = at == 1 and 0 or (at and (string.sub(t, at - 1, at - 1) == " " and 1 or 2)) or 3
+			local score = t == string.lower(q) and -1 or at == 1 and 0 or (at and (string.sub(t, at - 1, at - 1) == " " and 1 or 2)) or 3
 			table.insert(out, { E = e, S = score * 10 + e.Rank, I = i })
 		end
 	end
@@ -10451,7 +10721,7 @@ App.PageUpdate.Overview = function()
 	end
 	App.OUp.Text = not Cfg.UpgradeQueue and "Off  ·  nothing is bought for you" or (#UQ.List > 0 and (U.Plural(#UQ.List, "tower") .. " in the queue")) or (goals > 0 and (U.Plural(goals, "kind of tower", "kinds of tower") .. " with a goal")) or "On  ·  pick a goal on a tower's card"
 	App.OAim.Text = not Cfg.AimAuto and "Off  ·  Wspr leaves it alone" or (picks > 0 and (U.Plural(picks, "kind of tower", "kinds of tower") .. " with a pick")) or "On  ·  pick one on a tower's card"
-	App.OSkip.Text = not Cfg.AutoSkip and "Off  ·  you vote yourself" or Cfg.SkipMode == "all" and "Votes to skip every wave" or (Cfg.SkipWaves == "" and "On  ·  no waves written down yet" or ((Cfg.SkipMode == "only" and "Skips waves " or "Skips all but ") .. Cfg.SkipWaves))
+	App.OSkip.Text = not Cfg.AutoSkip and "Off  ·  you vote yourself" or (VS.Rule() == "only" and select(2, VS.Rule()) == "") and "On  ·  no waves picked yet" or VS.Why
 	-- activity + connection
 	if App.ActRev ~= Con.Rev then
 		App.ActRev = Con.Rev
@@ -11431,7 +11701,7 @@ App.PageUpdate.Teach = function()
 	App.TeachWatch.Text = table.concat({
 		line("Placing a tower", AR.Tpl ~= nil, AR.Tpl and (AR.TplSaved and "remembered" or "learned") or "place one by hand"),
 		line("Selling", type(Cfg.SellFormat) == "table", type(Cfg.SellFormat) == "table" and "learned" or "sell one by hand"),
-		line("Skip vote", type(Cfg.SkipFormat) == "table" or VS.Tpl ~= nil, (type(Cfg.SkipFormat) == "table" or VS.Tpl ~= nil) and "learned" or "vote to skip by hand"),
+		line("Skip vote", (VS.Call()) ~= nil, VS.Call() and "ready" or "vote to skip by hand"),
 		line("Wave counter", Cfg.WaveSource and true or false, Cfg.WaveSource and tostring(Cfg.WaveSource) or "found by itself"),
 	}, "\n")
 	if App.SRSpeedStatus then
@@ -16286,42 +16556,109 @@ do
 	App.MCash = U.Stat(tiles, "Cash", 2)
 	App.MBase = U.Stat(tiles, "Base health", 3)
 
-	-- auto skip: every wave, only some, or all but some
-	local vs = U.Panel(sc, 2, 8)
-	U.Section(vs, "Auto skip", 0)
-	App.OptionSwitch(vs, "Vote to skip waves", "Votes for you when the game's skip vote comes up.", "AutoSkip", 1, function() VS.Done = {} pcall(App.PageUpdate.Match) end)
-	local modeRow = U.Frame({ Parent = vs, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 2 })
+	-- wave skip: every wave, only some, or all but some. The waves are there to click
+	local vs = U.Panel(sc, 2, 10)
+	U.Section(vs, "Wave skip", 0):SetAttribute("WsprFindMore", "auto skip vote waves")
+	App.OptionSwitch(vs, "Vote to skip waves", "When the game asks to skip a wave, Wspr votes yes. The next wave starts early.", "AutoSkip", 1, function() pcall(App.PageUpdate.Match) end)
+	do
+		-- what it's doing now, and what's next
+		local box = U.Frame({ Parent = vs, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.45, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
+		U.Corner(9).Parent = box
+		U.Pad(10, 14, 10, 32).Parent = box
+		App.VSDot = U.Frame({ Parent = box, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, Position = UDim2.fromOffset(-18, 6), Size = UDim2.fromOffset(8, 8) })
+		U.Corner(UDim.new(1, 0)).Parent = App.VSDot
+		local col = U.Frame({ Parent = box, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
+		U.List(Enum.FillDirection.Vertical, 3).Parent = col
+		App.VSNow = U.Text({ Parent = col, Text = "", Font = T.Bold, TextSize = 14, TextColor3 = T.Text, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 1 })
+		App.VSNext = U.Text({ Parent = col, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
+	end
+	local modeRow = U.Frame({ Parent = vs, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
 	App.VS_LABEL = { all = "Every wave", only = "Only these waves", except = "Every wave except these" }
 	App.VS_MODE = { ["Every wave"] = "all", ["Only these waves"] = "only", ["Every wave except these"] = "except" }
-	App.VSSetMode = U.Segmented(modeRow, { "Every wave", "Only these waves", "Every wave except these" }, App.VS_LABEL[Cfg.SkipMode] or "Every wave", function(v)
-		Cfg.SkipMode = App.VS_MODE[v] or "all"
-		Store.Save()
-		VS.Done = {}
+	App.VSSetMode = U.Segmented(modeRow, { "Every wave", "Only these waves", "Every wave except these" }, App.VS_LABEL[(VS.Rule())], function(v)
+		local _, waves = VS.Rule()
+		VS.SetRule(App.VS_MODE[v] or "all", waves)
 		pcall(App.PageUpdate.Match)
 	end, 480, 1)
-	App.VSList = U.Frame({ Parent = vs, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
-	U.List(Enum.FillDirection.Horizontal, 8, nil, Enum.VerticalAlignment.Center).Parent = App.VSList
-	App.VSField = U.Field(App.VSList, "Waves, like 1-10, 15, 30+", 260, 1)
-	App.VSField.Text = Cfg.SkipWaves
-	local function saveWaves()
-		local ranges, bad = VS.Parse(App.VSField.Text)
-		Cfg.SkipWaves = VS.Text(ranges)
-		App.VSField.Text = Cfg.SkipWaves
-		Store.Save()
-		VS.Done = {}
-		if #bad > 0 then
-			App.Flash("Didn't understand: " .. table.concat(bad, ", ") .. ". Use numbers, ranges like 1-10, or 30+ for 30 and up", T.Warn)
-		else
-			App.Flash(#ranges > 0 and ("Waves saved: " .. Cfg.SkipWaves) or "Wave list cleared", T.Good)
-		end
+	-- the waves themselves, ten in a row: green ones are skipped
+	App.VSHead = U.Text({ Parent = vs, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, RichText = true, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4 })
+	local grid = U.Frame({ Parent = vs, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 5 })
+	U.New("UIGridLayout", { Parent = grid, CellSize = UDim2.new(0.1, -5, 0, 28), CellPadding = UDim2.fromOffset(5, 5), FillDirectionMaxCells = 10, SortOrder = Enum.SortOrder.LayoutOrder })
+	local ends = U.Frame({ Parent = vs, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = 6 })
+	U.List(Enum.FillDirection.Horizontal, 5).Parent = ends
+	App.VSChips, App.VSTop = {}, 50
+	-- hold and drag: everything between the first one and the one you're on
+	local function reach(d, id)
+		if d.At == id then return end
+		d.At = id
+		VS.SetRule(d.Mode, d.Waves)
+		local a, b = d.From, id
+		if a > b then a, b = b, a end
+		VS.Pick(a, b, d.Skip)
 		pcall(App.PageUpdate.Match)
 	end
-	U.Button(App.VSList, "Save", "primary", saveWaves, nil, 2)
-	App.VSField.FocusLost:Connect(function(enter) if enter then saveWaves() end end)
-	App.VSNow = U.KV(vs, "Right now", "", 4)
-	App.VSFrom = U.KV(vs, "Skip vote", "", 5)
-	U.Text({ Parent = vs, Text = "A wave is the number on your screen when the skip vote comes up. If votes don't go through, press the game's skip button once yourself and Wspr learns how.",
-		Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 6 })
+	local function chip(id, last, label, parent, size)
+		local b = U.Text({ Class = "TextButton", Parent = parent, Text = label, Font = T.Font, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = T.Raised, BackgroundTransparency = 0,
+			Size = size or UDim2.fromScale(1, 1), LayoutOrder = id })
+		U.Corner(7).Parent = b
+		local ring = U.Stroke(1, T.Accent, 1.5)
+		ring.Parent = b
+		b.InputBegan:Connect(function(input)
+			if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+			local mode, waves = VS.Rule()
+			App.VSDrag = { From = id, Mode = mode, Waves = waves, Skip = not VS.Wants(id) }
+			reach(App.VSDrag, last)
+			App.VSDrag.At = id
+		end)
+		b.MouseEnter:Connect(function() if App.VSDrag then reach(App.VSDrag, last) end end)
+		-- a tap on a touch screen (a mouse click has done it already)
+		b.MouseButton1Click:Connect(function()
+			if App.VSDragT and os.clock() - App.VSDragT < 0.4 then return end
+			VS.Pick(id, last, not VS.Wants(id))
+			pcall(App.PageUpdate.Match)
+		end)
+		App.VSChips[id] = { B = b, Ring = ring }
+	end
+	On(S.UserInputService.InputEnded, function(input)
+		if App.VSDrag and input.UserInputType == Enum.UserInputType.MouseButton1 then App.VSDrag, App.VSDragT = nil, os.clock() end
+	end)
+	for i = 1, App.VSTop do chip(i, i, tostring(i), grid) end
+	chip(0, 0, "Before wave 1", ends, UDim2.fromOffset(112, 28))
+	chip(App.VSTop + 1, math.huge, (App.VSTop + 1) .. " and up", ends, UDim2.fromOffset(92, 28))
+	App.VSList = U.Frame({ Parent = vs, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 7 })
+	U.List(Enum.FillDirection.Horizontal, 8, nil, Enum.VerticalAlignment.Center).Parent = App.VSList
+	App.VSField = U.Field(App.VSList, "Or type them: 1-10, 15, 30+", 300, 1)
+	local function saveWaves()
+		local mode, was = VS.Rule()
+		local ranges, bad = VS.Parse(App.VSField.Text)
+		local waves = VS.Text(ranges)
+		if waves ~= was then
+			VS.SetRule(mode, waves)
+			if #bad == 0 then App.Flash(#ranges > 0 and ("Waves saved: " .. waves) or "Wave list cleared", T.Good) end
+		end
+		if #bad > 0 then App.Flash("Didn't understand: " .. table.concat(bad, ", ") .. ". Use numbers, ranges like 1-10, or 30+ for 30 and up", T.Warn) end
+		App.VSField.Text = waves
+		pcall(App.PageUpdate.Match)
+	end
+	App.VSField.FocusLost:Connect(saveWaves)
+	U.Button(App.VSList, "Clear", "ghost", function()
+		App.VSField.Text = ""
+		saveWaves()
+	end, nil, 2)
+	-- a list for this map only
+	do
+		local row, slot = U.OptionRow(vs, "Different waves on this map", "Boss waves aren't the same everywhere. On: this map keeps its own waves, and the list for the other maps stays as it is.", 8, 44)
+		App.VSOwnRow = row
+		App.VSOwn = U.Switch(slot, false, function(v)
+			VS.SetOwn(v)
+			local map = VS.Map()
+			if map then App.Flash(v and (map .. " has its own waves now") or (map .. " uses the same waves as the other maps again"), T.Good) end
+			pcall(App.PageUpdate.Match)
+		end)
+	end
+	App.OptionSwitch(vs, "Wait while a tower is being replaced", "Wspr doesn't vote until your dead tower is back. For when auto-replace is on.", "SkipHold", 9, function() pcall(App.PageUpdate.Match) end)
+	App.VSFrom = U.KV(vs, "Skip vote", "", 10)
+	Theme.Paint(grid, function() App.VSSig = nil end)
 
 	-- leaving the match (a red button: not at the top)
 	local mt = U.Panel(sc, 5, 10)
@@ -16456,15 +16793,42 @@ function App.ShowWaveSources()
 		table.insert(App.WaveRows, r)
 	end
 end
+App.VS_COLOR = { off = "Muted", play = "Sub", wait = "Accent", voted = "Good", hold = "Warn", none = "Warn" }
+function App.PaintSkip(w)
+	local mode, waves, map = VS.Rule()
+	local here = VS.Map()
+	App.VSNow.Text = Cfg.AutoSkip and VS.Why or "Off: you vote yourself"
+	App.VSDot.BackgroundColor3 = T[App.VS_COLOR[Cfg.AutoSkip and VS.State or "off"] or "Sub"]
+	local sig = table.concat({ mode, waves, tostring(map), tostring(here), tostring(w), VS.Skipped, tostring(Cfg.AutoSkip) }, "|")
+	if sig == App.VSSig then return end
+	App.VSSig = sig
+	local bits = {}
+	if mode == "only" and waves == "" then table.insert(bits, "No waves picked yet: click the ones to skip")
+	elseif Cfg.AutoSkip then table.insert(bits, VS.Ahead(w)) end
+	if VS.Skipped > 0 then table.insert(bits, "Skipped this match: " .. VS.Text(VS.Ranges(VS.Got))) end
+	App.VSNext.Text = table.concat(bits, "  ·  ")
+	App.VSNext.Visible = #bits > 0
+	App.VSHead.Text = '<font color="' .. T.Hex(T.Good) .. '"><b>Green</b></font> waves are skipped. Click a wave to change it, or hold and drag over several.'
+		.. (map and (" These are for <b>" .. U.Esc(map) .. "</b> only.") or "")
+	for id, c in pairs(App.VSChips) do
+		local skip = VS.Wants(id)
+		c.B.BackgroundColor3 = skip and T.Good or T.Raised
+		c.B.BackgroundTransparency = skip and 0.78 or 0
+		c.B.TextColor3 = skip and T.Text or T.Muted
+		c.Ring.Transparency = w ~= nil and (w == id or id > App.VSTop and w > App.VSTop) and 0 or 1
+	end
+	App.VSSetMode(App.VS_LABEL[mode])
+	App.VSList.Visible = mode ~= "all"
+	if not App.VSField:IsFocused() then App.VSField.Text = waves end
+	App.VSOwnRow.Visible = here ~= nil
+	App.VSOwn(map ~= nil)
+end
 App.PageUpdate.Match = function()
 	local d = App.Data
-	-- auto skip
-	App.VSList.Visible = Cfg.SkipMode ~= "all"
-	local listTxt = Cfg.SkipWaves ~= "" and Cfg.SkipWaves or "none listed"
-	local rule = Cfg.SkipMode == "only" and ("only waves " .. listTxt) or (Cfg.SkipMode == "except" and ("every wave except " .. listTxt) or "every wave")
-	App.VSNow.Text = Cfg.AutoSkip and (U.Esc(VS.Why or "") .. '<font color="' .. T.Hex(T.Muted) .. '">  ·  ' .. U.Esc(rule) .. "  ·  " .. U.Plural(VS.Votes, "vote") .. "</font>") or "Off"
-	local _, from = VS.Call()
-	App.VSFrom.Text = U.Esc(from)
+	-- wave skip
+	App.PaintSkip(tonumber(d.Wave))
+	local vote, from = VS.Call()
+	App.VSFrom.Text = vote and "Ready" or "Press the game's skip button once"
 	App.MWave.Value.Text = d.Wave ~= nil and tostring(d.Wave) or "–"
 	App.MCash.Value.Text = d.Cash ~= nil and ("$" .. U.Short(d.Cash)) or "–"
 	App.MCash.Sub.Text = AR.GameCash() and "from the game" or (d.Cash ~= nil and "from the screen" or "not found yet")
@@ -16827,7 +17191,7 @@ end
 do
 local Prof = {}
 Prof.KEYS = { "UQGroups", "UpgradeQueue", "AbilityKeys", "AimRules", "SpotRules", "AimAuto", "AimPicks", "AbilityOff", "AutoAbility", "ChainAbilities", "AbilityBar",
-	"ARSkip", "ARMinCash", "AutoReplace", "ReUpgrade", "ReplaceSold", "AutoSkip", "SkipMode", "SkipWaves" }
+	"ARSkip", "ARMinCash", "AutoReplace", "ReUpgrade", "ReplaceSold", "AutoSkip", "SkipMode", "SkipWaves", "SkipMaps", "SkipHold" }
 Prof.MAX, Prof.NAME_MAX = 30, 24
 Prof.CODE_PREFIX = "WSPRP1:"
 function Prof.Copy(v)
@@ -16897,9 +17261,7 @@ function Prof.Apply(data)
 		for _, q in ipairs(AR.Queue) do q.Cancelled = true end
 		AR.Queue = {}
 	end
-	if App.VSSetMode then pcall(App.VSSetMode, App.VS_LABEL[Cfg.SkipMode] or "Every wave") end
-	if App.VSField then App.VSField.Text = Cfg.SkipWaves end
-	VS.Done = {}
+	App.VSSig = nil
 	UQ.GroupSkip = {}
 	pcall(UQ.SyncGroups)
 	App.SU.Stale, App.ABarSig, App.UQSig, App.SelSig = true, nil, nil, nil
@@ -16968,7 +17330,7 @@ function Prof.Summary(d)
 	if d.AutoReplace then table.insert(on, "auto-replace") end
 	if d.AutoAbility then table.insert(on, "auto-ability") end
 	if d.UpgradeQueue then table.insert(on, "upgrades") end
-	if d.AutoSkip then table.insert(on, "auto skip") end
+	if d.AutoSkip then table.insert(on, "wave skip") end
 	if #on > 0 then table.insert(bits, table.concat(on, ", ") .. " on") end
 	local off = count(d.ARSkip)
 	if off > 0 then table.insert(bits, off .. " not replaced") end
@@ -17155,7 +17517,7 @@ end
 App.PS = App.ScrollPage("Settings", "Settings", "Click a section to open it. Everything is saved automatically.")
 App.PS.Scroll:FindFirstChildOfClass("UIListLayout").Padding = UDim.new(0, 8)   -- all the sections on one screen
 -- the status card's parts, in order, and how see-through it can be
-App.HUD_ROWS = { { "Numbers", "Wave, cash, towers" }, { "Replace", "Auto-replace" }, { "Ability", "Auto-ability" }, { "Record", "Recording" }, { "Skip", "Auto skip" }, { "Hint", "Tip line" } }
+App.HUD_ROWS = { { "Numbers", "Wave, cash, towers" }, { "Replace", "Auto-replace" }, { "Ability", "Auto-ability" }, { "Record", "Recording" }, { "Skip", "Wave skip" }, { "Hint", "Tip line" } }
 App.HUD_CLEAR = { Off = 0.06, Low = 0.35, Medium = 0.6, High = 0.85 }
 App.KeyBtns = {}
 -- every key of Wspr's own. Opt: it can be empty. What: "F is already the key to ..."
@@ -17163,7 +17525,7 @@ App.KEYS = {
 	{ Key = "ToggleKey", Label = "Show / hide Wspr", What = "show / hide Wspr" }, { Key = "UnloadKey", Label = "Quit Wspr", What = "quit Wspr" },
 	{ Key = "GuideKey", Label = "Guide: skip / next step", What = "go to the guide's next step" },
 	{ Key = "KeyReplace", Opt = true, Label = "Auto-replace on / off", What = "switch auto-replace" }, { Key = "KeyAbility", Opt = true, Label = "Auto-ability on / off", What = "switch auto-ability" },
-	{ Key = "KeySkip", Opt = true, Label = "Auto skip on / off", What = "switch auto skip" },
+	{ Key = "KeySkip", Opt = true, Label = "Wave skip on / off", What = "switch wave skip" },
 	{ Key = "KeyGuideAuto", Opt = true, Label = "Guide: auto upgrade on / off", What = "switch the guide's auto upgrade" }, { Key = "KeyDraw", Opt = true, Label = "Start / stop drawing on the map", What = "draw on the map" },
 	{ Key = "KeyHide", Opt = true, Label = "Show / hide the drawings", What = "show or hide the drawings" },
 }
@@ -17184,7 +17546,7 @@ function App.OnShortcut(name)
 		elseif hit == "KeyAbility" then App.SetOption("AutoAbility", not Cfg.AutoAbility)
 		elseif hit == "KeySkip" then
 			App.SetOption("AutoSkip", not Cfg.AutoSkip)
-			App.Flash(Cfg.AutoSkip and "Auto skip is on" or "Auto skip is off", Cfg.AutoSkip and T.Good or T.Sub)
+			App.Flash(Cfg.AutoSkip and "Wave skip is on" or "Wave skip is off", Cfg.AutoSkip and T.Good or T.Sub)
 		elseif hit == "KeyGuideAuto" then App.SetOption("GuideAuto", not Cfg.GuideAuto)
 		elseif hit == "KeyDraw" then App.Planner.W.KeyDraw()
 		elseif hit == "KeyHide" then App.Planner.W.KeyHide() end
@@ -17839,7 +18201,7 @@ do
 	U.Pad(0, 0, 0, 15).Parent = value
 	App.HudSR = { Row = row, Dot = dot, Title = title, Value = value }
 end
-App.HudVS = App.HudRow(5, "Auto skip", "AutoSkip")
+App.HudVS = App.HudRow(5, "Wave skip", "AutoSkip")
 App.HudTip = U.Text({ Parent = App.HudCard, Text = "Click a row to switch it. Drag the top to move the card.", Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 14), LayoutOrder = 9 })
 App.HudZoom = U.New("UIScale", { Parent = App.HudCard, Scale = 1 })
 function App.HudWide() return 268 * App.HudZoom.Scale end
@@ -17949,14 +18311,9 @@ function App.UpdateHud()
 	else
 		App.HudSR.Row.Visible = false
 	end
-	-- auto skip
-	if not Cfg.AutoSkip then
-		App.HudVS.Value.Text = "Off"
-		App.HudVS.Dot.BackgroundColor3 = T.Muted
-	else
-		App.HudVS.Value.Text = tostring(VS.Why or "") .. "  ·  " .. U.Plural(VS.Votes, "vote")
-		App.HudVS.Dot.BackgroundColor3 = T.Good
-	end
+	-- wave skip
+	App.HudVS.Value.Text = not Cfg.AutoSkip and "Off" or VS.Why .. (VS.Skipped > 0 and "  ·  " .. VS.Skipped .. " skipped" or "")
+	App.HudVS.Dot.BackgroundColor3 = not Cfg.AutoSkip and T.Muted or (VS.State == "hold" or VS.State == "none") and T.Warn or T.Good
 	-- abilities: how many fired, and when the next one is ready
 	if not Cfg.AutoAbility then
 		App.HudAB.Value.Text = "Off"
@@ -18363,7 +18720,16 @@ function App.Report()
 	table.insert(out, string.format("MAP DRAWING  clicks: %d direct, %d backup, %d without ground  last=%s  pieces=%d  problem=%s", MW.Dbg.Direct, MW.Dbg.Backup, MW.Dbg.None, tostring(MW.Dbg.Last), #MW.Prims, tostring(MW.Broke or "none")))
 	table.insert(out, string.format("PLANNER  plans=%d  map pictures: %d loaded, %d failed  can-load=%s  on the map=%s", #App.Planner.Plans, App.Planner.Pic.Got, App.Planner.Pic.Failed, tostring(App.AssetFn() ~= nil), App.Planner.W.Up() and (#(App.Planner.W.Plan.World or {}) .. " drawings") or "off"))
 	local _, vsFrom = VS.Call()
-	table.insert(out, string.format("AUTO SKIP  on=%s  mode=%s  waves=%s  votes=%d  vote=%s  (%s)", tostring(Cfg.AutoSkip), tostring(Cfg.SkipMode), Cfg.SkipWaves ~= "" and Cfg.SkipWaves or "-", VS.Votes, vsFrom, tostring(VS.Why)))
+	local vsMode, vsWaves, vsMap = VS.Rule()
+	table.insert(out, string.format("WAVE SKIP  on=%s  mode=%s  waves=%s%s  votes=%d  skipped=%d  wait-for-replace=%s  vote=%s  (%s)", tostring(Cfg.AutoSkip), vsMode, vsWaves ~= "" and vsWaves or "-",
+		vsMap and "  (own list for " .. vsMap .. ")" or "", VS.Votes, VS.Skipped, tostring(Cfg.SkipHold), vsFrom, tostring(VS.Why)))
+	for _, l in ipairs(VS.Log) do table.insert(out, "  " .. l) end
+	for i, g in ipairs(VS.PromptList or {}) do
+		if i <= 8 then
+			local ok, line = pcall(function() return g:GetFullName() .. "  " .. g.ClassName .. ((g:IsA("TextLabel") or g:IsA("TextButton")) and ' "' .. string.sub(g.Text, 1, 40) .. '"' or "") .. (VS.Seen(g) and "  (on screen)" or "") end)
+			if ok then table.insert(out, "  question: " .. line) end
+		end
+	end
 	table.insert(out, "")
 	table.insert(out, "WAVE SOURCES" .. (Cfg.WaveSource and ("  (pinned: " .. Cfg.WaveSource .. ")") or ""))
 	for _, c in ipairs(Tele.WaveCands) do
@@ -18564,7 +18930,7 @@ function App.Tick()
 		local col = on and T.Good or T.Muted
 		return '<font color="' .. T.Hex(col) .. '">●</font> ' .. label .. (extra or "")
 	end
-	App.StatusR.Text = state(Cfg.AutoReplace, "Auto-replace", (Cfg.AutoReplace and #AR.Queue > 0) and (" (" .. #AR.Queue .. " waiting)") or "") .. sep
+	App.StatusR.Text = state(Cfg.AutoReplace, (Cfg.AutoReplace and #AR.Queue > 0) and "Replacing " .. #AR.Queue or "Auto-replace") .. sep
 		.. state(Cfg.AutoAbility, "Auto-ability") .. sep .. Cfg.ToggleKey .. " hides"
 	local okAB, errAB = pcall(AB.Step)
 	if not okAB then Con.Log("WARN", "auto-ability: " .. tostring(errAB)) end
@@ -18600,7 +18966,7 @@ function App.Tick()
 	local okE, errE = pcall(App.End.Step)
 	if not okE then Con.Log("WARN", "match end: " .. tostring(errE)) end
 	local okVS, errVS = pcall(VS.Step)
-	if not okVS then Con.Log("WARN", "auto skip: " .. tostring(errVS)) end
+	if not okVS then Con.Log("WARN", "wave skip: " .. tostring(errVS)) end
 	local nC = AR.Count(D.Containers)
 	local hasList = Hash.HasList()
 	App.SideList.Dot.BackgroundColor3 = (hasList and Hash.Stats.Live > 0) and T.Good or (nC > 0 and T.Warn or T.Bad)

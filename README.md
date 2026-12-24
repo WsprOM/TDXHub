@@ -2,7 +2,7 @@
 
 # Wspr
 
-A HUD for Tower Defense X: your towers with live stats, auto-replace for towers that die, automatic abilities, auto skip, an upgrade queue, a strategy recorder with a step-by-step guide, notifications, and a small status card while the window is hidden.
+A HUD for Tower Defense X: your towers with live stats, auto-replace for towers that die, automatic abilities, wave skip, an upgrade queue, a strategy recorder with a step-by-step guide, notifications, and a small status card while the window is hidden.
 
 ## Load it
 
@@ -28,7 +28,7 @@ The sidebar has five entries. The pages that belong together are **tabs** of one
   - **Planner** (beta): plan a strategy on a picture of the map from above, alone or for a team of 2 to 4. Draw areas, place tower pictures, add arrows, text and icons, write the strategy as text wave by wave, and share the plan as a code or a screenshot. In a match you can also draw on the real map. It only draws: nothing is sent to the game.
   - **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to follow it again with Guide.
 - **Match**
-  - **This match**: the match right now, auto skip, your cash goals, and **Back to the lobby**.
+  - **This match**: the match right now, **Wave skip** (click the waves to skip or to keep), your cash goals, and **Back to the lobby**.
   - **Players**: everyone in your server with their loadout as tower pictures.
 - **Settings**
   - **General**: sections you click to open: appearance, your **shortcut keys**, the **status card** (what it shows, its size, how see-through it is), tags, glow and notifications, starting up, and troubleshooting with reset.
@@ -59,6 +59,28 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.27.0
+Wave skip sees when the game asks, checks that its vote worked, and lets you click the waves.
+
+**New**
+- **Click the waves** (Match → This match): every wave is a button, and green ones are skipped. Click one to change it, or hold and drag over several. Typing still works, also "5 to 10" and "30 and up".
+- **It says what it's doing:** waiting for the game to ask, voted, not skipped as you picked, or waiting for a tower. Below that: what comes next, and which waves were skipped this match. The same line is on Overview and the status card.
+- **Different waves on this map:** a map can keep its own waves, for boss waves that come at other times there.
+- **Wait while a tower is being replaced:** no vote until your dead tower is back. It's off until you switch it on.
+
+**Changed**
+- Auto skip is called **Wave skip** everywhere. Your settings stay as they were, and searching "auto skip" still finds it.
+- You don't have to press the game's skip button once first: Wspr finds the vote by itself.
+- Copy report lists the last waves: when the game asked, when Wspr voted and whether it worked.
+
+**Fixed**
+- **A vote that came too early was lost.** The game ignores a vote before it asks, and on big waves it asks after a minute or more. Wspr voted once and thought it was done. Now it votes when the question comes up, and again if the next wave doesn't start.
+- **Some waves got no vote at all**, because the question was new on screen and Wspr hadn't looked yet. The same happened with a question left over from the wave before, and in a second match in the same server.
+- **Voting no yourself taught Wspr to vote no.** Now a no only means: leave this wave alone.
+- **The wave showed 50 before the match began.** The game leaves that number on screen until wave 1. Battles in the Battle log said "50 waves" because of it, and towers placed early were saved with wave 50. New battles are right, and saved ones are repaired when you open Wspr.
+- A "wave" number somewhere else on screen could be taken for the real one.
+- The bottom bar cut off its text while a tower was being replaced.
 
 ### 1.26.1
 A tower that dies is replaced right away, whatever else Wspr is doing.
