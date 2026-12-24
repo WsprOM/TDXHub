@@ -60,6 +60,15 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.29.0
+Every step in the guide shows the picture of its tower.
+
+**Changed**
+- **The tower's picture instead of a symbol**, on the step's sign, the guide card, the small signs on the coming spots and the "up next" list. The frame has the step's color: green to place, purple to upgrade, blue for targeting, red to sell.
+- **Calmer signs:** the picture, the step and its wave, what to do, the levels and the cost. The small bars for the upgrade paths are only on the guide card now.
+- The small signs say their step number in words, next to the wave. When there's no room at all, a sign shows only its picture.
+- Steps without a tower, like a wave skip or the game speed, keep a symbol of their own.
+
 ### 1.28.1
 The guide keeps following when a tower stands in the wrong place.
 
