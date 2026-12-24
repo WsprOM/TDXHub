@@ -28,7 +28,7 @@ The sidebar has five entries. The pages that belong together are **tabs** of one
   - **Planner** (beta): plan a strategy on a picture of the map from above, alone or for a team of 2 to 4. Draw areas, place tower pictures, add arrows, text and icons, write the strategy as text wave by wave, and share the plan as a code or a screenshot. In a match you can also draw on the real map, and **Hide the voting screen** keeps the vote for the difficulty out of your way while you do. It only draws: nothing is sent to the game.
   - **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to follow it again with Guide.
 - **Match**
-  - **This match**: the match right now, **Wave skip** (click the waves to skip or to keep), your cash goals, and **Back to the lobby**.
+  - **This match**: the match right now, **Wave skip** (click the waves to skip or to keep), **Auto repair** on maps where the base can be repaired, your cash goals, and **Back to the lobby**.
   - **Players**: everyone in your server with their loadout as tower pictures.
 - **Settings**
   - **General**: sections you click to open: appearance, your **shortcut keys**, the **status card** (what it shows, its size, how see-through it is), tags, glow and notifications, starting up, and troubleshooting with reset.
@@ -59,6 +59,20 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.38.0
+Repairs the base for you in the Xenon Invasion event, while you stand next to it.
+
+**New**
+- **Auto repair** (Match → This match, off until you switch it on): stand next to something damaged and Wspr holds the game's Repair button (F) until it's whole again. Walk away and it stops. It never moves you.
+- **You choose what:** the base, the shield towers and the turrets each have a switch. The base comes first.
+- **A message when the base or a shield tower takes damage** and you're not next to it, with how far away it is. It works with auto repair off too, and has its own switch.
+- While you hold F yourself, Wspr keeps off the button.
+- The status card shows what's being repaired, on maps that have something to repair.
+- The game sees it as you pressing F, but it's still a button that's pressed for you. The game checks for macros, so using it is at your own risk.
+
+**Fixed**
+- **Base health** said "not found yet" on newer maps. Wspr now reads it from the game's bar at the top.
 
 ### 1.37.0
 A new loading screen, over the whole screen.

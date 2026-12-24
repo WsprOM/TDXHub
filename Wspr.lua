@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.37.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.38.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -99,6 +99,7 @@ local Cfg = {
 	ARSkip = {}, ARMinCash = {}, UQGroups = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
 	Theme = "Runic Violet", Look = 1, Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, BigMinimize = false, DevMode = false, UpgradeQueue = true, ChainAbilities = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false, SkipMaps = {}, SkipHold = false,
+	AutoRepair = false, RepairWarn = true, RepairSkip = {},
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideAuto = false, GuideAbilities = false, PlanPos = false, GuideKey = "RightBracket",
 	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyGuideAuto = false, KeyDraw = false, KeyHide = false, KeyVote = false, HideVote = false, HudHide = {}, HudScale = 1, HudClear = "Off",
 	Dust = "Calm", RuneCircle = true, Motion = true, Intro = true, GuideSmall = false,
@@ -110,7 +111,7 @@ local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
 local FLEX = { KeyReplace = "string", KeyAbility = "string", KeySkip = "string", KeyGuideAuto = "string", KeyDraw = "string", KeyHide = "string", KeyVote = "string", EquipCall = "table", UnequipCall = "table", InvOpen = "table", AbilityBarPos = "table", GuidePos = "table", PlanPos = "table", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
-local LISTS = { HudHide = true, AbilityOff = true, ARSkip = true, LoadoutExtra = true }
+local LISTS = { RepairSkip = true, HudHide = true, AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
 -- upgrade groups: id ("refractor", "refractor#2"...) -> { Name = "Refractor", Target = { 2, 5 }, First = { 2, 4 } (optional),
@@ -2662,6 +2663,31 @@ function Tele.Wave()
 	Tele.LastWave, Tele.WaveJump = bestVal, nil
 	return bestVal
 end
+-- the base's health as the game's bar at the top shows it ("22500 HP"). Newer maps don't keep it anywhere else. The bar
+-- doesn't say what full is: that's the most seen while the base was surely whole (its Repair button is off, or wave 1 at most)
+function Tele.Lives()
+	local o = Tele.LivesLabel
+	if not (o and o:IsDescendantOf(LP)) then
+		if os.clock() - (Tele.LivesAt or -math.huge) < 2 then return nil end
+		Tele.LivesAt = os.clock()
+		o = LP:FindFirstChildOfClass("PlayerGui")
+		for _, n in ipairs({ "Interface", "GameInfoBar", "Default", "LivesBar", "LivesText" }) do o = o and o:FindFirstChild(n) end
+		if not (o and o:IsA("TextLabel")) then return nil end
+		Tele.LivesLabel, Tele.LivesMax, Tele.LivesSeen = o, nil, false
+	end
+	local a, b = string.match((string.gsub(o.Text, ",", "")), "^%D*(%d+)%s*/?%s*(%d*)")
+	local hp, max = tonumber(a), tonumber(b)
+	if not hp or (hp <= 0 and not Tele.LivesSeen) then return nil end   -- (0 before the match has filled it in)
+	Tele.LivesSeen = true
+	local w = tonumber(Tele.LastWave)
+	if w and Tele.LivesWave and w < Tele.LivesWave then Tele.LivesMax = nil end   -- a new match
+	Tele.LivesWave = w or Tele.LivesWave
+	local whole = App.RP.BaseFull()
+	if whole == nil then whole = w ~= nil and w <= 1 end
+	if max then Tele.LivesMax = max
+	elseif whole or Tele.LivesMax then Tele.LivesMax = math.max(Tele.LivesMax or 0, hp) end
+	return hp, Tele.LivesMax
+end
 function Tele.Read()
 	local r = Tele.Refs
 	local have = (r.Cash and r.Cash.Parent) or (r.CashLabel and r.CashLabel.Parent)
@@ -2679,6 +2705,7 @@ function Tele.Read()
 	end
 	if cash == nil and r.CashLabel and r.CashLabel.Parent then cash = tonumber((string.gsub(r.CashLabel.Text, "[^%d%.]", ""))) end
 	local hp, max = tonumber(Tele.Val("Hp")), tonumber(Tele.Val("Max"))
+	if not hp then hp, max = Tele.Lives() end
 	return wave, cash, hp, max
 end
 
@@ -5530,6 +5557,233 @@ function VS.Step()
 	if (c.Voted > 0 or c.You) and #S.Players:GetPlayers() > 1 then VS.Say("voted", name .. ": voted, waiting for the others")
 	elseif c.Voted > 0 or c.You then VS.Say("wait", name .. ": not counted yet, will vote again")
 	elseif c.Sent == 0 or VS.Proven then VS.Say("wait", name .. ": waiting for the game to ask") end
+end
+
+--// ----------------------------------------------------------
+--// AUTO REPAIR  (maps where the base can be repaired, like the Xenon Invasion event)
+--// ----------------------------------------------------------
+-- The game puts a Repair button (a ProximityPrompt, F) on the base, the shield towers and the turrets. It's switched on
+-- only while that thing is damaged, and shows when you stand next to it. It repairs for as long as you hold it: the hold
+-- is set to 10 million seconds, so it never finishes. Wspr holds the button of what you're standing next to, as your own
+-- F would. It never walks or moves you: what's damaged further away is only named.
+do
+local RP = { List = {}, By = {}, Shown = {}, Log = {}, Done = 0, State = "off", Why = "Off", LookAt = -math.huge, ScanAt = -math.huge, NextAt = 0, Quick = 0 }
+App.RP = RP
+RP.EVERY = 0.15     -- seconds between looks
+RP.AGAIN = 0.5      -- seconds before a button that was let go is taken again
+RP.LONG = 30        -- a hold this long is let go and taken again, in case the game stopped listening to it
+RP.TELL = 45        -- seconds before the same thing is announced again
+RP.ORDER = { Base = 1, Shield = 2, Turret = 3 }
+RP.KINDS = { { "Base", "Repair the base", "It comes first when more than one thing is in reach." }, { "Shield", "Repair shield towers", "The Shield Towers that come with the map." }, { "Turret", "Repair turrets", "The guns that come with the map." } }
+RP.COLOR = { off = "Muted", none = "Muted", fine = "Good", hold = "Accent", hand = "Accent", far = "Warn", wait = "Warn" }
+function RP.Is(p)
+	return typeof(p) == "Instance" and p:IsA("ProximityPrompt") and (p:GetAttribute("PromptType") == "RepairMapEntity" or p:GetAttribute("MapEntityRepairId") ~= nil)
+end
+function RP.Kind(id)
+	local l = string.lower(id)
+	if string.find(l, "shield", 1, true) then return "Shield" end
+	if string.find(l, "hq", 1, true) or string.find(l, "base", 1, true) then return "Base" end
+	return "Turret"
+end
+function RP.Wants(kind) return not table.find(Cfg.RepairSkip, kind) end
+function RP.Add(p)
+	if RP.By[p] or not RP.Is(p) then return end
+	local id = tostring(p:GetAttribute("MapEntityRepairId") or p.Name)
+	local name = p.ObjectText ~= "" and p.ObjectText or id
+	local no = string.match(id, "(%d+)$")
+	local e = { P = p, Id = id, Kind = RP.Kind(id), Name = no and (name .. " " .. no) or name, On = false }
+	RP.By[p] = e
+	table.insert(RP.List, e)
+	table.sort(RP.List, function(a, b)
+		if a.Kind ~= b.Kind then return RP.ORDER[a.Kind] < RP.ORDER[b.Kind] end
+		return a.Id < b.Id
+	end)
+end
+-- the map's Repair buttons: workspace.Game.Map.ProximityPrompts
+function RP.Scan()
+	for i = #RP.List, 1, -1 do
+		local p = RP.List[i].P
+		if not p:IsDescendantOf(workspace) then
+			RP.By[p], RP.Shown[p] = nil, nil
+			table.remove(RP.List, i)
+		end
+	end
+	local f = workspace:FindFirstChild("Game")
+	f = f and f:FindFirstChild("Map")
+	f = f and f:FindFirstChild("ProximityPrompts")
+	if f then for _, o in ipairs(f:GetDescendants()) do RP.Add(o) end end
+end
+function RP.At(e)
+	local o = e.P.Parent
+	if not o then return nil end
+	if o:IsA("BasePart") then return o.Position end
+	if o:IsA("Attachment") then return o.WorldPosition end
+	if o:IsA("Model") then return o:GetPivot().Position end
+	return nil
+end
+function RP.Me()
+	local c = LP.Character
+	local r = c and c:FindFirstChild("HumanoidRootPart")
+	return r and r.Position or nil
+end
+function RP.Say(state, why) RP.State, RP.Why = state, why end
+-- is the base at full health? (its button is off then). nil: this map has no button for it
+function RP.BaseFull()
+	for _, e in ipairs(RP.List) do if e.Kind == "Base" and e.P.Parent then return not e.P.Enabled end end
+	return nil
+end
+function RP.Health(e)
+	if e.Kind ~= "Base" then return nil end
+	return Tele.Lives()
+end
+function RP.Take(e, now)
+	RP.Held = { E = e, At = now, Hp = RP.Health(e), Cash = AR.Cash() }
+	local ok, err = pcall(function() e.P:InputHoldBegin() end)
+	if ok then return end
+	RP.Held, RP.NextAt = nil, now + 5
+	if RP.Bad ~= tostring(err) then
+		RP.Bad = tostring(err)
+		Con.Log("WARN", "auto repair: the button can't be held: " .. RP.Bad)
+	end
+end
+-- why: "full", "far", "off", "ended" (the game or your own F let it go), "again"
+function RP.Let(why, now)
+	local h = RP.Held
+	if not h or not why then return end
+	RP.Held = nil
+	local e, secs = h.E, now - h.At
+	if why ~= "ended" then pcall(function() e.P:InputHoldEnd() end) end
+	RP.NextAt = now + RP.AGAIN
+	if why == "ended" and secs < 1 then
+		RP.Quick += 1
+		if RP.Quick >= 4 then RP.Quick, RP.NextAt = 0, now + 6 end
+	elseif secs >= 2 then
+		RP.Quick = 0
+	end
+	-- what it did, for the report: does the health go up, does it cost cash
+	local hp, cash = RP.Health(e), AR.Cash()
+	local line = string.format("%s: held %.1f s (%s%s)", e.Name, secs, why, h.Began and "" or ", the game didn't confirm it")
+	if h.Hp and hp then line ..= string.format("  health %.0f to %.0f", h.Hp, hp) end
+	if h.Cash and cash then line ..= string.format("  cash %.0f to %.0f", h.Cash, cash) end
+	table.insert(RP.Log, os.date("%H:%M:%S") .. "  " .. line)
+	if #RP.Log > 14 then table.remove(RP.Log, 1) end
+	Con.Log("INFO", "repair: " .. line)
+	if why == "full" then
+		RP.Done += 1
+		if now - (e.SaidAt or -math.huge) > 20 then
+			e.SaidAt = now
+			Con.Event("info", "Repaired " .. e.Name)
+		end
+	end
+end
+function RP.Studs(e) return e.Dist and string.format("%.0f studs away", e.Dist) or "far away" end
+function RP.Step(now)
+	if now - RP.ScanAt > (#RP.List == 0 and 3 or 5) then
+		RP.ScanAt = now
+		RP.Scan()
+	end
+	local on = Cfg.AutoRepair
+	if #RP.List == 0 then
+		RP.Let("off", now)
+		RP.Say(on and "none" or "off", on and "Nothing to repair on this map" or "Off")
+		return
+	end
+	local me = RP.Me()
+	local best, bestS, hurt = nil, math.huge, {}
+	for _, e in ipairs(RP.List) do
+		local p = e.P
+		local dmg = p.Parent ~= nil and p.Enabled
+		if dmg ~= e.On then e.On, e.Since, e.Told = dmg, now, false end
+		e.Dist, e.Near = nil, false
+		if dmg then
+			local at = RP.At(e)
+			if me and at then
+				e.Dist = (at - me).Magnitude
+				e.Near = e.Dist <= p.MaxActivationDistance
+			end
+			if RP.Wants(e.Kind) then
+				table.insert(hurt, e)
+				-- (the one the game shows its button for comes first: only that one is really in front of you)
+				local s = (RP.Shown[p] and 0 or 10) + RP.ORDER[e.Kind] + (e.Dist or 0) / 1000
+				if e.Near and s < bestS then best, bestS = e, s end
+				-- the base or a shield tower took damage and you're not there
+				if Cfg.RepairWarn and e.Kind ~= "Turret" and not e.Near and not e.Told and now - e.Since > 1 and now - (e.ToldAt or -math.huge) > RP.TELL then
+					e.Told, e.ToldAt = true, now
+					App.Flash(e.Name .. " is damaged, " .. RP.Studs(e) .. (on and ". Stand next to it and Wspr repairs it" or ". Stand next to it and hold F"), T.Warn)
+				end
+			end
+		end
+	end
+	table.sort(hurt, function(a, b)
+		if a.Kind ~= b.Kind then return RP.ORDER[a.Kind] < RP.ORDER[b.Kind] end
+		return (a.Dist or math.huge) < (b.Dist or math.huge)
+	end)
+	RP.Hurt = hurt
+	if RP.Hand and not (RP.Hand.Parent and RP.Hand.Enabled) then RP.Hand = nil end
+	local h = RP.Held
+	if h then
+		local e = h.E
+		local far = not e.Dist or e.Dist > e.P.MaxActivationDistance + 3
+		RP.Let((not on or not RP.Wants(e.Kind)) and "off" or not e.On and "full" or far and "far" or h.Over and "ended" or now - h.At > RP.LONG and "again" or nil, now)
+	end
+	if on and best and not RP.Held and not RP.Hand and now >= RP.NextAt then RP.Take(best, now) end
+	-- what it's doing, in words
+	h = RP.Held
+	if not on then RP.Say("off", "Off")
+	elseif h then
+		local hp, max = RP.Health(h.E)
+		RP.Say("hold", "Repairing " .. h.E.Name .. ((hp and max and max > 0) and ("  ·  " .. math.floor(hp / max * 100 + 0.5) .. "%") or ""))
+	elseif RP.Hand and RP.By[RP.Hand] then RP.Say("hand", "You're repairing " .. RP.By[RP.Hand].Name .. " yourself")
+	elseif best then RP.Say("wait", best.Name .. " is damaged  ·  taking the button")
+	elseif not me then RP.Say("wait", "Waiting for your character")
+	elseif #hurt > 0 then
+		local e = hurt[1]
+		RP.Say("far", e.Name .. " is damaged, " .. RP.Studs(e) .. ". Stand next to it")
+	else RP.Say("fine", "Nothing is damaged") end
+end
+-- everything that's damaged, for the card: the base and the shield towers by name, the turrets as a number
+function RP.Rest()
+	local t, guns, near = {}, 0, nil
+	for _, e in ipairs(RP.Hurt or {}) do
+		if RP.Held and RP.Held.E == e then   -- (the line above says so already)
+		elseif e.Kind == "Turret" then
+			guns += 1
+			near = near or e.Dist
+		else
+			table.insert(t, e.Name .. (e.Dist and string.format(" (%.0f studs)", e.Dist) or ""))
+		end
+	end
+	if guns > 0 then table.insert(t, U.Plural(guns, "turret") .. (near and string.format(guns > 1 and " (nearest %.0f studs)" or " (%.0f studs)", near) or "")) end
+	return #t > 0 and ("Damaged: " .. table.concat(t, ", ")) or nil
+end
+function RP.Beat(now)
+	if Live.Lobby or now - RP.LookAt < RP.EVERY then return end
+	RP.LookAt = now
+	U.Safe("auto repair", RP.Step, now)
+end
+function RP.Quit() RP.Let("off", os.clock()) end
+function RP.Report(out)
+	table.insert(out, string.format("REPAIR  on=%s  buttons=%d  damaged=%d  repaired=%d  leaves alone=%s  (%s)", tostring(Cfg.AutoRepair), #RP.List, #(RP.Hurt or {}), RP.Done,
+		#Cfg.RepairSkip > 0 and table.concat(Cfg.RepairSkip, ", ") or "nothing", RP.Why))
+	for _, l in ipairs(RP.Log) do table.insert(out, "  " .. l) end
+end
+-- the game shows and hides the button, and your own F counts too: Wspr keeps off while you hold it yourself
+local mine = function(player) return player == nil or player == LP end
+On(S.ProximityPromptService.PromptShown, function(p)
+	if not RP.Is(p) then return end
+	RP.Add(p)
+	RP.Shown[p] = true
+end)
+On(S.ProximityPromptService.PromptHidden, function(p) RP.Shown[p] = nil end)
+On(S.ProximityPromptService.PromptButtonHoldBegan, function(p, player)
+	if not mine(player) or not RP.Is(p) then return end
+	if RP.Held and RP.Held.E.P == p then RP.Held.Began = true else RP.Hand = p end
+end)
+On(S.ProximityPromptService.PromptButtonHoldEnded, function(p, player)
+	if not mine(player) then return end
+	if RP.Hand == p then RP.Hand = nil end
+	if RP.Held and RP.Held.E.P == p then RP.Held.Over = true end
+end)
 end
 
 --// ----------------------------------------------------------
@@ -17409,29 +17663,56 @@ end
 App.PM = App.ScrollPage("Match", "This match", "What Wspr reads from the game right now.")
 do
 	local sc = App.PM.Scroll
-	local tiles = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 98), LayoutOrder = 1 })
+	local tiles = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 98), LayoutOrder = 0 })
 	U.New("UIGridLayout", { Parent = tiles, CellSize = UDim2.new(0.333, -8, 0, 98), CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder })
 	App.MWave = U.Stat(tiles, "Wave", 1, nil, "g4")
 	App.MCash = U.Stat(tiles, "Cash", 2, nil, "g2")
 	App.MBase = U.Stat(tiles, "Base health", 3, nil, "g3")
 
+	-- what a feature is doing now, and what's next: a dot and two lines
+	local function doing(parent, order)
+		local box = U.Frame({ Parent = parent, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.45, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order })
+		U.Corner(9).Parent = box
+		U.Pad(10, 14, 10, 32).Parent = box
+		local dot = U.Frame({ Parent = box, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, Position = UDim2.fromOffset(-18, 6), Size = UDim2.fromOffset(8, 8) })
+		U.Corner(UDim.new(1, 0)).Parent = dot
+		U.Gem(dot)
+		local col = U.Frame({ Parent = box, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
+		U.List(Enum.FillDirection.Vertical, 3).Parent = col
+		local now = U.Text({ Parent = col, Text = "", Font = T.Bold, TextSize = 14, TextColor3 = T.Text, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 1 })
+		local nxt = U.Text({ Parent = col, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
+		return dot, now, nxt
+	end
+
+	-- auto repair: right under the numbers on a map that has something to repair, else below wave skip
+	local rp = U.Panel(sc, 3, 10)
+	App.RPCard = rp
+	U.Section(rp, "Auto repair", 0, nil, "For maps where the base can be repaired, like Xenon Invasion. Stand next to something damaged and Wspr holds the game's Repair button (F) until it's whole again. It never walks for you.\n\nThe game sees it as you pressing F, but it's still a button that's pressed for you. The game checks for macros, so using it is at your own risk."):SetAttribute("WsprFindMore", "auto repair fix base hq shield tower health heal xenon")
+	App.OptionSwitch(rp, "Hold the Repair button for me", "Stand next to something damaged and Wspr repairs it. Walk away and it stops.", "AutoRepair", 1, function(v)
+		App.RP.LookAt, App.RP.NextAt = -math.huge, 0
+		if v then App.Flash("Auto repair is on. Stand next to something damaged and Wspr repairs it", T.Good) end
+		pcall(App.PageUpdate.Match)
+	end)
+	App.RPDot, App.RPNow, App.RPNext = doing(rp, 2)
+	App.RPMore = U.Frame({ Parent = rp, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3 })
+	U.List(Enum.FillDirection.Vertical, 10).Parent = App.RPMore
+	App.OptionSwitch(App.RPMore, "Tell me when the base is damaged", "A message when the base or a shield tower takes damage and you're not next to it. Works with auto repair off too.", "RepairWarn", 1)
+	for i, k in ipairs(App.RP.KINDS) do
+		local _, slot = U.OptionRow(App.RPMore, k[2], k[3], i + 1, 44)
+		local set = U.Switch(slot, App.RP.Wants(k[1]), function(v)
+			local at = table.find(Cfg.RepairSkip, k[1])
+			if v and at then table.remove(Cfg.RepairSkip, at) elseif not v and not at then table.insert(Cfg.RepairSkip, k[1]) end
+			Store.Save()
+		end)
+		App.RPSets = App.RPSets or {}
+		App.RPSets[k[1]] = set
+	end
+
 	-- wave skip: every wave, only some, or all but some. The waves are there to click
 	local vs = U.Panel(sc, 2, 10)
 	U.Section(vs, "Wave skip", 0):SetAttribute("WsprFindMore", "auto skip vote waves")
 	App.OptionSwitch(vs, "Vote to skip waves", "When the game asks to skip a wave, Wspr votes yes. The next wave starts early.", "AutoSkip", 1, function() pcall(App.PageUpdate.Match) end)
-	do
-		-- what it's doing now, and what's next
-		local box = U.Frame({ Parent = vs, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.45, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
-		U.Corner(9).Parent = box
-		U.Pad(10, 14, 10, 32).Parent = box
-		App.VSDot = U.Frame({ Parent = box, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, Position = UDim2.fromOffset(-18, 6), Size = UDim2.fromOffset(8, 8) })
-		U.Corner(UDim.new(1, 0)).Parent = App.VSDot
-		U.Gem(App.VSDot)
-		local col = U.Frame({ Parent = box, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
-		U.List(Enum.FillDirection.Vertical, 3).Parent = col
-		App.VSNow = U.Text({ Parent = col, Text = "", Font = T.Bold, TextSize = 14, TextColor3 = T.Text, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 1 })
-		App.VSNext = U.Text({ Parent = col, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
-	end
+	App.VSDot, App.VSNow, App.VSNext = doing(vs, 2)
 	local modeRow = U.Frame({ Parent = vs, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
 	App.VS_LABEL = { all = "Every wave", only = "Only these waves", except = "Every wave except these" }
 	App.VS_MODE = { ["Every wave"] = "all", ["Only these waves"] = "only", ["Every wave except these"] = "except" }
@@ -17684,8 +17965,22 @@ function App.PaintSkip(w)
 	App.VSOwnRow.Visible = here ~= nil
 	App.VSOwn(map ~= nil)
 end
+function App.PaintRepair()
+	local RP = App.RP
+	local any = #RP.List > 0
+	App.RPCard.LayoutOrder = any and 1 or 3
+	App.RPNow.Text = Cfg.AutoRepair and RP.Why or (any and "Off: you hold F yourself" or "Off")
+	App.RPDot.BackgroundColor3 = T[RP.COLOR[RP.State] or "Sub"]
+	local more = any and RP.Rest() or not any and "This map has nothing to repair. Xenon Invasion does." or nil
+	if any and RP.Done > 0 then more = (more and more .. "  ·  " or "") .. "Repaired this match: " .. U.Plural(RP.Done, "time") end
+	App.RPNext.Text = more or ""
+	App.RPNext.Visible = more ~= nil
+	App.RPMore.Visible = any or Cfg.AutoRepair
+	for k, set in pairs(App.RPSets) do set(RP.Wants(k)) end
+end
 App.PageUpdate.Match = function()
 	local d = App.Data
+	App.PaintRepair()
 	-- wave skip
 	App.PaintSkip(tonumber(d.Wave))
 	local vote, from = VS.Call()
@@ -18053,7 +18348,8 @@ end
 do
 local Prof = {}
 Prof.KEYS = { "UQGroups", "UpgradeQueue", "AbilityKeys", "AimRules", "SpotRules", "AimAuto", "AimPicks", "AbilityOff", "AutoAbility", "ChainAbilities", "AbilityBar",
-	"ARSkip", "ARMinCash", "AutoReplace", "ReUpgrade", "ReplaceSold", "AutoSkip", "SkipMode", "SkipWaves", "SkipMaps", "SkipHold" }
+	"ARSkip", "ARMinCash", "AutoReplace", "ReUpgrade", "ReplaceSold", "AutoSkip", "SkipMode", "SkipWaves", "SkipMaps", "SkipHold",
+	"AutoRepair", "RepairWarn", "RepairSkip" }
 Prof.MAX, Prof.NAME_MAX = 30, 24
 Prof.CODE_PREFIX = "WSPRP1:"
 function Prof.Copy(v)
@@ -18193,6 +18489,7 @@ function Prof.Summary(d)
 	if d.AutoAbility then table.insert(on, "auto-ability") end
 	if d.UpgradeQueue then table.insert(on, "upgrades") end
 	if d.AutoSkip then table.insert(on, "wave skip") end
+	if d.AutoRepair then table.insert(on, "auto repair") end
 	if #on > 0 then table.insert(bits, table.concat(on, ", ") .. " on") end
 	local off = count(d.ARSkip)
 	if off > 0 then table.insert(bits, off .. " not replaced") end
@@ -18379,7 +18676,7 @@ end
 App.PS = App.ScrollPage("Settings", "Settings", "Click a section to open it. Everything is saved automatically.")
 App.PS.Scroll:FindFirstChildOfClass("UIListLayout").Padding = UDim.new(0, 8)   -- all the sections on one screen
 -- the status card's parts, in order, and how see-through it can be
-App.HUD_ROWS = { { "Numbers", "Wave, cash, towers" }, { "Replace", "Auto-replace" }, { "Ability", "Auto-ability" }, { "Record", "Recording" }, { "Skip", "Wave skip" }, { "Hint", "Tip line" } }
+App.HUD_ROWS = { { "Numbers", "Wave, cash, towers" }, { "Replace", "Auto-replace" }, { "Ability", "Auto-ability" }, { "Record", "Recording" }, { "Skip", "Wave skip" }, { "Repair", "Auto repair" }, { "Hint", "Tip line" } }
 App.HUD_CLEAR = { Off = 0.06, Low = 0.35, Medium = 0.6, High = 0.85 }
 App.KeyBtns = {}
 -- every key of Wspr's own. Opt: it can be empty. What: "F is already the key to ..."
@@ -19086,6 +19383,8 @@ do
 	App.HudSR = { Row = row, Dot = dot, Title = title, Value = value }
 end
 App.HudVS = App.HudRow(5, "Wave skip", "AutoSkip")
+App.HudRP = App.HudRow(6, "Auto repair", "AutoRepair")   -- (only on a map that has something to repair)
+App.HudRP.Row.Visible = false
 App.HudTip = U.Text({ Parent = App.HudCard, Text = "Click a row to switch it. Drag the top to move the card.", Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 14), LayoutOrder = 9 })
 App.HudZoom = U.New("UIScale", { Parent = App.HudCard, Scale = 1 })
 function App.HudWide() return 268 * App.HudZoom.Scale end
@@ -19580,6 +19879,10 @@ function App.UpdateHud()
 	-- wave skip
 	App.HudVS.Value.Text = not Cfg.AutoSkip and "Off" or VS.Why .. (VS.Skipped > 0 and "  ·  " .. VS.Skipped .. " skipped" or "")
 	App.HudVS.Dot.BackgroundColor3 = not Cfg.AutoSkip and T.Muted or (VS.State == "hold" or VS.State == "none") and T.Warn or T.Good
+	-- auto repair
+	App.HudRP.Row.Visible = #App.RP.List > 0 and not App.HudHidden.Repair
+	App.HudRP.Value.Text = Cfg.AutoRepair and App.RP.Why or "Off"
+	App.HudRP.Dot.BackgroundColor3 = T[App.RP.COLOR[App.RP.State] or "Sub"]
 	-- abilities: how many fired, and when the next one is ready
 	if not Cfg.AutoAbility then
 		App.HudAB.Value.Text = "Off"
@@ -19998,6 +20301,7 @@ function App.ReportLines(out, rest)
 	table.insert(out, string.format("WAVE SKIP  on=%s  mode=%s  waves=%s%s  votes=%d  skipped=%d  wait-for-replace=%s  vote=%s  (%s)", tostring(Cfg.AutoSkip), vsMode, vsWaves ~= "" and vsWaves or "-",
 		vsMap and "  (own list for " .. vsMap .. ")" or "", VS.Votes, VS.Skipped, tostring(Cfg.SkipHold), vsFrom, tostring(VS.Why)))
 	for _, l in ipairs(VS.Log) do table.insert(out, "  " .. l) end
+	pcall(App.RP.Report, out)
 	for i, g in ipairs(VS.PromptList or {}) do
 		if i <= 8 then
 			local ok, line = pcall(function() return g:GetFullName() .. "  " .. g.ClassName .. ((g:IsA("TextLabel") or g:IsA("TextButton")) and ' "' .. string.sub(g.Text, 1, 40) .. '"' or "") .. (VS.Seen(g) and "  (on screen)" or "") end)
@@ -20575,6 +20879,7 @@ On(S.RunService.Heartbeat, function()
 	if not Live.Alive then return end
 	local t0 = os.clock()
 	AR.Beat()
+	App.RP.Beat(t0)
 	local ok, err = pcall(App.Beat)
 	if not ok then Con.Log("WARN", "frame: " .. tostring(err)) end
 	Perf.Add((os.clock() - t0) * 1000, true)
@@ -27606,6 +27911,7 @@ G.Wspr = {
 		G.WsprAimTeach = nil
 		G.WsprEquipTeach = nil
 		G.WsprWatch = nil
+		pcall(App.RP.Quit)   -- a Repair button Wspr is holding is let go
 		for _, q in ipairs(AR.Queue) do q.Cancelled = true end
 		if SR.Recording then pcall(SR.Stop) end
 		pcall(BL.SaveNow)   -- the next Wspr files it with the other battles
