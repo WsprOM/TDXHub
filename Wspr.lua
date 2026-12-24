@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.36.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.36.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -99,7 +99,7 @@ local Cfg = {
 	ARSkip = {}, ARMinCash = {}, UQGroups = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
 	Theme = "Runic Violet", Look = 1, Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, BigMinimize = false, DevMode = false, UpgradeQueue = true, ChainAbilities = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false, SkipMaps = {}, SkipHold = false,
-	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideAuto = false, PlanPos = false, GuideKey = "RightBracket",
+	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideAuto = false, GuideAbilities = false, PlanPos = false, GuideKey = "RightBracket",
 	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyGuideAuto = false, KeyDraw = false, KeyHide = false, KeyVote = false, HideVote = false, HudHide = {}, HudScale = 1, HudClear = "Off",
 	Dust = "Calm", RuneCircle = true, Motion = true, Intro = true, GuideSmall = false,
 	TestReport = type(G.WsprBranch) == "string",   -- (on by itself in a test version)
@@ -12779,11 +12779,13 @@ do
 		App.EQStatus = U.Text({ Parent = rs, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
 	end
 	App.OptionSwitch(saved, "Auto upgrade in guides", "You place the towers, Wspr buys their levels and sets their targeting, in the strategy's order. Also on the guide's card.", "GuideAuto", 1)
-	App.SRSaved = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
+	U.Divider(saved, 2)
+	App.OptionSwitch(saved, "Ability steps in guides", "Off: the guide leaves abilities out, use them whenever you like. On: it asks for each one the strategy has. Counts from the next guide you start.", "GuideAbilities", 3, function() App.SRSavedSig = nil pcall(App.PageUpdate.Strategy) end)
+	App.SRSaved = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 4 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.SRSaved
 	App.ListTools("Strategy", stools, App.SRSaved)
 	-- import a friend's code
-	local imp = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
+	local imp = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 5 })
 	App.SRCode = U.Field(imp, "Paste a strategy code from a friend", 200, 1)
 	App.SRCode.Size = UDim2.new(1, -100, 0, 30)
 	local function doImport()
@@ -12834,7 +12836,7 @@ function App.SRNotes(rec, order)
 	U.Corner(10).Parent = f
 	U.Pad(12, 12, 12, 12).Parent = f
 	U.List(Enum.FillDirection.Vertical, 6).Parent = f
-	local steps, shown = GD.Build(rec), 0
+	local steps, shown = GD.Build(rec, true), 0   -- (the same steps and numbers as in the guide)
 	U.Text({ Parent = f, Text = "Write a note on any step: the guide shows it when you get there. To draw areas and spots on the map, start the guide in a match and press Notes & drawings on its card.",
 		Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextTruncate = Enum.TextTruncate.None, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 0 })
 	local more
@@ -20260,7 +20262,8 @@ function GD.CanLevel(rules, lv, path)
 	return true
 end
 -- a strategy's steps, ready to guide: upgrades in a row on the same tower become one goal ("Refractor to 2 · 4")
-function GD.Build(rec)
+-- play: the steps the guide goes through. Those leave out the abilities, unless you asked for them. Second value: how many
+function GD.Build(rec, play)
 	local out, cum = {}, {}
 	local ghost = GD.Ghosts(rec)
 	-- a tower that died in that match and was put back on its spot is one tower here (Same: the place step it goes by).
@@ -20343,7 +20346,13 @@ function GD.Build(rec)
 		if st.K == "upgrade" and not goal[st.Ref] then goal[st.Ref] = GD.Target(st) end
 		if st.K == "place" then st.Goal = goal[st.Ref] end
 	end
-	return out
+	local off = 0
+	if play and not Cfg.GuideAbilities then
+		for i = #out, 1, -1 do
+			if out[i].K == "act" and out[i].Aim == nil and SR.IsAbility(out[i]) then table.remove(out, i) off += 1 end
+		end
+	end
+	return out, off
 end
 -- the levels an upgrade goal means, as a full list ({ 2, 4 }), for this many paths
 function GD.Target(st, paths)
@@ -20756,8 +20765,8 @@ end
 function GD.Start(rec, title)
 	if Live.Lobby then return false, "join a match first" end
 	if rec.Made then App.Maker.Ready(rec) end
-	local steps = GD.Build(rec)
-	if #steps == 0 then return false, "this one has no steps to guide" end
+	local steps, off = GD.Build(rec, true)
+	if #steps == 0 then return false, off > 0 and "this one only has abilities, and the guide leaves those out" or "this one has no steps to guide" end
 	if GD.On then GD.Stop(true) end
 	GD.Rec, GD.Title, GD.Steps, GD.Edit = rec, title or rec.Name or "Strategy", steps, false
 	GD.I, GD.DoneN, GD.Settled, GD.SettledN, GD.Paused, GD.Hold, GD.Finished = 1, 0, {}, 0, false, false, false
@@ -20793,7 +20802,7 @@ function GD.Start(rec, title)
 			if GD.On then App.Flash("Not equipped: " .. table.concat(missing, ", ") .. ". Their steps will be skipped.", T.Warn) end
 		end)
 	end
-	Con.Event("info", "Guide started: " .. GD.Title .. (GD.SettledN > 0 and ("  ·  " .. U.Plural(GD.SettledN, "step") .. " passed already") or ""))
+	Con.Event("info", "Guide started: " .. GD.Title .. (GD.SettledN > 0 and ("  ·  " .. U.Plural(GD.SettledN, "step") .. " passed already") or "") .. (off > 0 and ("  ·  " .. U.Plural(off, "ability", "abilities") .. " left out") or ""))
 	return true
 end
 -- the card as it is now. If that fails, it's drawn again a moment later (a few times), instead of staying empty

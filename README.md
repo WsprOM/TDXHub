@@ -60,6 +60,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.36.1
+The guide leaves abilities to you.
+
+**Changed**
+- **The guide ignores abilities.** It goes from one tower, upgrade, targeting change or sell to the next, and doesn't ask for an ability or wait for it any more. Use them whenever you like.
+- They're still recorded, and still in the strategy when you share or edit it.
+- Want them back? Switch on **Ability steps in guides**, above your saved strategies.
+
 ### 1.36.0
 Look at the map and draw on it while the game still asks for the difficulty.
 
