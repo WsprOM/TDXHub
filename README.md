@@ -60,6 +60,20 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.31.0
+Towers snap to the strategy's spots while you follow a guide.
+
+**New**
+- **Place a tower near its spot and it goes exactly there.** Only to the spots of the strategy you're following, only the tower that belongs there, and only while that spot still needs one. Anywhere else, a tower stays where you put it.
+- **The circle closes** and gets brighter when your mouse is near enough. If Wspr finds the tower in your hand, that one jumps to the spot too.
+- For a spot worked out from your plan, you have to be a bit closer. That spot can be slightly off, so there's room to place the tower beside it.
+- If something is in the way, the guide card says so. If the game doesn't take the exact spot, Wspr stops snapping there and you can place the tower by hand.
+- **Snap towers into place** on the Strategies page switches it off.
+
+**Good to know**
+- Your executor has to support Wspr's remote hook. Without it, the switch says that it can't snap.
+- Copy Report has a new GUIDE SNAP line.
+
 ### 1.30.0
 A new design for the guide's spots on the map, with parts that turn.
 
