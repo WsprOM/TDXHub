@@ -32,7 +32,7 @@ The sidebar has five entries. The pages that belong together are **tabs** of one
   - **Players**: everyone in your server with their loadout as tower pictures.
 - **Settings**
   - **General**: sections you click to open: appearance, your **shortcut keys**, the **status card** (what it shows, its size, how see-through it is), tags, glow and notifications, starting up, and troubleshooting with reset.
-  - **Theme**: 8 colour themes (Midnight, Graphite, OLED, Abyss, Forest, Nebula, Ember, Mocha), 8 gradient themes (Aurora, Sunset, Ocean, Synthwave, Emerald, Inferno, Twilight, Glacier) and 8 accent colours. They change straight away.
+  - **Theme**: 10 colour themes (Runic Violet, Runic Crimson, Midnight, Graphite, OLED, Abyss, Forest, Nebula, Ember, Mocha), 8 gradient themes (Aurora, Sunset, Ocean, Synthwave, Emerald, Inferno, Twilight, Glacier) and 9 accent colours. They change straight away.
   - **Profiles**: a setup per strategy, switched in one click.
   - **About**: version, what your executor supports, and **Copy report**.
 
@@ -59,6 +59,26 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.35.0
+The Runic look, part 1: the window, the logo, the icons and the buttons.
+
+**New**
+- **A new window:** dark steel with cut corners, a blade and a star on every corner, and titles in a carved font.
+- **A new logo:** a steel W in a rune circle. It takes your theme's color.
+- **A rune circle behind the pages.** It turns slowly and glows softly. Switch it on or off in Settings > Appearance > Rune circle.
+- **Runes for the menu:** every page has its own sign in a diamond, and a tower's cards, tags and dots match.
+- **Two new themes:** Runic Violet (now the standard one) and Runic Crimson. There's a new accent color, Crimson.
+
+**Changed**
+- **Buttons:** a light runs round the edge when your mouse is on them, two stars light up, and they flare where you press.
+- **Switches:** a star slides over and runes light up.
+- **The round window buttons** keep their animations. A star flies the lap now, and small marks light up round them.
+- **Recent activity** is a line of time with a diamond for each thing that happened.
+- If you used the Midnight theme, you get Runic Violet once. Midnight is still on the Theme page.
+- The new look needs seven small pictures. They download once. Without them Wspr still works, with plain shapes.
+
+**Still to come:** the guide card, the signs, the status card and pop-ups (part 2), then the loading screen and the small square (part 3).
 
 ### 1.34.0
 Wspr can save a test report of every match by itself.
