@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.24.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.25.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -648,6 +648,7 @@ function U.Icon(parent, kind, size, props)
 end
 -- which buttons carry an icon, by what they say. Second value: "after" the words, or "only" (the words stay hidden)
 U.BTN_ICON = {
+	["Add strategy"] = { "plus" }, ["Add a tower"] = { "plus" }, Edit = { "pen" }, ["Edit as text"] = { "note" }, ["Make a plan"] = { "pen" }, ["Play it"] = { "play" }, ["Set spots"] = { "target" }, ["Looks right"] = { "check" },
 	Guide = { "play" }, Record = { "record" }, Stop = { "stop" }, ["Stop drawing"] = { "stop" }, Import = { "import" }, Share = { "share" }, ["Share code"] = { "share" },
 	Delete = { "trash" }, Remove = { "trash" }, Undo = { "undo" }, Redo = { "redo" }, ["Create plan"] = { "plus" }, Add = { "plus" }, ["Add a wave"] = { "plus" }, ["Start drawing"] = { "pen" },
 	Continue = { "play" }, Draw = { "pen" }, Write = { "note" }, Notes = { "note" }, ["Notes & drawings"] = { "pen" }, Back = { "back" }, ["Back to Settings"] = { "back" }, Pause = { "pause" }, Resume = { "play" },
@@ -3752,8 +3753,13 @@ function SR.AimText(v, tower)
 	local name = SR.AimNames()[v]
 	return name and tostring(name) or ("option " .. tostring(v))
 end
+-- a recorded step that used the tower's ability
+function SR.IsAbility(s)
+	return string.find(tostring(s.Remote), "TowerUseAbilityRequest", 1, true) ~= nil
+end
 -- what a tower action step does, in words
 function SR.ActText(s)
+	if SR.IsAbility(s) then return "uses its ability" .. (string.find(tostring(s.Label), "(a spot)", 1, true) and " at a spot" or "") end
 	local aim = SR.AimOfStep(s)
 	if aim ~= nil then return "Targeting: " .. SR.AimText(aim) end
 	return tostring(s.Label or "tower action")
@@ -3932,7 +3938,8 @@ function SR.Export(rec)
 		if s.K == "place" then
 			local p = s.Pos or {}
 			local pos
-			if p.t == "cf" and type(p.c) == "table" then
+			if s.Pin and not s.Pos then pos = {}   -- made from a plan, its spot isn't known yet
+			elseif p.t == "cf" and type(p.c) == "table" then
 				pos = {}
 				for i, v in ipairs(p.c) do pos[i] = round(v, 4) end
 			else
@@ -3967,7 +3974,7 @@ function SR.Export(rec)
 	for i, s in ipairs(rec.Steps) do
 		if type(s.Note) == "string" and s.Note ~= "" then notes = notes or {} table.insert(notes, { i, s.Note }) end
 	end
-	local data = { v = 1, q = notes, d = App.Planner.PackWorld(GD.CleanWorld(rec), "S"), n = rec.Name, m = rec.Map, o = rec.Mode, j = rec.Join, l = type(rec.Loadout) == "table" and rec.Loadout or nil, w = rec.Waves or 0, c = rec.Created or "", s = steps }
+	local data = { v = 1, b = rec.Made and App.Maker.Pack(rec) or nil, q = notes, d = App.Planner.PackWorld(GD.CleanWorld(rec), "S"), n = rec.Name, m = rec.Map, o = rec.Mode, j = rec.Join, l = type(rec.Loadout) == "table" and rec.Loadout or nil, w = rec.Waves or 0, c = rec.Created or "", s = steps }
 	return SR.CODE_PREFIX .. SR.B64(S.HttpService:JSONEncode(data))
 end
 -- a code -> a strategy ready to save, or nil + why
@@ -4017,7 +4024,7 @@ function SR.Decode(code)
 			elseif #pos == 12 then
 				for j = 1, 12 do if not num(pos[j]) then return nil, "step " .. i .. " is damaged" end end
 				enc = { t = "cf", c = { table.unpack(pos, 1, 12) } }
-			else
+			elseif #pos > 0 or type(data.b) ~= "table" then
 				return nil, "step " .. i .. " is damaged"
 			end
 			s = { K = "place", Tower = name, Pos = enc, Rot = num(a[4]) and a[4] or nil, Start = a[6] == 1 or nil, Failed = a[7] == 1 or nil }
@@ -4111,6 +4118,11 @@ function SR.Decode(code)
 	if type(data.d) == "table" then
 		rec.World = App.Planner.UnpackWorld(data.d, "S")
 		rec.World = GD.CleanWorld(rec)
+	end
+	-- made from a plan: its towers and lines, so your friend can edit it too
+	if type(data.b) == "table" then U.Safe("the maker's part of a code", App.Maker.Adopt, rec, data.b) end
+	if not rec.Made then
+		for i, st in ipairs(rec.Steps) do if st.K == "place" and not st.Pos then return nil, "step " .. i .. " is damaged" end end
 	end
 	return rec
 end
@@ -8029,7 +8041,7 @@ function App.Own(o)
 end
 App.Host = App.Parent()
 do
-	local OLD = { WsprPick = 1, WsprPlan = 1, WsprPlanMap = 1, WsprGuide = 1, WsprAbilityBar = 1, Wspr = 1, WsprLobby = 1, WsprHud = 1, WsprToasts = 1, WsprWorld = 1, WsprTag = 1, Eleven = 1, ElevenLobby = 1, ElevenHud = 1, ElevenToasts = 1, ElevenWorld = 1, ElevenTag = 1, PrismHolo = 1, PrismHoloWorld = 1, PrismTag = 1, PrismHUD = 1 }
+	local OLD = { WsprMaker = 1, WsprPick = 1, WsprPlan = 1, WsprPlanMap = 1, WsprGuide = 1, WsprAbilityBar = 1, Wspr = 1, WsprLobby = 1, WsprHud = 1, WsprToasts = 1, WsprWorld = 1, WsprTag = 1, Eleven = 1, ElevenLobby = 1, ElevenHud = 1, ElevenToasts = 1, ElevenWorld = 1, ElevenTag = 1, PrismHolo = 1, PrismHoloWorld = 1, PrismTag = 1, PrismHUD = 1 }
 	for _, old in ipairs(App.Host:GetChildren()) do if OLD[old.Name] then pcall(function() old:Destroy() end) end end
 end
 App.Root = U.New("ScreenGui", { Name = "Wspr", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 60 })
@@ -9839,7 +9851,7 @@ function App.IsRenaming() return App.Renaming ~= nil and App.Renaming.Parent ~= 
 --// ----------------------------------------------------------
 App.FindWords = {
 	Overview = "home status wave cash health", Towers = "list hash level stats inspect", Loadout = "equipped slots min money", ["Auto-replace"] = "place again dead towers rebuild",
-	Abilities = "skills cooldown keys hotbar aim patrol hangar uber enemies crowd", Targeting = "aim first last strongest closest weakest target", Upgrades = "queue buy levels path", Strategy = "record guide share code notes speed", Planner = "draw map plan write picture",
+	Abilities = "skills cooldown keys hotbar aim patrol hangar uber enemies crowd", Targeting = "aim first last strongest closest weakest target", Upgrades = "queue buy levels path", Strategy = "record guide share code notes speed add make edit type steps plan create", Planner = "draw map plan write picture",
 	["Battle log"] = "history matches record", Match = "skip waves vote base health goals reminders", Players = "team teammates", ["Auto join"] = "matchmaking party solo mode",
 	Profiles = "setups save switch", Theme = "colour color look dark light accent", Settings = "options keys keyboard shortcuts size", About = "version keys credits", Teach = "learn relearn",
 }
@@ -11805,7 +11817,7 @@ end
 --// PAGE: STRATEGY (recorder)
 --// ==========================================================
 App.Boot.Step("Opening your strategies", 0.8)
-App.PSR = App.ScrollPage("Strategy", "Strategies", "Record a match, then follow it step by step.")
+App.PSR = App.ScrollPage("Strategy", "Strategies", "Record a match or make one from a plan, then follow it step by step.")
 App.SRHelp = App.PageHelp(App.PSR, "")
 do
 	local sc = App.PSR.Scroll
@@ -11834,7 +11846,10 @@ do
 	end, 90, 3)
 	App.SRStop.Visible = false
 	U.Glow(App.SRRec, function() return T.Accent end, 12, 0.68)
+	local _, mk = U.OptionRow(hero, "Make one from a plan", "Type the steps and click where each tower goes on your plan. You don't need to be in a match.", 2, 130)
+	U.Button(mk, "Add strategy", "primary", function() App.Maker.Choose() end, 124, 1)
 	local cur = U.Panel(sc, 2, 4)
+	App.SRCurF = cur
 	local sec = U.Section(cur, "This recording", 0)
 	App.SRCurTitle = sec:FindFirstChildWhichIsA("TextLabel")
 	App.SRSteps = U.Frame({ Parent = cur, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
@@ -11968,6 +11983,24 @@ function App.SRNotes(rec, order)
 	if shown < #steps then more = U.Button(f, "Show more (" .. (#steps - shown) .. " left)", nil, add, 170, 100000) end
 	return f
 end
+-- its code, to send to a friend
+function App.ShareStrategy(r)
+	local ok, code = pcall(SR.Export, r)
+	if not ok then App.Flash("Couldn't make a code: " .. tostring(code), T.Warn) return end
+	if #r.Steps == 0 then App.Flash("Add some steps first", T.Warn) return end
+	local f = (typeof(setclipboard) == "function" and setclipboard) or (typeof(toclipboard) == "function" and toclipboard)
+	if f and pcall(f, code) then
+		local blank = 0
+		for _, s in ipairs(r.Steps) do if s.K == "place" and not s.Pos then blank += 1 end end
+		App.Flash("Code for " .. r.Name .. " copied. Send it to a friend; they paste it under Saved strategies."
+			.. (blank > 0 and (" " .. U.Plural(blank, "tower") .. " in it " .. (blank == 1 and "has" or "have") .. " no spot on the real map yet: your friend sees your picture, and needs Wspr 1.25 or newer.") or ""), T.Good)
+	else
+		-- no clipboard: put it in the box so it can be selected and copied by hand
+		if App.Maker.Up() then App.Maker.Close() end
+		App.SRCode.Text = code
+		App.Flash("Your executor can't copy, so the code is in the box at the bottom of Saved strategies. Select it and press Ctrl+C.", T.Warn)
+	end
+end
 App.PageUpdate.Strategy = function()
 	local rec = SR.Rec
 	App.SRRec.Visible = not SR.Recording
@@ -11983,6 +12016,7 @@ App.PageUpdate.Strategy = function()
 		App.SRTitle.Text = "Not recording"
 		App.SRSub.Text = "Map: " .. SR.MapName()
 	end
+	App.SRCurF.Visible = SR.Recording or rec ~= nil and #rec.Steps > 0
 	local rev = (SR.Rev or 0) .. "|" .. tostring(rec) .. "|" .. tostring(SR.Recording)
 	if App.SRStepsRev ~= rev then
 		App.SRStepsRev = rev
@@ -12005,36 +12039,25 @@ App.PageUpdate.Strategy = function()
 	App.SRSavedSig = sig
 	local L = App.Lists.Strategy
 	App.ListClear(L)
-	if #SR.Saved == 0 then U.Empty(App.SRSaved, "No saved strategies", "Record a match and it's saved here.", 1, 80) end
+	if #SR.Saved == 0 then U.Empty(App.SRSaved, "No saved strategies", "Record a match, or press Add strategy to make one from a plan.", 1, 80) end
 	local function redraw()
 		App.SRSavedSig = nil
 		pcall(App.PageUpdate.Strategy)
 	end
 	for i, e in ipairs(App.ListSort(SR.Saved, function(r) return r.Map end, function(r) return r.Star end)) do
 		local r = e.It
-		local places, ups, sells, towers = 0, 0, 0, {}
+		local places, ups, sells, towers, blank = 0, 0, 0, {}, 0
 		for _, s in ipairs(r.Steps) do
-			if s.K == "place" then places += 1 table.insert(towers, tostring(s.Tower)) elseif s.K == "upgrade" then ups += 1 elseif s.K == "sell" then sells += 1 end
+			if s.K == "place" then places += 1 if s.Pin and not s.Pos then blank += 1 end table.insert(towers, tostring(s.Tower)) elseif s.K == "upgrade" then ups += 1 elseif s.K == "sell" then sells += 1 end
 		end
 		local row
 		local buttons = {
-			{ "Notes", App.SRNotesOf == r and "primary" or nil, function()
+			r.Made and { "Edit", nil, function() App.Maker.Open(r) end, 68 } or { "Notes", App.SRNotesOf == r and "primary" or nil, function()
 				App.SRNotesOf = App.SRNotesOf ~= r and r or nil
 				redraw()
 			end, 58 },
 			{ "Guide", "primary", function() App.StartGuide(r, r.Name) end, 78 },
-			{ "Share", nil, function()
-				local ok, code = pcall(SR.Export, r)
-				if not ok then App.Flash("Couldn't make a code: " .. tostring(code), T.Warn) return end
-				local f = (typeof(setclipboard) == "function" and setclipboard) or (typeof(toclipboard) == "function" and toclipboard)
-				if f and pcall(f, code) then
-					App.Flash("Code for " .. r.Name .. " copied. Send it to a friend; they paste it under Saved strategies.", T.Good)
-				else
-					-- no clipboard: put it in the box so it can be selected and copied by hand
-					App.SRCode.Text = code
-					App.Flash("Your executor can't copy, so the code is in the box below. Select it and press Ctrl+C.", T.Warn)
-				end
-			end, 58 },
+			{ "Share", nil, function() App.ShareStrategy(r) end, 58 },
 			{ "Delete", "danger", function()
 				local at = SR.Delete(r)
 				if App.SRNotesOf == r then App.SRNotesOf = nil end
@@ -12057,7 +12080,7 @@ App.PageUpdate.Strategy = function()
 		end
 		row = App.ListRow("Strategy", { G = e.G, Order = i, Left = 36, Map = r.Map, Star = r.Star == true, Find = table.concat(towers, " "), Buttons = buttons,
 			Name = r.Name .. (r.Imported and "  ·  imported" or "") .. (r.FromBattle and "  ·  from a battle" or "") .. (r.Unfinished and "  ·  unfinished" or ""),
-			Sub = string.format("%s%s  ·  %s, %s%s  ·  up to wave %s", tostring(App.Maps.Display(r.Map)), r.Mode and ("  ·  " .. r.Mode) or "", U.Plural(places, "tower"), U.Plural(ups, "upgrade"), sells > 0 and (", " .. U.Plural(sells, "sell")) or "", tostring(r.Waves or "?")),
+			Sub = string.format("%s%s  ·  %s, %s%s  ·  up to wave %s", tostring(App.Maps.Display(r.Map)), r.Mode and ("  ·  " .. r.Mode) or "", U.Plural(places, "tower"), U.Plural(ups, "upgrade"), sells > 0 and (", " .. U.Plural(sells, "sell")) or "", tostring(r.Waves or "?")) .. (blank > 0 and ("  ·  " .. U.Plural(blank, "spot") .. " not known yet") or ""),
 			OnStar = function()
 				r.Star = not r.Star or nil
 				SR.Write()
@@ -12072,6 +12095,9 @@ App.PageUpdate.Strategy = function()
 				{ Text = "Make a copy", Do = function()
 					App.Flash("Copied as " .. SR.Duplicate(r).Name, T.Good)
 					redraw()
+				end },
+				{ Text = r.Made and "Notes on its steps" or "Edit the steps (in a copy)", Do = function()
+					if r.Made then App.SRNotesOf = App.SRNotesOf ~= r and r or nil redraw() else App.Maker.Open(App.Maker.FromSteps(r)) end
 				end },
 			} })
 		if App.SRNotesOf == r then row.Extra = App.SRNotes(r, row.F.LayoutOrder + 1) end
@@ -15416,6 +15442,7 @@ App.PageUpdate.Planner = function()
 				redraw()
 			end,
 			Menu = {
+				{ Text = "Make a strategy from it", Do = function() App.Maker.Pick1(p) end },
 				{ Text = "Rename", Do = function() row.Rename(p.Name, function(text)
 					local now = PL.Rename(p, text)
 					if now then
@@ -17669,7 +17696,7 @@ function App.UpdateHud()
 		App.Hud.Enabled = false
 		return
 	end
-	local show = Cfg.StatusHud and Live.Alive and (peek or not App.Visible) and true or false
+	local show = Cfg.StatusHud and Live.Alive and (peek or not App.Visible and not AB.Pick) and true or false   -- (picking a spot: the map stays free)
 	App.Hud.Enabled = show
 	App.Hud.DisplayOrder = peek and 61 or 59   -- shown from Settings: over the window
 	if not show then return end
@@ -18149,6 +18176,7 @@ function App.SetVisible(v)
 		U.Tween(App.Scale, 0.36, { Scale = App.BaseScale or 1 }, Enum.EasingStyle.Back)
 	end
 	if App.Planner.Gui then App.Planner.Gui.Enabled = v end
+	if App.Maker and App.Maker.Gui then App.Maker.Gui.Enabled = v end
 	pcall(App.UpdateHud)
 	for _, t in pairs(App.Tags) do t.Gui.Enabled = Cfg.Tags and v end
 	for _, h in pairs(App.Lights) do h.Enabled = Cfg.Glow and v end
@@ -18227,7 +18255,7 @@ On(S.UserInputService.InputBegan, function(input, gp)
 		App.SetVisible(not App.Visible)
 		return
 	end
-	if App.Planner.Up() then return end   -- the planner's editor is open: its keys are its own
+	if App.Planner.Up() or App.Maker.Up() then return end   -- an editor is open: its keys are its own
 	if input.KeyCode.Name == Cfg.GuideKey and not gp and GD.On then
 		GD.Next()
 		return
@@ -18536,7 +18564,9 @@ function GD.Build(rec)
 				same[i], had[i] = twin, {}
 			elseif typeof(pos) == "Vector3" then
 				stood[i] = { Tower = s.Tower, Pos = pos }
-				table.insert(out, { K = "place", Ref = i, Tower = s.Tower, Key = AR.Key(s.Tower), Pos = pos, Wave = s.Wave, Start = s.Start })
+				table.insert(out, { K = "place", Ref = i, Tower = s.Tower, Key = AR.Key(s.Tower), Pos = pos, Wave = s.Wave, Start = s.Start, Pin = s.Pin, About = s.About })
+			elseif s.Pin then   -- made from a plan, its real spot isn't known yet
+				table.insert(out, { K = "place", Ref = i, Tower = s.Tower, Key = AR.Key(s.Tower), Wave = s.Wave, Pin = s.Pin })
 			end
 		elseif s.K == "upgrade" and had[s0.Ref] and not s.Failed and (had[s0.Ref][s.Path] or 0) < ((cum[s.Ref] or {})[s.Path] or 0) then
 			had[s0.Ref][s.Path] = (had[s0.Ref][s.Path] or 0) + 1   -- a level it had before it died
@@ -18640,6 +18670,7 @@ function GD.LinkTower(ref, e, loose)
 	GD.Linked[h] = ref
 	GD.Loose[ref] = loose or nil
 	GD.PosOf[ref] = D.Pivot(e.M) or GD.PosOf[ref]
+	if GD.Rec.Made then U.Safe("learn a spot", App.Maker.Placed, ref, e) end
 end
 -- mark a step: "done" (you did it, whenever that was) or "skipped"
 function GD.Settle(i, how)
@@ -18740,7 +18771,7 @@ function GD.LinkTowers()
 	if not any then return end
 	local found, waiting = {}, {}
 	for i, st in ipairs(GD.Steps) do
-		if st.K == "place" and free[st.Key] then
+		if st.K == "place" and free[st.Key] and st.Pos then
 			local h = GD.Link[st.Ref]
 			if not h or (GD.Loose[st.Ref] and GD.ByHash[h]) then
 				-- the same spot used twice (placed, sold, placed again): the earlier one comes first
@@ -18752,7 +18783,7 @@ function GD.LinkTowers()
 				if not blocked then
 					for _, f in ipairs(free[st.Key]) do
 						local d = Vector2.new(f.P.X - st.Pos.X, f.P.Z - st.Pos.Z).Magnitude
-						if d < GD.NEAR then table.insert(found, { I = i, St = st, F = f, D = d, Skipped = GD.Settled[i] == "skipped" }) end
+						if d < (st.About and GD.NEAR * 2 or GD.NEAR) then table.insert(found, { I = i, St = st, F = f, D = d, Skipped = GD.Settled[i] == "skipped" }) end
 					end
 				end
 				if GD.Settled[i] ~= "skipped" then table.insert(waiting[st.Key], st) end
@@ -18903,6 +18934,7 @@ function GD.OnRemap(old, new)
 end
 function GD.Start(rec, title)
 	if Live.Lobby then return false, "join a match first" end
+	if rec.Made then App.Maker.Ready(rec) end
 	local steps = GD.Build(rec)
 	if #steps == 0 then return false, "this one has no steps to guide" end
 	if GD.On then GD.Stop(true) end
@@ -18969,7 +19001,7 @@ function GD.CatchUp()
 			local bi, bj, bd = nil, nil, math.huge
 			for i, st in pairs(open) do
 				for j, f in pairs(free) do
-					local d = f.P and Vector2.new(f.P.X - st.Pos.X, f.P.Z - st.Pos.Z).Magnitude or 1e6
+					local d = f.P and st.Pos and Vector2.new(f.P.X - st.Pos.X, f.P.Z - st.Pos.Z).Magnitude or 1e6
 					if d < bd then bi, bj, bd = i, j, d end
 				end
 			end
@@ -19597,6 +19629,8 @@ function GD.Detail(st)
 	if GD.Paused then return "Paused - press Resume." end
 	local auto = GD.AutoOn() and not GD.Edit
 	if st.K == "place" then
+		if not st.Limit and st.Pin and not st.Pos then return App.Maker.OnPicture(GD.Rec, st.Pin) and "Place it where your plan shows it. Wspr remembers the spot." or "Place it where you want it. Wspr remembers the spot." end
+		if not st.Limit and st.About then return "Place it near the glowing ring, where your plan shows it." end
 		if not st.Limit then return "Place it on the glowing ring." end
 		return "Can't place: " .. st.Limit .. ". Skipping it in " .. math.max(0, math.ceil(GD.LIMIT_WAIT - (os.clock() - (st.LimitAt or os.clock())))) .. "s."
 	elseif st.K == "upgrade" then
@@ -19625,6 +19659,7 @@ function GD.Show(animate, how)
 		C.Count.Text = (GD.Edit and GD.I or GD.SettledN) .. " / " .. #GD.Steps
 		GD.ShowNote()
 		GD.PaintMarks()
+		U.Safe("plan picture", App.Maker.GuideMini, not GD.Finished and st or nil)
 		U.Tween(C.Prog, 0.45, { Size = UDim2.fromScale(math.clamp(GD.SettledN / math.max(1, #GD.Steps), 0, 1), 1) })
 		for _, c in ipairs(C.IconBox:GetChildren()) do c:Destroy() end
 		if GD.Finished or not st then
@@ -19823,6 +19858,7 @@ end
 function GD.SetNote(rec, st, text)
 	for i = st.From, st.To do rec.Steps[i].Note = nil end
 	rec.Steps[st.From].Note = GD.CleanNote(text)
+	if rec.Made then App.Maker.TakeNote(rec, st) end
 end
 -- save it soon. A battle from the battle log becomes a strategy first: that's where they're kept
 function GD.Save()
@@ -20030,7 +20066,7 @@ function GD.PaintMarks()
 		local left = Cfg.GuideSpots and GD.MAX_SPOTS or (GD.Edit and 0 or 2)
 		for i, s in ipairs(GD.Steps) do
 			if left <= 0 then break end
-			if s.K == "place" and i ~= GD.I and GD.Settled[i] == nil and App.IsEquipped(s.Tower) then
+			if s.K == "place" and s.Pos and i ~= GD.I and GD.Settled[i] == nil and App.IsEquipped(s.Tower) then
 				left -= 1
 				W.Draw(GD.MarkF, {}, { K = "tower", P = { s.Pos.X, s.Pos.Y, s.Pos.Z }, C = 7, N = s.Tower, L = s.Wave and not s.Start and ("Wave " .. s.Wave) or nil })
 			end
@@ -21387,27 +21423,47 @@ end
 -- ---------- picking your spot on the map ----------
 -- the window goes away, a ring follows your mouse, one click sets the spot. It needs nothing from the game, so it works
 -- whether or not Wspr can see you use the ability yourself
-function AB.PickStart(key)
-	local W, name = App.Planner.W, string.match(key, "·%s*(.+)$") or key
+-- (o: someone else asks: { Text, Buttons = { { words, what it does, width, kind } }, On(spot), Off(), Board(parent) = a picture
+-- under the words, Ask = only the question, no picking })
+function AB.PickStart(key, o)
+	local W, name = App.Planner.W, key and (string.match(key, "·%s*(.+)$") or key)
 	if Live.Lobby then App.Flash("Join a match first: you pick the spot on the map itself", T.Warn) return false end
 	if W.Up() and W.Edit then App.Flash("Finish drawing first, then pick the spot", T.Warn) return false end
 	AB.PickStop()
 	AB.HideSpot()
-	local P = { Key = key, Name = name, Back = App.Visible }
+	local P = { Key = key, Name = name, Back = App.Visible, O = o, Heard = AB.PickedAt }
+	function P.Quit() if o then o.Off() else AB.PickStop(true) end end
 	AB.Pick = P
 	P.Gui = U.New("ScreenGui", { Name = "WsprPick", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 63 })
 	table.insert(App.Guis, P.Gui)
 	local cam = workspace.CurrentCamera
 	local vw = cam and cam.ViewportSize.X or 1280
-	local text = "Click on the map where " .. name .. " should go"
-	local w = math.min(U.TextWidth(text, 14, T.Bold) + 4, vw - 150)
-	local h = math.max(30, U.TextHeight(text, 14, T.Bold, w))
-	local card = U.Frame({ Parent = P.Gui, BackgroundColor3 = T.Card, BackgroundTransparency = 0.06, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 84), Size = UDim2.fromOffset(w + 122, h + 20), Active = true })
+	local text = o and o.Text or "Click on the map where " .. name .. " should go"
+	local buttons = o and o.Buttons or { { "Cancel", P.Quit, 76, "ghost" } }
+	local bw = 0
+	for _, b in ipairs(buttons) do bw += b[3] + 8 end
+	-- a narrow screen or a long question: the buttons go under the words
+	local w = U.TextWidth(text, 14, T.Bold) + 4
+	local under = w + bw + 46 > math.min(vw - 20, 720)
+	w = math.min(w, (under and math.min(vw - 20, 560) or vw) - 32)
+	local h = U.TextHeight(text, 14, T.Bold, w)
+	local bh = under and h + 40 or math.max(30, h)
+	local cw = under and math.max(w, bw) + 32 or w + bw + 38
+	local card = U.Frame({ Parent = P.Gui, BackgroundColor3 = T.Card, BackgroundTransparency = 0.06, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 84), Size = UDim2.fromOffset(cw, bh + 20), Active = true })
+	P.Card = card
 	U.Corner(12).Parent = card
 	U.Stroke(0.88).Parent = card
-	U.Text({ Parent = card, Text = text, Font = T.Bold, TextSize = 14, TextColor3 = T.Text, TextWrapped = true, Position = UDim2.fromOffset(16, 10), Size = UDim2.fromOffset(w, h) })
-	local b = U.Button(card, "Cancel", "ghost", function() AB.PickStop(true) end, 76)
-	b.AnchorPoint, b.Position = Vector2.new(1, 0.5), UDim2.new(1, -14, 0.5, 0)
+	U.Text({ Parent = card, Text = text, Font = T.Bold, TextSize = 14, TextColor3 = T.Text, TextWrapped = true, Position = UDim2.fromOffset(16, 10), Size = UDim2.fromOffset(w, under and h or bh) })
+	local row = U.Frame({ Parent = card, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, under and h + 20 or 10 + math.floor((bh - 30) / 2)), Size = UDim2.fromOffset(bw, 30) })
+	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right).Parent = row
+	for i, b in ipairs(buttons) do U.Button(row, b[1], b[4] or "ghost", b[2], b[3], i) end
+	if o and o.Board then
+		local pic = o.Board(P.Gui)
+		if pic then
+			pic.AnchorPoint, pic.Position = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 84 + bh + 20 + 8)
+			U.Stroke(0.6).Parent = pic
+		end
+	end
 	P.Gui.Parent = App.Host
 	W.Layer()
 	W.Screen2.Enabled = true   -- (also while your drawings are hidden)
@@ -21416,10 +21472,10 @@ function AB.PickStart(key)
 	-- a click goes here first, so the game doesn't pick a tower with it. If the game keeps it, the second one hears it
 	pcall(function()
 		S.ContextActionService:BindActionAtPriority("WsprPickSpot", function(_, state, input)
-			if not AB.Pick then return os.clock() - (AB.PickedAt or 0) < 0.3 and Enum.ContextActionResult.Sink or Enum.ContextActionResult.Pass end
+			if not AB.Pick or AB.Pick.O and AB.Pick.O.Ask then return os.clock() - (AB.PickedAt or 0) < 0.3 and Enum.ContextActionResult.Sink or Enum.ContextActionResult.Pass end
 			if input.KeyCode == Enum.KeyCode.Backspace then
 				if uis:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
-				if state == Enum.UserInputState.Begin then AB.PickStop(true) end
+				if state == Enum.UserInputState.Begin then P.Quit() end
 			elseif state == Enum.UserInputState.Begin then
 				local m = uis:GetMouseLocation()
 				U.Safe("pick a spot", AB.PickAt, m.X, m.Y)
@@ -21463,7 +21519,8 @@ end
 -- every frame while you're picking: the ring under your mouse
 function AB.PickFrame()
 	local P, W = AB.Pick, App.Planner.W
-	if App.Visible or W.Up() and W.Edit then AB.PickStop() return end
+	if App.Visible or W.Up() and W.Edit then if P.O then P.O.Off() else AB.PickStop() end return end
+	if P.O and P.O.Ask then return end
 	local cam, m = workspace.CurrentCamera, S.UserInputService:GetMouseLocation()
 	local c = cam and cam.CFrame
 	if not c or (m.X == P.X and m.Y == P.Y and c == P.CF) then return end
@@ -21480,11 +21537,12 @@ end
 AB.RING = 5   -- it marks the middle: the game doesn't say how wide the jets fly
 function AB.PickAt(x, y)
 	local P = AB.Pick
-	if not P then return end
+	if not P or P.O and (P.O.Ask or os.clock() - (AB.PickedAt or 0) < 0.25) then return end   -- (one click, one spot)
 	P.Heard = os.clock()
 	local p = App.Planner.W.Spot(x, y)
 	if not p then App.Flash("There's no ground there. Click on the map itself.", T.Warn) return end
 	AB.PickedAt = os.clock()
+	if P.O then P.O.On(p) return end
 	AB.PickStop(true)
 	AB.SetMySpot(P.Key, nil, { P = p })
 	AB.SetSpot(P.Key, "Aim", "mine")
@@ -22186,6 +22244,2474 @@ function App.StartGuide(rec, title)
 end
 
 --// ==========================================================
+--// STRATEGY MAKER: a strategy made from one of your plans. You click the plan's towers or type the steps ("place
+--// farm 2", "farm 2 to 2-1"), and it's a normal strategy: the guide follows it, Share sends it.
+--// rec.Made = { Map, Aspect, Plan = the plan's Id, Who = whose part, Pins, L }. rec.Steps is made from it on every change
+--//   Pins: the towers. I = its own number (never changes), N = which tower, X and Y = where on the map's picture (like
+--//         a plan's), P = where in the game's world, Set = P is exact. Only one of X, Y and P is needed, or neither
+--//   L:    the lines, in order: wave { W }, place { I }, up { I, To = { 2, 1 } }, aim { I, V, T = its name }, sell { I },
+--//         ability { I }, skip, note { T } (for the step above it), keep { S = a recorded step, I } (left as it was)
+--// A line is never changed, only replaced: undo and the drawings on its step know it by itself
+--// ==========================================================
+App.Maker = {}
+do
+local SM, PL, W = App.Maker, App.Planner, App.Planner.W
+SM.MAX_L, SM.MAX_PINS, SM.MAX_UNDO = 600, 200, 80
+local function num(v, lo, hi) return type(v) == "number" and v == v and v >= lo and v <= hi end
+local function whole(v, lo, hi) return num(v, lo, hi) and v % 1 == 0 end
+local function trim(s) return (string.match(s, "^%s*(.-)%s*$")) end
+local function tenth(v) return math.floor(v * 10 + 0.5) / 10 end
+
+-- ---------- the data ----------
+function SM.CleanLine(l, pins)
+	if type(l) ~= "table" then return nil end
+	local k = l.K
+	if k == "wave" then return whole(l.W, 1, 9999) and { K = k, W = l.W } or nil end
+	if k == "skip" then return { K = k, WT = num(l.WT, 0, 3600) and l.WT or nil } end
+	if k == "note" then
+		local t = GD.CleanNote(l.T)
+		return t and { K = k, T = t, Odd = l.Odd == true or nil } or nil
+	end
+	if k == "keep" then return type(l.S) == "table" and (l.S.K == "act" or l.S.K == "speed") and (l.S.K == "speed" or pins[l.I]) and { K = k, S = l.S, I = l.S.K == "act" and l.I or nil } or nil end
+	if not pins[l.I] then return nil end
+	if k == "place" or k == "sell" or k == "ability" then return { K = k, I = l.I } end
+	if k == "up" then
+		local a, b = type(l.To) == "table" and l.To[1], type(l.To) == "table" and l.To[2]
+		return whole(a, 0, 9) and whole(b, 0, 9) and { K = k, I = l.I, To = { a, b } } or nil
+	end
+	if k == "aim" then
+		local v, t = l.V, PL.Text(l.T, 40)
+		if not (whole(v, 0, 20) or type(v) == "string" and #v > 0 and #v <= 30) then v = nil end
+		return (v ~= nil or t) and { K = k, I = l.I, V = v, T = t or tostring(v) } or nil
+	end
+	return nil
+end
+-- from a file or a code -> a safe one, or nil
+function SM.Clean(d)
+	if type(d) ~= "table" or type(d.Pins) ~= "table" or type(d.L) ~= "table" then return nil end
+	local map = App.Maps.Display(PL.Text(d.Map, 60) or "")
+	local m = { Map = map, Aspect = num(d.Aspect, 0.1, 10) and d.Aspect or PL.AspectOf(map), Plan = PL.Text(d.Plan, 40), Who = whole(d.Who, 1, 4) and d.Who or nil, Pins = {}, L = {} }
+	local w, h = PL.Board(m)
+	local by = {}
+	for _, p in ipairs(d.Pins) do
+		local n = type(p) == "table" and PL.Text(p.N, 40) or ""
+		if n ~= "" and whole(p.I, 1, 1e6) and not by[p.I] and #m.Pins < SM.MAX_PINS then
+			local q = { I = p.I, N = n, K = PL.Text(p.K, 40), Own = p.Own == true or nil }
+			if num(p.X, -1e5, 1e5) and num(p.Y, -1e5, 1e5) then q.X, q.Y = math.clamp(math.floor(p.X + 0.5), 0, w), math.clamp(math.floor(p.Y + 0.5), 0, h) end
+			if type(p.P) == "table" and num(p.P[1], -1e5, 1e5) and num(p.P[2], -1e5, 1e5) and num(p.P[3], -1e5, 1e5) then
+				q.P, q.Set = { p.P[1], p.P[2], p.P[3] }, p.Set == true or nil
+			end
+			by[p.I] = q
+			table.insert(m.Pins, q)
+		end
+	end
+	for i, l in ipairs(d.L) do
+		if i > SM.MAX_L then break end
+		l = SM.CleanLine(l, by)
+		if l then table.insert(m.L, l) end
+	end
+	return m
+end
+-- short, for a share code. A kept step is named by its number: the steps are in the code already
+function SM.Pack(rec)
+	local m, pins, lines, at = rec.Made, {}, {}, {}
+	for i, s in ipairs(rec.Steps) do if s.Ln then at[s.Ln] = i end end
+	for i, p in ipairs(m.Pins) do pins[i] = { p.I, p.N, p.X or false, p.Y or false, p.P or false, p.Set and 1 or 0 } end
+	for i, l in ipairs(m.L) do
+		lines[i] = l.K == "wave" and { "w", l.W } or l.K == "up" and { "u", l.I, l.To[1], l.To[2] } or l.K == "aim" and { "t", l.I, l.V == nil and false or l.V, l.T } or l.K == "note" and { "n", l.T }
+			or l.K == "keep" and { "o", at[i] or 0, l.I or 0 } or l.K == "skip" and { "k", l.WT or false } or { ({ place = "p", sell = "s", ability = "a" })[l.K], l.I }
+	end
+	return { a = m.Aspect, p = pins, l = lines }
+end
+SM.SHORT = { w = "wave", u = "up", t = "aim", n = "note", o = "keep", k = "skip", p = "place", s = "sell", a = "ability" }
+-- a strategy from a code, with the maker's part of it: only when both say the same
+function SM.Adopt(rec, d)
+	if type(d) ~= "table" or type(d.p) ~= "table" or type(d.l) ~= "table" then return end
+	local m = { Map = rec.Map, Aspect = d.a, Pins = {}, L = {} }
+	for _, p in ipairs(d.p) do if type(p) == "table" then table.insert(m.Pins, { I = p[1], N = p[2], X = p[3], Y = p[4], P = p[5], Set = p[6] == 1 }) end end
+	for _, a in ipairs(d.l) do
+		local k = type(a) == "table" and SM.SHORT[a[1]]
+		if not k then return end
+		local l = { K = k, I = a[2] }
+		if k == "wave" then l.W = a[2] elseif k == "up" then l.To = { a[3], a[4] } elseif k == "aim" then l.V, l.T = a[3], a[4]
+		elseif k == "note" then l.T = a[2] elseif k == "skip" then l.WT = a[2]
+		elseif k == "keep" then
+			local s = whole(a[2], 1, #rec.Steps) and rec.Steps[a[2]]
+			if not s then return end
+			l.S, l.I = SM.KeepStep(s), a[3]
+		end
+		table.insert(m.L, l)
+	end
+	m = SM.Clean(m)
+	if not m or #m.L ~= #d.l then return end
+	local try = { Map = rec.Map, Made = m, Steps = {} }
+	SM.Compile(try)
+	if #try.Steps ~= #rec.Steps then return end
+	for i, s in ipairs(try.Steps) do if s.K ~= rec.Steps[i].K or s.Ref ~= rec.Steps[i].Ref or s.Tower ~= rec.Steps[i].Tower then return end end
+	rec.Made = m
+	for i, s in ipairs(try.Steps) do rec.Steps[i].Ln, rec.Steps[i].Pin, rec.Steps[i].About = s.Ln, s.Pin, s.About end
+end
+-- a recorded step without what belongs to where it was
+function SM.KeepStep(s)
+	local c = PL.Copy(s)
+	c.Ref, c.I, c.Wave, c.Note, c.Ln, c.Start, c.T, c.Cash = nil, nil, nil, nil, nil, nil, nil, nil
+	return c
+end
+function SM.NextId(m)
+	local n = 0
+	for _, p in ipairs(m.Pins) do n = math.max(n, p.I) end
+	return n + 1
+end
+-- what the towers are called: "Farm 2" when there's more than one of its kind
+function SM.Names(m, more)
+	local by, all, nm, no = {}, {}, {}, {}
+	for _, list in ipairs({ m.Pins, more or {} }) do
+		for _, p in ipairs(list) do
+			local k = AR.Key(p.N)
+			by[k] = by[k] or {}
+			table.insert(by[k], p)
+			all[p.I], no[p.I] = p, #by[k]
+		end
+	end
+	for i, p in pairs(all) do nm[i] = #by[AR.Key(p.N)] > 1 and (p.N .. " " .. no[i]) or p.N end
+	return { By = by, Pin = all, Name = nm, No = no }
+end
+function SM.Rules(name) return GD.Rules(name) or { Max = { 5, 5 }, Lock = 3 } end
+function SM.Lv(t) return t[1] .. "-" .. t[2] end
+-- can a tower have these levels? nil, or why not
+function SM.CantReach(name, to)
+	local r = SM.Rules(name)
+	for p = 1, 2 do
+		local top = r.Max[p] or 0
+		if to[p] > top then return top == 0 and (name .. " has no path " .. p) or ("Path " .. p .. " only goes to " .. top) end
+	end
+	if to[1] >= r.Lock and to[2] >= r.Lock then return "Only one path can go past " .. (r.Lock - 1) end
+	return nil
+end
+-- the match as it is after the first `upto` lines: which towers stand, their levels and targeting, and what's wrong
+function SM.Sim(m, upto, names)
+	local s = { On = {}, Lv = {}, Aim = {}, Gone = {}, Warn = {}, N = names or SM.Names(m), Last = {}, Order = {} }
+	for i = 1, math.min(upto or #m.L, #m.L) do
+		local l = m.L[i]
+		local n = l.I and s.N.Name[l.I]
+		if l.K == "wave" then
+			if s.Wave and l.W < s.Wave then s.Warn[i] = "This comes after wave " .. s.Wave end
+			s.Wave = l.W
+		elseif l.K == "place" then
+			if s.On[l.I] then s.Warn[i] = n .. " is placed already"
+			else
+				s.On[l.I], s.Lv[l.I], s.Gone[l.I], s.Aim[l.I] = i, { 0, 0 }, nil, nil
+				table.insert(s.Order, l.I)
+			end
+		elseif l.I and not s.On[l.I] then
+			s.Warn[i] = s.Gone[l.I] and (n .. " is sold by now") or (n .. " isn't placed yet at this point")
+		elseif l.K == "up" then
+			local lv = s.Lv[l.I]
+			local to = { math.max(lv[1], l.To[1]), math.max(lv[2], l.To[2]) }
+			if to[1] == lv[1] and to[2] == lv[2] then s.Warn[i] = "It's " .. SM.Lv(lv) .. " already"
+			elseif l.To[1] < lv[1] or l.To[2] < lv[2] then s.Warn[i] = "It's " .. SM.Lv(lv) .. " by now: levels can't go down" end
+			local why = SM.CantReach(s.N.Pin[l.I].N, to)
+			if why then s.Warn[i] = why else s.Lv[l.I] = to end
+		elseif l.K == "aim" then s.Aim[l.I] = l.T
+		elseif l.K == "sell" then s.On[l.I], s.Gone[l.I] = nil, i
+		elseif l.K == "skip" and not s.Wave and not l.WT then s.Warn[i] = "Put it under a wave: that's the one to skip" end
+		-- "them" is every tower the last few lines did the same to
+		if l.I then
+			local up = m.L[i - 1]
+			if not (up and up.I and up.K == l.K and s.N.Pin[up.I].N == s.N.Pin[l.I].N) then s.Last = {} end
+			if not table.find(s.Last, l.I) then table.insert(s.Last, l.I) end
+		end
+	end
+	return s
+end
+-- a line in words, and the way you'd type it
+function SM.Say(l, N)
+	local n = l.I and N.Name[l.I] or ""
+	if l.K == "wave" then return "Wave " .. l.W end
+	if l.K == "place" then return "Place " .. n end
+	if l.K == "up" then return "Upgrade " .. n .. " to " .. SM.Lv(l.To) end
+	if l.K == "aim" then return n .. ": targeting " .. l.T end
+	if l.K == "sell" then return "Sell " .. n end
+	if l.K == "ability" then return "Use " .. n .. "'s ability" end
+	if l.K == "skip" then return "Vote to skip" end
+	if l.K == "keep" and l.S.K == "act" and SR.IsAbility(l.S) then return "Use " .. n .. "'s ability" .. (string.find(tostring(l.S.Label), "(a spot)", 1, true) and " at a spot" or "") end
+	if l.K == "keep" then return l.S.K == "speed" and SR.Describe({ Steps = {} }, l.S) or (n .. ": " .. SR.ActText(l.S)) end
+	return tostring(l.T)
+end
+function SM.Line(l, N, i)
+	local n = l.I and N.Name[l.I] or ""
+	if l.K == "place" then return "place " .. n end
+	if l.K == "up" then return "upgrade " .. n .. " to " .. SM.Lv(l.To) end
+	if l.K == "aim" then return "target " .. n .. " " .. string.lower(l.T) end
+	if l.K == "sell" then return "sell " .. n end
+	if l.K == "ability" then return "ability " .. n end
+	if l.K == "skip" then return "skip" end
+	if l.K == "keep" then return "(kept " .. tostring(i or 0) .. ") " .. SM.Say(l, N) end
+	if l.K == "note" then return "note: " .. l.T end
+	return SM.Say(l, N)
+end
+function SM.Written(m)
+	local out, N = {}, SM.Names(m)
+	for i, l in ipairs(m.L) do
+		if l.K == "wave" and i > 1 then table.insert(out, "") end
+		table.insert(out, SM.Line(l, N, i))
+	end
+	return table.concat(out, "\n")
+end
+
+-- ---------- where a tower goes in the game's world ----------
+-- A picture is taken from straight above, so it's the map turned, stretched and moved: two towers whose real spot is
+-- known say how, and the rest follow. More of them make it surer, and one that doesn't fit the others is left out.
+-- pairs: { { X, Y on the picture, x, y, z in the world } }. -> { A, B, C, D, Y }: x = A X - B Y + C, z = B X + A Y + D
+function SM.FitOf(list)
+	local best
+	local n = math.min(#list, 14)
+	local function solve(use)
+		local cx, cy, wx, wz = 0, 0, 0, 0
+		for _, p in ipairs(use) do cx, cy, wx, wz = cx + p[1], cy + p[2], wx + p[3], wz + p[5] end
+		cx, cy, wx, wz = cx / #use, cy / #use, wx / #use, wz / #use
+		local a, b, d = 0, 0, 0
+		for _, p in ipairs(use) do
+			local x, y, u, v = p[1] - cx, p[2] - cy, p[3] - wx, p[5] - wz
+			a, b, d = a + x * u + y * v, b + x * v - y * u, d + x * x + y * y
+		end
+		if d < 1 then return nil end
+		a, b = a / d, b / d
+		return { A = a, B = b, C = wx - a * cx + b * cy, D = wz - b * cx - a * cy }
+	end
+	local function off(f, p) return math.sqrt((f.A * p[1] - f.B * p[2] + f.C - p[3]) ^ 2 + (f.B * p[1] + f.A * p[2] + f.D - p[5]) ^ 2) end
+	for i = 1, n - 1 do
+		for j = i + 1, n do
+			-- (two towers right beside each other would turn a small slip into a big one)
+			local far = math.sqrt((list[i][1] - list[j][1]) ^ 2 + (list[i][2] - list[j][2]) ^ 2)
+			local f = far >= 120 and solve({ list[i], list[j] })
+			local size = f and math.sqrt(f.A * f.A + f.B * f.B)
+			if f and size > 0.008 and size < 2 then
+				local use, err = {}, 0
+				for _, p in ipairs(list) do
+					local e = off(f, p)
+					if e <= math.max(5, size * 60) then table.insert(use, p) err += e end
+				end
+				-- the most that agree, then the closest, then the two furthest apart
+				if not best or #use > #best.Use or #use == #best.Use and (err < best.Err - 0.01 or err < best.Err + 0.01 and far > best.Far) then best = { Use = use, Err = err, Far = far } end
+			end
+		end
+	end
+	if not best then return nil end
+	local f = solve(best.Use)
+	if not f then return nil end
+	f.Y, f.N, f.Use = 0, #best.Use, best.Use
+	for _, p in ipairs(best.Use) do f.Y += p[4] / #best.Use end
+	return f
+end
+-- for a map with a picture, what your other strategies know of it counts too
+function SM.Fit(m)
+	local list, key = {}, App.Maps.Norm(m.Map)
+	local function add(o)
+		for _, p in ipairs(o.Pins) do if p.Set and p.X and p.P then table.insert(list, { p.X, p.Y, p.P[1], p.P[2], p.P[3] }) end end
+	end
+	add(m)
+	if PL.HasPic(m.Map) then
+		for _, r in ipairs(SR.Saved) do
+			local o = type(r.Made) == "table" and r.Made
+			if o and o ~= m and type(o.Pins) == "table" and #list < 14 and App.Maps.Norm(o.Map) == key and math.abs((o.Aspect or 0) - m.Aspect) < 0.01 then pcall(add, o) end
+		end
+	end
+	return #list >= 2 and SM.FitOf(list) or nil
+end
+function SM.ToWorld(f, x, y)
+	-- as high as the nearest tower it was worked out from; in a match, on the ground there
+	local h, bd = f.Y, nil
+	for _, p in ipairs(f.Use) do
+		local d = (p[1] - x) ^ 2 + (p[2] - y) ^ 2
+		if not bd or d < bd then h, bd = p[4], d end
+	end
+	local v = Vector3.new(f.A * x - f.B * y + f.C, h, f.B * x + f.A * y + f.D)
+	if not Live.Lobby then
+		local ok, p = pcall(W.Cast, v + Vector3.new(0, 14, 0), Vector3.new(0, -60, 0))
+		if ok and p then v = Vector3.new(v.X, p.Y, v.Z) end
+	end
+	return v
+end
+function SM.ToPicture(f, p)
+	local d, u, v = f.A * f.A + f.B * f.B, p[1] - f.C, p[3] - f.D
+	return (f.A * u + f.B * v) / d, (f.A * v - f.B * u) / d
+end
+-- a pin's real spot: { x, y, z }, and "set" (exact), "about" (worked out) or "none"
+function SM.SpotOf(p, f)
+	if p.P then return p.P, p.Set and "set" or "about" end
+	if p.X and f then
+		local v = SM.ToWorld(f, p.X, p.Y)
+		return { tenth(v.X), tenth(v.Y), tenth(v.Z) }, "about"
+	end
+	return nil, "none"
+end
+
+-- ---------- lines -> steps ----------
+-- the number the game uses for a choice like "Strongest": it can only be asked in a match
+function SM.AimV(name, l)
+	local list = AB.TG.Choices(name)
+	if list.Guess and l.V ~= nil then return l.V end
+	local key = AR.Key(l.T)
+	for _, c in ipairs(list) do if AR.Key(c.Name) == key or AR.Key(c.Text) == key then return c.V end end
+	return l.V
+end
+function SM.AimStep(v)
+	return SR.AimStep(v) or { K = "act", Remote = "ReplicatedStorage.Remotes.ChangeQueryType", Method = "FireServer", N = 2, Idx = 1, Args = { { t = "tower" }, { t = "v", v = v } }, Label = "ChangeQueryType  " .. tostring(v) }
+end
+-- the drawings on its steps, each with the line it belongs to
+SM.Draws = setmetatable({}, { __mode = "k" })
+function SM.DrawsOf(rec)
+	local out = {}
+	for _, it in ipairs(type(rec.World) == "table" and rec.World or {}) do
+		local s = it.S and rec.Steps[it.S]
+		table.insert(out, { It = it, On = it.S ~= nil, Line = s and s.Ln and rec.Made.L[s.Ln] or nil })
+	end
+	return out
+end
+function SM.Compile(rec)
+	local m = rec.Made
+	local draws = SM.Draws[rec] or SM.DrawsOf(rec)
+	local N, f = SM.Names(m), SM.Fit(m)
+	local steps, ref, lv, wave, first, uses, used = {}, {}, {}, nil, {}, {}, {}
+	local waves, held = 0, nil
+	local function add(s, ln)
+		s.Wave, s.Ln, s.I = wave, ln, #steps + 1
+		if held then s.Note, held = GD.CleanNote(held), nil end
+		table.insert(steps, s)
+		first[m.L[ln]] = first[m.L[ln]] or s.I
+		return s
+	end
+	for i, l in ipairs(m.L) do
+		local pin = l.I and N.Pin[l.I]
+		if l.K == "wave" then
+			wave, waves = l.W, math.max(waves, l.W)
+		elseif l.K == "note" then
+			-- for the step above it; the first line of a wave has none, so it goes with the next one
+			local up = i > 1 and m.L[i - 1].K ~= "wave" and not held and steps[#steps]
+			if up then up.Note = GD.CleanNote((up.Note and up.Note .. " " or "") .. l.T) else held = (held and held .. " " or "") .. l.T end
+		elseif l.K == "place" then
+			if not ref[l.I] then
+				local p, how = SM.SpotOf(pin, f)
+				ref[l.I] = add({ K = "place", Tower = pin.N, Pos = p and { t = "v3", x = p[1], y = p[2], z = p[3] } or nil, Pin = l.I, About = how == "about" or nil }, i).I
+				lv[l.I] = { 0, 0 }
+				if not used[AR.Key(pin.N)] then used[AR.Key(pin.N)] = true if #uses < 10 then table.insert(uses, pin.N) end end
+			end
+		elseif l.K == "skip" then
+			add({ K = "skip", WT = l.WT }, i)
+		elseif l.K == "keep" and l.S.K == "speed" then
+			add(PL.Copy(l.S), i)
+		elseif ref[l.I] then   -- (a tower that isn't placed here has no step: the row says so)
+			if l.K == "up" then
+				local now = lv[l.I]
+				local to = { math.max(now[1], l.To[1]), math.max(now[2], l.To[2]) }
+				if not SM.CantReach(pin.N, to) then
+					for p = 1, 2 do for _ = now[p] + 1, to[p] do add({ K = "upgrade", Ref = ref[l.I], Path = p }, i) end end
+					lv[l.I] = to
+				end
+			elseif l.K == "aim" then
+				local v = SM.AimV(pin.N, l)
+				if v ~= nil then
+					local s = SM.AimStep(v)
+					s.Ref = ref[l.I]
+					add(s, i)
+				end
+			elseif l.K == "sell" then
+				add({ K = "sell", Ref = ref[l.I] }, i)
+				ref[l.I] = nil
+			elseif l.K == "ability" then
+				add({ K = "act", Ref = ref[l.I], Remote = "ReplicatedStorage.Remotes.TowerUseAbilityRequest", Method = "InvokeServer", N = 2, Idx = 1, Args = { { t = "tower" }, { t = "v", v = 1 } }, Label = "its ability" }, i)
+			elseif l.K == "keep" then
+				local s = PL.Copy(l.S)
+				s.Ref = ref[l.I]
+				add(s, i)
+			end
+		end
+	end
+	if held and steps[#steps] then steps[#steps].Note = GD.CleanNote((steps[#steps].Note and steps[#steps].Note .. " " or "") .. held) end
+	rec.Steps, rec.Waves, rec.Loadout = steps, waves, uses
+	local world = {}
+	for _, d in ipairs(draws) do
+		if not d.On then table.insert(world, d.It)
+		elseif d.Line and first[d.Line] then d.It.S = first[d.Line] table.insert(world, d.It) end
+	end
+	rec.World = #world > 0 and world or nil
+	return f
+end
+-- a note written on the guide's card or the Notes list goes into the lines too
+function SM.TakeNote(rec, st)
+	local m, text = rec.Made, rec.Steps[st.From].Note
+	for i = st.From, st.To do if rec.Steps[i].Note then text = rec.Steps[i].Note end end
+	local a, b = rec.Steps[st.From].Ln, rec.Steps[st.To].Ln
+	if not (a and b and m.L[b]) then return end
+	local draws = SM.Draws[rec] or SM.DrawsOf(rec)
+	SM.Draws[rec] = draws
+	-- its old notes: after each of its lines, and before the first one of a wave
+	local j = b + 1
+	while m.L[j] and m.L[j].K == "note" do table.remove(m.L, j) end
+	for i = b, a, -1 do if m.L[i].K == "note" then table.remove(m.L, i) b -= 1 end end
+	while a > 1 and m.L[a - 1].K == "note" and (a == 2 or m.L[a - 2].K == "wave") do table.remove(m.L, a - 1) a, b = a - 1, b - 1 end
+	if text then table.insert(m.L, b + 1, { K = "note", T = text }) end
+	SM.Compile(rec)
+	SM.Draws[rec] = nil
+end
+-- the guide starts: this match knows the ground and the game's targeting choices
+function SM.Ready(rec)
+	local m = SM.Clean(rec.Made)
+	if not m or #m.L == 0 then rec.Made = nil return end
+	rec.Made = m
+	SM.Compile(rec)
+end
+-- the guide saw you place one of its towers: that's its spot from now on, and maybe enough to work out the others
+function SM.Learn(rec, id, v)
+	local m, before = rec.Made, 0
+	local pin
+	for _, p in ipairs(m.Pins) do if p.I == id then pin = p end end
+	if not pin or pin.Set then return end
+	for _, s in ipairs(rec.Steps) do if s.K == "place" and s.Pos then before += 1 end end
+	pin.P, pin.Set = { tenth(v.X), tenth(v.Y), tenth(v.Z) }, true
+	SM.Compile(rec)
+	local after = 0
+	for _, s in ipairs(rec.Steps) do if s.K == "place" and s.Pos then after += 1 end end
+	return after - before - 1
+end
+
+-- ---------- making one ----------
+function SM.Key(it) return it.P and ("w" .. table.concat(it.P, ",")) or (it.X .. "," .. it.Y) end
+-- the plan's towers (who: only this player's and everyone's)
+function SM.PlanTowers(plan, who)
+	local out = {}
+	for _, list in ipairs({ plan.Items, plan.World or {} }) do
+		for _, it in ipairs(list) do if it.K == "tower" and (not who or not it.O or it.O == who) then table.insert(out, it) end end
+	end
+	return out
+end
+function SM.PinOf(m, it)
+	local p = { I = SM.NextId(m), N = it.N, K = SM.Key(it) }
+	if it.P then p.P, p.Set = { it.P[1], it.P[2], it.P[3] }, true else p.X, p.Y = it.X, it.Y end
+	return p
+end
+function SM.PlanOf(m)
+	PL.Load()
+	for _, p in ipairs(PL.Plans) do if p.Id == m.Plan then return p end end
+	return nil
+end
+-- the plan changed since: its new towers come along, one you moved there moves here, one that's gone goes if no step uses it
+function SM.Sync(m)
+	local plan = SM.PlanOf(m)
+	if not plan then return 0 end
+	local have, seen, new, used, left = {}, {}, {}, {}, {}
+	for _, p in ipairs(m.Pins) do if p.K then have[AR.Key(p.N) .. p.K] = p end end
+	for _, l in ipairs(m.L) do if l.I then used[l.I] = true end end
+	for _, it in ipairs(SM.PlanTowers(plan, m.Who)) do
+		local p = have[AR.Key(it.N) .. SM.Key(it)]
+		if p then seen[p.I] = true else table.insert(new, it) end
+	end
+	for i = #m.Pins, 1, -1 do
+		local p = m.Pins[i]
+		if p.K and not seen[p.I] then if used[p.I] then table.insert(left, 1, p) else table.remove(m.Pins, i) end end
+	end
+	local n = 0
+	for _, it in ipairs(new) do
+		local was
+		for i, p in ipairs(left) do if AR.Key(p.N) == AR.Key(it.N) and (it.P ~= nil) == (p.X == nil) then was = table.remove(left, i) break end end
+		local q = SM.PinOf(m, it)
+		if was then was.K, was.X, was.Y, was.P, was.Set = q.K, q.X, q.Y, q.P, q.Set
+		elseif #m.Pins < SM.MAX_PINS then table.insert(m.Pins, q) n += 1 end
+	end
+	return n
+end
+function SM.New(map, name)
+	map = App.Maps.Display(map)
+	local rec = { Version = 1, Map = map, Created = os.date("%Y-%m-%d %H:%M"), Steps = {}, Waves = 0, Loadout = {}, Made = { Map = map, Aspect = PL.AspectOf(map), Pins = {}, L = {} } }
+	rec.Name = SR.FreeName(name or (map .. " strategy"))
+	return rec
+end
+-- from a plan: its towers, and the steps written in it. -> the strategy, how many of those steps it understood, and how many not
+function SM.FromPlan(plan, who)
+	local rec = SM.New(plan.Map, plan.Name)
+	local m = rec.Made
+	m.Plan, m.Who, m.Aspect = plan.Id, who, plan.Aspect
+	for _, it in ipairs(SM.PlanTowers(plan, who)) do if #m.Pins < SM.MAX_PINS then table.insert(m.Pins, SM.PinOf(m, it)) end end
+	-- the areas and arrows drawn on the real map: the guide shows them all through
+	for _, it in ipairs(plan.World or {}) do
+		if it.K ~= "tower" and PL.Shown(plan, it, who) then
+			rec.World = rec.World or {}
+			local c = PL.Copy(it)
+			c.O, c.S = nil, nil
+			table.insert(rec.World, c)
+		end
+	end
+	local good, odd = 0, 0
+	for _, g in ipairs(PL.Steps(plan)) do
+		if g.From then table.insert(m.L, { K = "wave", W = math.max(1, g.From) }) end
+		for _, s in ipairs(g.Steps) do
+			if not who or not s.O or s.O == who then
+				local r = SM.Read(m, s.T, #m.L)
+				if r.Odd then odd += 1 else good += 1 end
+				SM.Take(m, r, #m.L)
+			end
+		end
+	end
+	return rec, good, odd
+end
+-- what was read goes in after line `at`. -> how many lines
+function SM.Take(m, r, at)
+	for _, p in ipairs(r.Pins) do if #m.Pins < SM.MAX_PINS then table.insert(m.Pins, p) end end
+	for i, l in ipairs(r.L) do table.insert(m.L, at + i, l) end
+	return #r.L
+end
+-- a recorded strategy as lines, to change a copy of it
+function SM.FromSteps(from)
+	local rec = SM.New(from.Map, from.Name .. " (edited)")
+	rec.Mode, rec.Join = from.Mode, from.Join
+	local m, pin, line, wave = rec.Made, {}, {}, nil
+	local function add(l, st)
+		if st and st.Wave and not st.Start and st.Wave >= 1 and st.Wave ~= wave then wave = st.Wave table.insert(m.L, { K = "wave", W = math.floor(wave) }) end
+		table.insert(m.L, l)
+		if st then for i = st.From, st.To do line[i] = line[i] or l end end
+	end
+	for _, st in ipairs(GD.Build(from)) do
+		if #m.L >= SM.MAX_L - 6 then break end
+		local id = st.Ref and pin[st.Ref]
+		if st.K == "place" then
+			id = SM.NextId(m)
+			pin[st.Ref] = id
+			table.insert(m.Pins, { I = id, N = tostring(st.Tower), P = { tenth(st.Pos.X), tenth(st.Pos.Y), tenth(st.Pos.Z) }, Set = true, Own = true })
+			add({ K = "place", I = id }, st)
+		elseif st.K == "upgrade" and id then
+			-- bought in another order than path 1 first: a line for each turn, so it stays that way
+			local lv = { (st.Base or {})[1] or 0, (st.Base or {})[2] or 0 }
+			for j, p in ipairs(st.Ups) do
+				if p <= 2 then lv[p] += 1 end
+				local nx = st.Ups[j + 1]
+				if not nx or nx < p then add({ K = "up", I = id, To = table.clone(lv) }, st) end
+			end
+		elseif st.K == "sell" and id then add({ K = "sell", I = id }, st)
+		elseif st.K == "skip" then add({ K = "skip", WT = from.Steps[st.From].WT }, st)
+		elseif st.K == "act" and id and st.Aim ~= nil then add({ K = "aim", I = id, V = st.Aim, T = SR.AimText(st.Aim, st.Tower) }, st)
+		elseif st.K == "speed" or st.K == "act" and id then add({ K = "keep", S = SM.KeepStep(from.Steps[st.From]), I = id }, st) end
+		local note = GD.Note(from, st)
+		if note ~= "" and m.L[#m.L] and m.L[#m.L].K ~= "note" then table.insert(m.L, { K = "note", T = note }) end
+	end
+	local draws = {}
+	for _, it in ipairs(GD.CleanWorld(from) or {}) do table.insert(draws, { It = PL.Copy(it), On = it.S ~= nil, Line = it.S and line[it.S] }) end
+	SM.Draws[rec] = draws
+	return rec
+end
+
+-- ---------- reading what you type ----------
+-- "place farm 2", "2 snipers", "farm 1 to 2-1", "sniper 2 strongest", "wave 5: sell farm 1, skip". Towers can be short
+-- ("jugg", "mg", "derrick") or a letter off. What it can't read is kept as a note, never thrown away
+SM.VERB, SM.FILL = {}, {}
+for k, v in pairs({ place = "place put add build deploy", up = "upgrade upgrades up upg level lvl", sell = "sell remove delete", aim = "target targeting aim focus set", ability = "ability use cast activate" }) do
+	for w in string.gmatch(v, "%a+") do SM.VERB[w] = k end
+end
+for w in string.gmatch("a an the to its it it's them they my your of on in at for with level levels lvl path tower towers number no and then also now next after that please mode", "[%a']+") do SM.FILL[w] = true end
+SM.NOT = { ["don't"] = true, dont = true, ["not"] = true, never = true, without = true, unless = true, ["if"] = true, when = true, ["until"] = true, before = true }
+-- how many letters two words are apart (up to `most`)
+local function apart(a, b, most)
+	if math.abs(#a - #b) > most then return most + 1 end
+	local row = {}
+	for j = 0, #b do row[j] = j end
+	for i = 1, #a do
+		local last, low = row[0], i
+		row[0] = i
+		for j = 1, #b do
+			local now = math.min(row[j] + 1, row[j - 1] + 1, last + (string.byte(a, i) == string.byte(b, j) and 0 or 1))
+			last, row[j] = row[j], now
+			low = math.min(low, now)
+		end
+		if low > most then return most + 1 end
+	end
+	return row[#b]
+end
+-- every tower there is, as words: { Name, "oil derrick", { "oil", "derrick" }, "od" }
+function SM.Towers(m)
+	local sig = #m.Pins .. "|" .. #(AR.Loadout or {})
+	if SM.TowerL and SM.TowerSig == sig and SM.TowerOf == m then return SM.TowerL end
+	local out, seen = {}, {}
+	local function add(n)
+		local k = AR.Key(n)
+		if type(n) ~= "string" or k == "" or seen[k] then return end
+		seen[k] = true
+		local low = trim((string.gsub(string.lower(n), "[^%w]+", " ")))
+		local words, ini = {}, ""
+		for w in string.gmatch(low, "%S+") do table.insert(words, w) ini ..= string.sub(w, 1, 1) end
+		table.insert(out, { Name = n, Low = low, Words = words, Ini = #words > 1 and ini or nil })
+	end
+	for _, p in ipairs(m.Pins) do add(p.N) end
+	for _, n in ipairs(AR.Loadout or {}) do add(n) end
+	for _, n in ipairs(PL.TOWERS) do add(n) end
+	SM.TowerL, SM.TowerSig, SM.TowerOf = out, sig, m
+	return out
+end
+-- the tower named in these words. -> its name, first and last word; or nil and the towers it could be
+function SM.FindTower(m, tk, by)
+	local list, maybe = SM.Towers(m), nil
+	local function one(s)
+		local last = { s }
+		if #s > 3 and string.sub(s, -1) == "s" then table.insert(last, string.sub(s, 1, -2)) end
+		if #s > 5 and string.sub(s, -2) == "es" then table.insert(last, string.sub(s, 1, -3)) end
+		if #s > 5 and string.sub(s, -3) == "ies" then table.insert(last, string.sub(s, 1, -4) .. "y") end
+		return last
+	end
+	local function phrase(i, n)
+		local t = {}
+		for j = i, i + n - 1 do
+			if not tk[j] or tk[j].Used or string.find(tk[j].W, "^%d") then return nil end
+			table.insert(t, tk[j].W)
+		end
+		return table.concat(t, " ")
+	end
+	-- its whole name, the longest first ("Golden Ranger" before "Ranger")
+	for n = 4, 1, -1 do
+		for i = 1, #tk - n + 1 do
+			local p = phrase(i, n)
+			if p then
+				for _, s in ipairs(one(p)) do for _, t in ipairs(list) do if t.Low == s or (n == 1 and #t.Words > 1 and AR.Key(t.Name) == s) then return t.Name, i, i + n - 1 end end end
+			end
+		end
+	end
+	-- a part of it: how it starts, one of its words, its first letters, or a slip of the finger
+	local function pick(found, i, n)
+		if #found == 0 then return nil end
+		if #found > 1 then
+			local here = {}
+			for _, x in ipairs(found) do if by[AR.Key(x)] then table.insert(here, x) end end
+			if #here == 1 then return here[1], i, i + n - 1 end
+			maybe = maybe or { L = #here > 1 and here or found, Word = phrase(i, n) }
+			return nil
+		end
+		return found[1], i, i + n - 1
+	end
+	for n = 3, 1, -1 do
+		for i = 1, #tk - n + 1 do
+			local p = phrase(i, n)
+			if p and #p >= 2 and not (n == 1 and (SM.VERB[p] or SM.FILL[p] or SM.NOT[p] or p == "wave" or p == "skip" or p == "all" or p == "every" or p == "both")) then
+				for way = 1, 4 do
+					local found = {}
+					for _, t in ipairs(list) do
+						local hit = false
+						for _, s in ipairs(one(p)) do
+							if way == 1 then hit = hit or #s >= 3 and string.sub(t.Low, 1, #s) == s
+							elseif way == 2 and n == 1 then for _, w in ipairs(t.Words) do hit = hit or #s >= 3 and string.sub(w, 1, #s) == s end
+							elseif way == 2 then   -- "gold jugg"
+								local at, all = 0, true
+								for w in string.gmatch(s, "%S+") do at += 1 all = all and #w >= 2 and t.Words[at] ~= nil and string.sub(t.Words[at], 1, #w) == w end
+								hit = hit or all
+							elseif way == 3 then hit = hit or n == 1 and t.Ini == s
+							elseif #s >= 4 then hit = hit or apart(s, t.Low, #s >= 7 and 2 or 1) <= (#s >= 7 and 2 or 1) end
+						end
+						if hit then table.insert(found, t.Name) end
+					end
+					local a, b, c = pick(found, i, n)
+					if a then return a, b, c end
+					if #found > 0 then break end
+				end
+			end
+		end
+	end
+	return nil, maybe
+end
+-- "strong", "strongest", "first": one of the choices this tower has
+function SM.FindAim(name, tk)
+	local list = AB.TG.Choices(name)
+	local free = {}
+	for _, t in ipairs(tk) do if not t.Used and string.find(t.W, "^%a") then table.insert(free, t) end end
+	-- the longest name first: "First with ability" before "First"
+	local best, bn
+	for _, c in ipairs(list) do
+		local key = AR.Key(c.Name)
+		for i = 1, #free do
+			local s = ""
+			for j = i, #free do
+				s ..= AR.Key(free[j].W)
+				if (s == key or i == j and #s >= 4 and string.sub(key, 1, #s) == s) and #s > (bn or 0) then best, bn = { c, i, j }, #s end
+			end
+		end
+	end
+	if not best then return nil end
+	for i = best[2], best[3] do free[i].Used = true end
+	return best[1]
+end
+-- m: the maker's data, at: the line it goes after. Nothing is changed: -> { L = new lines, Pins = new towers (not on the plan), Odd = it's
+-- only a note, Err = what's missing, Maybe = towers it could be }
+function SM.Read(m, text, at, keep)
+	local R = { L = {}, Pins = {} }
+	text = trim(string.gsub(tostring(text or ""), "%c", " "))
+	for _, d in ipairs({ "–", "—", "‐", "‑", "−" }) do text = string.gsub(text, d, "-") end
+	text = string.gsub(string.gsub(string.gsub(text, "^[%-%*•]+%s+", ""), "^•%s*", ""), "^%d+[%.%)]%s+", "")
+	if text == "" then return R end
+	local s = SM.Sim(m, at)
+	local N, last, nid = s.N, s.Last, SM.NextId(m)
+	local function note(t)
+		t = GD.CleanNote(trim((string.gsub(t, "(%d)_(%d)", "%1-%2"))))
+		if t then table.insert(R.L, { K = "note", T = t }) end
+	end
+	-- a kept step in "Edit as text"
+	local kept = string.match(text, "^%(kept (%d+)%)")
+	kept = kept and keep and keep[tonumber(kept)]
+	if kept and kept.K == "keep" then R.L[1] = kept return R end
+	local plainNote = string.match(text, "^[Nn][Oo][Tt][Ee]%s*:%s*(.+)$") or string.match(text, "^//%s*(.+)$") or string.match(text, "^#%s+(.+)$")
+	if plainNote then note(plainNote) return R end
+	text = string.gsub(text, "(%d)%s*[%-/]%s*(%d)", "%1_%2")
+	local function newPin(name)
+		local p = { I = nid, N = name, Own = true }
+		nid += 1
+		table.insert(R.Pins, p)
+		N = SM.Names(m, R.Pins)
+		s.N = N
+		return p
+	end
+	local function put(l)
+		table.insert(R.L, l)
+		if l.K == "place" then s.On[l.I], s.Lv[l.I], s.Gone[l.I] = true, s.Lv[l.I] or { 0, 0 }, nil
+		elseif l.K == "up" then local lv = s.Lv[l.I] or { 0, 0 } s.Lv[l.I] = { math.max(lv[1], l.To[1]), math.max(lv[2], l.To[2]) }
+		elseif l.K == "sell" then s.On[l.I], s.Gone[l.I] = nil, true
+		elseif l.K == "wave" then s.Wave = l.W end
+	end
+	local verb, tower, waiting = nil, nil, nil   -- waiting: towers named before their level is ("farm 1 and 2 to 2-1")
+	-- one piece of the line. false: not a step
+	local function piece(orig, more)
+		local low, tk = string.lower(orig), {}
+		for a, w, b in string.gmatch(low, "()([%w_'#]+)()") do table.insert(tk, { A = a, B = b - 1, W = string.gsub(w, "#", "") }) end
+		if #tk == 0 then return true end
+		-- "wave 5: ..."
+		local w1 = tk[1].W
+		local wave, n = string.match(w1, "^wa?v?e?(%d+)$"), 1
+		if not wave and (w1 == "wave" or w1 == "waves" or w1 == "round") and tk[2] then wave, n = string.match(tk[2].W, "^(%d+)"), 2 end
+		if wave and #wave < 5 and tonumber(wave) >= 1 then
+			if tk[n + 1] and tk[n + 1].W == "to" and tk[n + 2] and string.find(tk[n + 2].W, "^%d+$") then n += 2 end
+			put({ K = "wave", W = tonumber(wave) })
+			local rest = trim((string.gsub(string.sub(orig, tk[n].B + 1), "^[%s:%.,;%-]+", "")))
+			if rest ~= "" and not piece(rest, more) then note(rest) end
+			return true
+		end
+		for _, t in ipairs(tk) do if SM.NOT[t.W] then return false end end
+		-- "... on wave 5"
+		for i = 2, #tk - 1 do
+			local v = tk[i].W == "wave" and tonumber(tk[i + 1].W)
+			if v and v >= 1 and v < 10000 and v % 1 == 0 and not (tk[i + 2] and string.find(tk[i + 2].W, "^%d")) then
+				if s.Wave ~= v and w1 ~= "skip" or not s.Wave then put({ K = "wave", W = v }) end
+				tk[i].Used, tk[i + 1].Used = true, true
+				if tk[i - 1].W == "on" or tk[i - 1].W == "in" or tk[i - 1].W == "at" then tk[i - 1].Used = true end
+				break
+			end
+		end
+		if w1 == "skip" or w1 == "vote" then
+			for _, t in ipairs(tk) do if not t.Used and not (SM.FILL[t.W] or t.W == "skip" or t.W == "vote" or t.W == "this" or t.W == "wave" or string.find(t.W, "^%d+$")) then return false end end
+			local v = tk[2] and tk[2].W == "wave" and tk[3] and tonumber(tk[3].W)
+			if v and v ~= s.Wave then put({ K = "wave", W = v }) end
+			put({ K = "skip" })
+			return true
+		end
+		local name, i1, i2 = SM.FindTower(m, tk, N.By)
+		local unsure = not name and i1 or nil
+		if name then for i = i1, i2 do tk[i].Used = true end end
+		-- "2-1", "path 1 to 3", "top 3"
+		local to, only
+		for _, t in ipairs(tk) do
+			local a, b = string.match(t.W, "^(%d)_(%d)$")
+			if a and not to then to = { tonumber(a), tonumber(b) } t.Used = true end
+		end
+		if not to then
+			for i, t in ipairs(tk) do
+				local p = t.W == "top" and 1 or (t.W == "bottom" or t.W == "bot") and 2 or t.W == "path" and tk[i + 1] and tonumber(tk[i + 1].W)
+				if (p == 1 or p == 2) and not t.Used then
+					local j = t.W == "path" and i + 2 or i + 1
+					while tk[j] and (tk[j].W == "to" or tk[j].W == "level" or tk[j].W == "lvl" or tk[j].W == "path") do j += 1 end
+					local v = tk[j] and string.match(tk[j].W, "^%d$")
+					if v then
+						only = { p, tonumber(v) }
+						for q = i, j do tk[q].Used = true end
+						break
+					end
+				end
+			end
+		end
+		-- what to do
+		local did
+		for i, t in ipairs(tk) do
+			if not t.Used and SM.VERB[t.W] and not did then
+				local ahead = true   -- only small words can stand before it
+				for j = 1, i - 1 do if not (tk[j].Used or SM.FILL[tk[j].W]) then ahead = false end end
+				if ahead then did = SM.VERB[t.W] t.Used = true end
+			end
+		end
+		for _, t in ipairs(tk) do if t.W == "ability" and not t.Used and (name or did == "ability") then did = "ability" t.Used = true end end
+		-- "it" and "them": the last one there was
+		local it, all = nil, false
+		for _, t in ipairs(tk) do
+			if t.W == "it" or t.W == "them" or t.W == "both" and not name then it = it or t end
+			if t.W == "all" or t.W == "every" or t.W == "each" or t.W == "everything" or t.W == "both" then all = true t.Used = true end
+		end
+		-- its number: "farm 2", "farm 2 3", "farm 1 to 3"; how many: "2 farms", "farm x2"
+		local nums, count = {}, nil
+		if name or tower then
+			local j = name and i2 + 1 or 1
+			while tk[j] do
+				local w = tk[j].W
+				if tk[j].Used then break end
+				local x = string.match(w, "^x(%d%d?)$")
+				if x then count = tonumber(x) tk[j].Used = true
+				elseif string.find(w, "^%d%d?%d?$") then
+					table.insert(nums, tonumber(w))
+					tk[j].Used = true
+					if tk[j + 1] and tk[j + 1].W == "to" and tk[j + 2] and string.find(tk[j + 2].W, "^%d%d?$") and did ~= "up" and not to then
+						for v = nums[#nums] + 1, math.min(tonumber(tk[j + 2].W), nums[#nums] + 40) do table.insert(nums, v) end
+						tk[j + 1].Used, tk[j + 2].Used = true, true
+						j += 2
+					end
+				elseif w ~= "number" and w ~= "no" and w ~= "and" then break end
+				j += 1
+			end
+			if name and i1 > 1 and not tk[i1 - 1].Used then
+				local x = string.match(tk[i1 - 1].W, "^(%d%d?)x?$")
+				if x then count = tonumber(x) tk[i1 - 1].Used = true end
+			end
+		end
+		local go = did or ((to or only) and "up") or nil
+		if (did == "aim" or did == "up" or did == "place") and (to or only) and (did ~= "place") then go = "up" end
+		local aim
+		if go ~= "up" and go ~= "sell" and go ~= "place" and go ~= "ability" then
+			local was = {}
+			for i, t in ipairs(tk) do was[i] = t.Used end
+			aim = SM.FindAim(name or tower or (last[1] and N.Pin[last[1]] and N.Pin[last[1]].N) or "", tk)
+			if aim then go = "aim" end
+			-- "sniper at the last corner" isn't about targeting
+			if aim and did ~= "aim" then
+				for _, t in ipairs(tk) do
+					if aim and not t.Used and not SM.FILL[t.W] then
+						aim, go = nil, did
+						for i, x in ipairs(tk) do x.Used = was[i] end
+					end
+				end
+			end
+		end
+		if not name and all and go == "place" then
+			-- "place all": every tower of the plan that isn't there yet
+			local any = false
+			for _, p in ipairs(m.Pins) do if not s.On[p.I] then put({ K = "place", I = p.I }) any = true end end
+			if not any then R.Err = "Every tower of the plan is placed already" end
+			return true
+		end
+		if unsure and (did or to or only or aim or #nums > 0 or #tk <= 2) then
+			R.Maybe, R.Word = unsure.L, unsure.Word
+			R.Err = "Which one: " .. table.concat(unsure.L, ", ", 1, math.min(#unsure.L, 4)) .. (#unsure.L > 4 and "..." or "") .. "?"
+			return true
+		end
+		if not name then
+			if did == "place" and #tk <= 2 and not it and #nums == 0 then
+				R.Need, R.Err = "place", "Which tower? Type its name or click it on the map"
+				return true
+			elseif #nums > 0 and tower and not did and verb then name = tower   -- "farm 1 and 2"
+			elseif it or (go and #last > 0 and (to or only or aim) and #tk <= 6) then
+				if #last == 0 then R.Err = "Which tower? Type its name or click it on the map" return true end
+				if it then it.Used = true end
+			elseif not go and #nums == 0 then return false
+			elseif not (did and #tk <= 2) then return false end
+		end
+		-- words left over: a place's are its note ("at the first corner"), in front of it they'd change the meaning
+		local lastUsed, extra, front = 0, false, false
+		for i, t in ipairs(tk) do if t.Used then lastUsed = i end end
+		for i, t in ipairs(tk) do
+			if not t.Used and not SM.FILL[t.W] then if i > lastUsed then extra = true elseif lastUsed > 0 then front = true end end
+		end
+		if front or lastUsed == 0 then return false end
+		if not go and extra then
+			-- "Farm in the back"
+			local nx = tk[lastUsed + 1].W
+			if not (name and (nx == "in" or nx == "on" or nx == "at" or nx == "near" or nx == "next" or nx == "by" or nx == "behind" or nx == "beside" or nx == "between" or nx == "left" or nx == "right")) then return false end
+			go = "place"
+		end
+		if not go then go = verb and #nums > 0 and verb or nil end
+		if not go and not name then return false end
+		local ids = {}
+		if name then
+			local list = N.By[AR.Key(name)] or {}
+			tower = name
+			if not go then
+				-- just "farm": place the next one
+				local free = false
+				for _, p in ipairs(list) do if not s.On[p.I] and (#nums == 0 or table.find(nums, N.No[p.I])) then free = true end end
+				go = (free or #list == 0 or count) and "place" or nil
+				if not go and more then
+					for _, p in ipairs(list) do if s.On[p.I] and (#nums == 0 or table.find(nums, N.No[p.I])) and (#nums > 0 or #ids == 0) then table.insert(ids, p.I) end end
+					if #ids > 0 then waiting, verb, last = ids, "up", ids return true end
+				end
+				if not go then
+					-- all of them stand already: it's about one of those
+					local one
+					for _, p in ipairs(list) do if s.On[p.I] and (#nums == 0 or table.find(nums, N.No[p.I])) then one = one or p.I end end
+					if not one then R.Err = "There's no " .. name .. " " .. nums[1] .. ": there " .. (#list == 1 and "is 1" or "are " .. #list) return true end
+					local many = #list > 1 and #nums == 0
+					R.Need, R.Of = "more", { one }
+					R.Err = (many and "Your " .. name .. "s are" or N.Name[one] .. " is") .. " placed already. What about " .. (many and "them" or "it") .. "? For example \"" .. string.lower(many and name or N.Name[one]) .. " 2-1\""
+					return true
+				end
+			end
+			if go == "place" then
+				if #nums > 0 then
+					for _, v in ipairs(nums) do table.insert(ids, (list[v] or newPin(name)).I) end
+				else
+					local left = count or (all and 1e3) or 1
+					for _, p in ipairs(list) do if left > 0 and not s.On[p.I] and not s.Gone[p.I] then table.insert(ids, p.I) left -= 1 end end
+					if left > 0 and not (all and #ids > 0) then for _ = 1, all and 1 or math.min(left, 40) do table.insert(ids, newPin(name).I) end end
+				end
+			else
+				local on = {}
+				for _, p in ipairs(list) do if s.On[p.I] then table.insert(on, p) end end
+				if #nums > 0 then
+					for _, v in ipairs(nums) do
+						if not list[v] then R.Err = "There's no " .. name .. " " .. v .. (#list > 0 and (": there " .. (#list == 1 and "is 1" or "are " .. #list)) or "") return true end
+						if go == "up" and not did and not s.On[list[v].I] and not s.Gone[list[v].I] and (to or only) then put({ K = "place", I = list[v].I }) end
+						table.insert(ids, list[v].I)
+					end
+				elseif #on == 0 then
+					if go == "up" and (to or only) and not did then
+						-- "sniper 2-1", not placed yet: both at once
+						local p = nil
+						for _, q in ipairs(list) do if not p and not s.On[q.I] and not s.Gone[q.I] then p = q end end
+						p = p or newPin(name)
+						put({ K = "place", I = p.I })
+						ids[1] = p.I
+					else R.Err = (#list > 0 and N.Name[list[1].I] or name) .. " isn't placed yet at this point" return true end
+				elseif all then for _, p in ipairs(on) do table.insert(ids, p.I) end
+				else
+					-- the ones that still need it, the one you were just at first
+					local want = {}
+					for _, p in ipairs(on) do
+						local lv = s.Lv[p.I]
+						local open = go == "up" and (to and (lv[1] < to[1] or lv[2] < to[2]) or only and lv[only[1]] < only[2]) or go == "aim" and (not aim or s.Aim[p.I] ~= aim.Text) or go == "sell" or go == "ability"
+						if open then table.insert(want, table.find(last, p.I) and 1 or #want + 1, p.I) end
+					end
+					if #want == 0 then table.insert(want, on[1].I) end
+					for i = 1, math.min(count or 1, #want) do table.insert(ids, want[i]) end
+				end
+			end
+		else
+			ids = (it and it.W == "it") and { last[#last] } or table.clone(last)
+			tower = N.Pin[ids[1]] and N.Pin[ids[1]].N
+		end
+		if #ids == 0 then return false end
+		verb = go
+		if go == "up" and not (to or only) then
+			waiting = waiting or {}
+			for _, id in ipairs(ids) do table.insert(waiting, id) end
+			last = ids
+			return true
+		elseif go == "aim" and not aim then
+			waiting = waiting or {}
+			for _, id in ipairs(ids) do table.insert(waiting, id) end
+			last = ids
+			return true
+		end
+		if waiting and (go == "up" or go == "aim") then
+			for i, id in ipairs(waiting) do table.insert(ids, i, id) end
+			waiting = nil
+		end
+		for _, id in ipairs(ids) do
+			if go == "up" then
+				local lv = s.Lv[id] or { 0, 0 }
+				put({ K = "up", I = id, To = to or (only[1] == 1 and { only[2], lv[2] } or { lv[1], only[2] }) })
+			elseif go == "aim" then
+				local own = SM.AimText(N.Pin[id].N, aim)
+				put({ K = "aim", I = id, V = own.V, T = own.Text })
+				s.Aim[id] = own.Text
+			else
+				put({ K = go, I = id })
+				if go == "place" and to then put({ K = "up", I = id, To = table.clone(to) }) end
+			end
+		end
+		last = ids
+		if extra then note(string.sub(orig, tk[lastUsed].B + 1)) end
+		return true
+	end
+	-- the pieces: "place farm, sniper 2 then upgrade it to 2-1"
+	local cuts, from = {}, 1
+	local low = string.lower(text)
+	while from <= #text do
+		local a, b, sep
+		for _, p in ipairs({ "%s*[,;]%s*", "%s+then%s+", "%s+and%s+", "%s+&%s+", "%s+%+%s+" }) do
+			local x, y = string.find(low, p, from)
+			if x and (not a or x < a) then a, b, sep = x, y, p end
+		end
+		table.insert(cuts, { string.sub(text, from, (a or #text + 1) - 1), a and string.sub(text, a, b) or "" })
+		if not a then break end
+		from = b + 1
+	end
+	local why
+	for i, c in ipairs(cuts) do
+		if c[1] ~= "" then
+			local l, p, was = #R.L, #R.Pins, waiting and #waiting
+			if not piece(c[1], cuts[i + 1] ~= nil) then
+				for j = #R.L, l + 1, -1 do table.remove(R.L, j) end
+				for j = #R.Pins, p + 1, -1 do table.remove(R.Pins, j) end
+				-- goes on from the words before it: one note
+				local up = R.L[#R.L]
+				if i > 1 and up and up.K == "note" then R.L[#R.L] = { K = "note", T = GD.CleanNote(up.T .. cuts[i - 1][2] .. string.gsub(c[1], "(%d)_(%d)", "%1-%2")) or up.T }
+				elseif i > 1 and #R.L > 0 or i > 1 and was then note(c[1])
+				else
+					-- the first words aren't a step: neither is the rest
+					R.Odd = true
+					R.L, R.Pins = {}, {}
+					note(text)
+					if R.L[1] then R.L[1].Odd = true end
+					return R
+				end
+			end
+			if R.Err then why = R.Err break end
+		end
+	end
+	if why then R.L, R.Pins = {}, {} return R end
+	if waiting then
+		local n = N.Name[waiting[1]]
+		R.Err = verb == "aim" and ("What should " .. n .. " go for? For example \"" .. string.lower(n) .. " strongest\"") or ("Which level? For example \"" .. string.lower(n) .. " 2-1\"")
+		R.Need, R.Of = verb, waiting
+		R.L, R.Pins = {}, {}
+	end
+	return R
+end
+-- this tower's own choice of that name (they don't all count the same)
+function SM.AimText(name, c)
+	for _, x in ipairs(AB.TG.Choices(name)) do if AR.Key(x.Name) == AR.Key(c.Name) then return x end end
+	return c
+end
+
+-- ---------- the maker's window ----------
+SM.BAR = 52
+function SM.Up() return SM.Gui ~= nil and SM.Gui.Enabled end
+-- a full screen window with a bar on top. -> the left and right side of the bar, and where the rest starts
+function SM.Window()
+	SM.Shut()
+	if PL.Gui then PL.Close(true) end
+	if W.Up() and W.Edit then W.Close(true) end
+	U.TipHide(true)
+	local gui = U.New("ScreenGui", { Name = "WsprMaker", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 63 })
+	SM.Gui = gui
+	table.insert(App.Guis, gui)
+	SM.Full = U.Frame({ Parent = gui, BackgroundColor3 = T.Ink, BackgroundTransparency = 0, Size = UDim2.fromScale(1, 1), Active = true })
+	gui.Parent = App.Host
+	local inset = 0
+	pcall(function() inset = S.GuiService:GetGuiInset().Y end)
+	local y0 = math.clamp(inset, 0, 60)
+	SM.Y0 = y0 + SM.BAR
+	U.Frame({ Parent = SM.Full, BackgroundColor3 = T.Side, Size = UDim2.new(1, 0, 0, SM.Y0), ZIndex = 5, Active = true })
+	App.ToastHolder.Position = UDim2.new(1, -16, 0, SM.Y0 + 10)   -- (messages don't cover the buttons on the bar)
+	local bar = U.Frame({ Parent = SM.Full, Position = UDim2.fromOffset(0, y0), Size = UDim2.new(1, 0, 0, SM.BAR), ZIndex = 6 })
+	U.Line(bar, false, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1) })
+	local function side(x)
+		local f = U.Frame({ Parent = bar, AnchorPoint = Vector2.new(x, 0), Position = UDim2.new(x, x == 0 and 14 or -14, 0, 0), Size = UDim2.new(0.6, 0, 1, 0) })
+		U.List(Enum.FillDirection.Horizontal, 8, x == 0 and Enum.HorizontalAlignment.Left or Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = f
+		return f
+	end
+	-- the game doesn't get the keys meanwhile (1 would pick a tower to place)
+	pcall(function()
+		local keys = {}
+		for _, n in ipairs(string.split("One,Two,Three,Four,Five,Six,Seven,Eight,Nine,Zero,Delete,Backspace,Return,Left,Right,Up,Down,Space,A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S,T,U,V,W,X,Y,Z", ",")) do table.insert(keys, Enum.KeyCode[n]) end
+		S.ContextActionService:BindActionAtPriority("WsprMaker", function()
+			return SM.Up() and Enum.ContextActionResult.Sink or Enum.ContextActionResult.Pass
+		end, false, 5000, table.unpack(keys))
+	end)
+	return side(0), side(1)
+end
+function SM.Shut()
+	if not SM.Gui then return end
+	SM.PlayAt = nil
+	for _, c in ipairs(SM.Conns or {}) do Live.Drop(c) end
+	pcall(function() S.ContextActionService:UnbindAction("WsprMaker") end)
+	local i = table.find(App.Guis, SM.Gui)
+	if i then table.remove(App.Guis, i) end
+	SM.Gui:Destroy()
+	App.ToastHolder.Position = UDim2.new(1, -16, 0, 16)
+	SM.Gui, SM.Conns, SM.Board, SM.Rows, SM.PinF, SM.TextF, SM.GridF, SM.CardF, SM.Box = nil, nil, nil, nil, nil, nil, nil, nil, nil
+	Theme.Prune()
+end
+function SM.Close()
+	SM.Keep()
+	if SM.Rec then SM.Draws[SM.Rec] = nil end
+	SM.Shut()
+	local rec, on = SM.Rec, SM.Guided
+	SM.Rec, SM.Guided = nil, nil
+	App.SRSavedSig = nil
+	pcall(App.PageUpdate.Strategy)
+	-- the guide was on this one: it goes on with the changed steps
+	if rec and on == rec and #rec.Steps > 0 then App.StartGuide(rec, rec.Name) end
+end
+-- Wspr quits
+function SM.Quit()
+	local P = SM.Pick
+	SM.Pick = nil
+	if P then SM.PickMark({}) if P.Got then SR.Write() end end
+	SM.Keep()
+	SM.Shut()
+end
+
+-- ---------- a new one: which plan is it for ----------
+function SM.Begin(plan, who)
+	local rec, good, odd = SM.FromPlan(plan, who)
+	SM.Open(rec)
+	if good + odd > 0 then App.Flash("Read " .. U.Plural(good, "step") .. " from what you wrote in the plan" .. (odd > 0 and (", and kept " .. (odd == 1 and "1 line as a note" or odd .. " lines as notes")) or ""), T.Good) end
+end
+-- a team plan: whose towers? (b: the card you clicked; from the planner's list there's none)
+function SM.Pick1(p, b)
+	if not PL.Team(p) then SM.Begin(p) return end
+	local items = { { Text = "The whole team's towers", Do = function() SM.Begin(p) end } }
+	for j, who in ipairs(p.Players) do table.insert(items, { Text = who.N .. "'s part", Do = function() SM.Begin(p, j) end }) end
+	App.Menu(b or PL.ListF, items)
+end
+function SM.Choose()
+	PL.Load()
+	SR.Load()
+	local L, R = SM.Window()
+	U.Button(L, "Back", nil, function() SM.Close() end, 76, 1)
+	U.Text({ Parent = L, Text = "New strategy", Font = T.Black, TextSize = 17, Size = UDim2.fromOffset(200, 30), LayoutOrder = 2 })
+	local full = SM.Full.AbsoluteSize
+	local text = #PL.Plans > 0 and "Pick the plan it's for. Its towers become spots you can click, and what you wrote in it becomes the first steps."
+		or "You have no plans yet. Make one on the Planner tab (draw the towers on the map), or start on an empty map and add the towers here."
+	local th = U.TextHeight(text, 13, T.Regular, full.X - 44) + 2
+	U.Text({ Parent = SM.Full, Text = text, Font = T.Regular, TextSize = 13, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(20, SM.Y0 + 16), Size = UDim2.new(1, -40, 0, th) })
+	local sc = U.Scroll(SM.Full, { Position = UDim2.fromOffset(0, SM.Y0 + 28 + th), Size = UDim2.new(1, 0, 1, -SM.Y0 - 28 - th) })
+	U.Pad(4, 20, 20, 20).Parent = sc
+	local cols = math.max(2, math.floor((full.X - 40 + 12) / 252))
+	local cw = math.floor((full.X - 46 - (cols - 1) * 12) / cols)
+	local ph = math.floor((cw - 16) * 0.5)
+	U.New("UIGridLayout", { Parent = sc, CellSize = UDim2.fromOffset(cw, ph + 66), CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder })
+	local function card(order, title, sub, cb)
+		local b = U.Text({ Class = "TextButton", Parent = sc, Name = "Plan", Text = "", BackgroundColor3 = T.Card, BackgroundTransparency = 0, LayoutOrder = order })
+		U.Corner(12).Parent = b
+		U.HoverBorder(b)
+		local pic = U.Frame({ Parent = b, BackgroundColor3 = PL.DARK, BackgroundTransparency = 0, Position = UDim2.fromOffset(8, 8), Size = UDim2.fromOffset(cw - 16, ph), ClipsDescendants = true })
+		U.Corner(8).Parent = pic
+		-- a long name gets smaller letters, so all of it shows
+		local z = 14
+		while z > 9 and U.TextWidth(title, z, T.Bold) > cw - 26 do z -= 1 end
+		U.Text({ Parent = b, Text = title, Font = T.Bold, TextSize = z, Position = UDim2.fromOffset(12, ph + 14), Size = UDim2.new(1, -24, 0, 18) })
+		z = 12
+		while z > 8 and U.TextWidth(sub, z, T.Regular) > cw - 26 do z -= 1 end
+		U.Text({ Parent = b, Text = sub, Font = T.Regular, TextSize = z, TextColor3 = T.Sub, Position = UDim2.fromOffset(12, ph + 34), Size = UDim2.new(1, -24, 0, 16) })
+		b.MouseButton1Click:Connect(function() U.Safe("pick a plan", cb, b) end)
+		return pic
+	end
+	for i, e in ipairs(App.ListSort(PL.Plans, function(p) return p.Map end, function(p) return p.Star end)) do
+		local p = e.It
+		local tw = SM.PlanTowers(p)
+		local bits = { p.Name ~= p.Map and p.Map or nil, U.Plural(#tw, "tower") }
+		if p.Text then table.insert(bits, "written") end
+		if PL.Team(p) then table.insert(bits, PL.ModeText(p)) end
+		local pic = card(i, p.Name, table.concat(bits, "  ·  "), function(b) SM.Pick1(p, b) end)
+		if PL.HasPic(p.Map) then
+			local img = U.New("ImageLabel", { Parent = pic, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), Image = "", ScaleType = Enum.ScaleType.Crop })
+			local function show(id) if id and img.Parent then img.Image = id end end
+			show(PL.MapImage(p.Map, show))
+		end
+		-- its towers, so you know it by them (without a picture: where they stand on the plan)
+		local seen, n = {}, 0
+		if not PL.HasPic(p.Map) and #p.Items > 0 then
+			local bw, bh = PL.Board(p)
+			local k = math.min((cw - 16) / bw, ph / bh)
+			local ox, oy = (cw - 16 - bw * k) / 2, (ph - bh * k) / 2
+			for j, it in ipairs(p.Items) do
+				if it.K == "tower" and j <= 60 then App.TowerIcon(pic, it.N, 20, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(math.floor(ox + it.X * k), math.floor(oy + it.Y * k)) }).BackgroundTransparency = 0.2 end
+			end
+			tw = {}
+		end
+		local most = math.floor((cw - 28) / 32)
+		for _, it in ipairs(tw) do
+			if not seen[it.N] and n < most then
+				seen[it.N] = true
+				App.TowerIcon(pic, it.N, 28, { Position = UDim2.new(0, 6 + n * 32, 1, -34) }).BackgroundTransparency = 0.2
+				n += 1
+			end
+		end
+	end
+	local pic = card(100000, "Empty map", "Add the towers here yourself", function(b)
+		local names, items = table.clone(App.Maps.LIST), {}
+		table.sort(names)
+		local here = not Live.Lobby and App.Maps.Canon(SR.MapName())
+		if here then table.insert(names, 1, here) end
+		for i, n in ipairs(names) do if i == 1 or n ~= here then table.insert(items, { Text = n, On = i == 1 and here ~= nil and here ~= false, Do = function() SM.Open(SM.New(n)) end }) end end
+		App.Menu(b, items)
+	end)
+	U.Icon(pic, "plus", 26, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
+	if #PL.Plans == 0 then U.Button(R, "Make a plan", "primary", function() SM.Close() App.Go("Planner") end, 104, 1) end
+end
+
+-- ---------- the editor ----------
+function SM.Open(rec)
+	local m = SM.Clean(rec.Made)
+	if not m then App.Flash("This strategy's steps can't be opened here", T.Warn) return end
+	SR.Load()
+	-- the guide goes by these steps: it stops while you change them, and goes on after
+	SM.Guided = GD.On and GD.Rec == rec and rec or nil
+	if SM.Guided then GD.Stop(true) end
+	local draws = SM.Draws[rec] or nil
+	if not draws then
+		local own = rec.Made
+		rec.Made = m
+		draws = SM.DrawsOf(rec)
+		rec.Made = own
+	else
+		-- (made a moment ago: its lines are copies now)
+		local at = {}
+		for i, l in ipairs(rec.Made.L) do at[l] = m.L[i] end
+		for _, d in ipairs(draws) do d.Line = d.Line and at[d.Line] end
+	end
+	rec.Made = m
+	local new = SM.Sync(m)
+	local L, R = SM.Window()
+	SM.Rec, SM.Undo, SM.Redo, SM.Sel, SM.CardOf, SM.EditL, SM.Arm, SM.Ghost, SM.Tab = rec, {}, {}, nil, nil, nil, nil, nil, nil
+	SM.View, SM.Drag, SM.PlayAt = { Z = 1, X = 0, Y = 0 }, nil, nil
+	SM.Draws[rec] = draws
+	SM.Compile(rec)
+	local full = SM.Full.AbsoluteSize
+	local tight = full.X < 1000
+	U.Button(L, "Done", "primary", function() SM.Close() end, 72, 1)
+	local name = U.Field(L, "Name of the strategy", 130, 2)
+	-- as wide as the name, then smaller letters, so all of it shows
+	local function fitName()
+		name.Text = rec.Name
+		local most, z = math.clamp(full.X - (tight and 540 or 640), 130, 380), 13
+		while z > 9 and U.TextWidth(rec.Name, z, T.Regular) + 24 > most do z -= 1 end
+		name.TextSize = z
+		name.Size = UDim2.fromOffset(math.clamp(math.ceil(U.TextWidth(rec.Name, z, T.Regular)) + 26, tight and 130 or 200, most), 30)
+	end
+	fitName()
+	name.FocusLost:Connect(function()
+		local v = trim(PL.Text(name.Text, 80) or "")
+		if v ~= "" and v ~= rec.Name then
+			rec.Name = ""
+			rec.Name = SR.FreeName(v)
+			SM.Touch()
+		end
+		fitName()
+	end)
+	SM.UndoB = U.Button(L, "Undo", "ghost", function() SM.Back(SM.Undo, SM.Redo) end, tight and 34 or 74, 3, tight)
+	SM.RedoB = U.Button(L, "Redo", "ghost", function() SM.Back(SM.Redo, SM.Undo) end, tight and 34 or 74, 4, tight)
+	SM.SavedL = U.Text({ Parent = L, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(62, 30), LayoutOrder = 5 })
+	U.Button(R, "Share", nil, function() App.ShareStrategy(rec) end, 78, 2)
+	if not Live.Lobby then
+		SM.SpotsB = U.Button(R, "Set spots", nil, function() SM.SpotsStart(rec) end, 98, 1)
+		U.Hint(SM.SpotsB, "Click on the real map where each tower goes")
+		U.Button(R, "Guide", "primary", function()
+			if #rec.Steps == 0 then App.Flash("Add some steps first", T.Warn) return end
+			SM.Guided = nil
+			SM.Close()
+			App.StartGuide(rec, rec.Name)
+		end, 78, 3)
+	end
+
+	-- left: the steps, and the box you type in
+	local lw = math.clamp(math.floor(full.X * 0.34), 292, 440)
+	SM.LW = lw
+	local left = U.Frame({ Parent = SM.Full, BackgroundColor3 = T.Side, Position = UDim2.fromOffset(0, SM.Y0), Size = UDim2.new(0, lw, 1, -SM.Y0), ZIndex = 5, Active = true })
+	SM.LeftF = left
+	SM.CountL = U.Text({ Parent = left, Text = "", Font = T.Bold, TextSize = 11, TextColor3 = T.Muted, Position = UDim2.fromOffset(16, 8), Size = UDim2.new(1, -130, 0, 24) })
+	local tb = U.Button(left, "Edit as text", "ghost", function() SM.OpenText() end, 92)
+	tb.AnchorPoint, tb.Position, tb.Size, tb.ZIndex = Vector2.new(1, 0), UDim2.new(1, -10, 0, 7), UDim2.fromOffset(92, 26), 3
+	SM.ListF = U.Scroll(left, { Position = UDim2.fromOffset(0, 38), Size = UDim2.new(1, 0, 1, -160) })
+	U.Pad(0, 10, 10, 10).Parent = SM.ListF
+	U.List(Enum.FillDirection.Vertical, 4).Parent = SM.ListF
+	SM.InF = U.Frame({ Parent = left, BackgroundColor3 = T.Card, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 120), ZIndex = 2, Active = true })
+	U.Line(SM.InF, false, {})
+	SM.ChipF = U.Frame({ Parent = SM.InF, Position = UDim2.fromOffset(12, 10), Size = UDim2.new(1, -24, 0, 26) })
+	SM.PrevL = U.Text({ Parent = SM.InF, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(14, 42), Size = UDim2.new(1, -28, 0, 16) })
+	SM.Box = U.Field(SM.InF, "Type a step: place farm 2", lw - 24 - 74)
+	SM.AddB = U.Button(SM.InF, "Add", "primary", function() SM.Submit() end, 66)
+	SM.Box:GetPropertyChangedSignal("Text"):Connect(function() U.Safe("read a step", SM.Live) end)
+	SM.Box.FocusLost:Connect(function(enter)
+		if not enter then return end
+		U.Safe("add a step", SM.Submit)
+		task.defer(function() if SM.Box and SM.Box.Parent then SM.Box:CaptureFocus() end end)
+	end)
+
+	-- right: the map with the towers
+	SM.Stage = U.Frame({ Parent = SM.Full, Position = UDim2.fromOffset(lw, SM.Y0), Size = UDim2.new(1, -lw, 1, -SM.Y0 - 46), ClipsDescendants = true, ZIndex = 1 })
+	local catch = U.Text({ Class = "TextButton", Parent = SM.Stage, Name = "Catch", Text = "", Size = UDim2.fromScale(1, 1), ZIndex = 1 })
+	SM.WaveL = U.Text({ Parent = SM.Stage, Text = "", Font = T.Black, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = PL.DARK, BackgroundTransparency = 0.25, AutomaticSize = Enum.AutomaticSize.X, Position = UDim2.fromOffset(12, 12), Size = UDim2.fromOffset(0, 28), ZIndex = 8 })
+	U.Corner(8).Parent = SM.WaveL
+	U.Pad(0, 12, 0, 12).Parent = SM.WaveL
+	SM.FootF = U.Frame({ Parent = SM.Full, BackgroundColor3 = T.Side, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, lw, 1, 0), Size = UDim2.new(1, -lw, 0, 46), ZIndex = 5, Active = true })
+	SM.InfoL = U.Text({ Parent = SM.FootF, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -316, 1, 0) })
+	local fr = U.Frame({ Parent = SM.FootF, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 0), Size = UDim2.new(0, 290, 1, 0) })
+	U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = fr
+	U.Button(fr, "Add a tower", nil, function() SM.OpenGrid() end, 112, 1)
+	SM.PlayB = U.Button(fr, "Play it", nil, function() SM.Play() end, 84, 2)
+	U.Hint(SM.PlayB, "Watch the steps one after the other")
+	U.Button(fr, "–", nil, function() SM.Zoom(1 / 1.4) end, 32, 3)
+	U.Button(fr, "+", nil, function() SM.Zoom(1.4) end, 32, 4)
+	SM.FootW = lw
+
+	local function point(input)
+		if input and input.UserInputType == Enum.UserInputType.Touch then return input.Position.X - SM.Stage.AbsolutePosition.X, input.Position.Y - SM.Stage.AbsolutePosition.Y end
+		local p, a, b = S.UserInputService:GetMouseLocation(), SM.Stage.AbsolutePosition, SM.Full.AbsolutePosition
+		return p.X - (a.X - b.X), p.Y - (a.Y - b.Y)
+	end
+	catch.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			local x, y = point(input)
+			SM.Drag = { X = x, Y = y, VX = SM.View.X, VY = SM.View.Y }
+		end
+	end)
+	catch.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseWheel then
+			local x, y = point(input)
+			SM.Zoom(input.Position.Z > 0 and 1.25 or 1 / 1.25, x, y)
+		end
+	end)
+	local uis = S.UserInputService
+	SM.Conns = {
+		On(uis.InputChanged, function(input)
+			local d = SM.Drag
+			if not d or not SM.Up() or input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+			local x, y = point(input)
+			if not d.Go and math.abs(x - d.X) + math.abs(y - d.Y) < 7 then return end
+			d.Go = true
+			SM.View.X, SM.View.Y = d.VX + x - d.X, d.VY + y - d.Y
+			SM.PutBoard()
+		end),
+		On(uis.InputEnded, function(input)
+			local d = SM.Drag
+			if not d or input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+			SM.Drag = nil
+			if not d.Go and SM.Up() then U.Safe("map click", SM.ClickMap, d.X, d.Y) end
+		end),
+		On(uis.InputBegan, function(input)
+			if SM.Up() and input.UserInputType == Enum.UserInputType.Keyboard then U.Safe("maker key", SM.OnKey, input) end
+		end),
+	}
+	SM.PickTab()
+	SM.DrawBoard()
+	SM.Refresh()
+	if new > 0 then App.Flash(U.Plural(new, "new tower") .. " from your plan", T.Good) end
+	if #m.L > 0 and (new > 0 or not table.find(SR.Saved, rec)) then SM.Touch() end
+	-- (not on a phone: its keyboard would cover the map right away)
+	if #m.L == 0 and uis.KeyboardEnabled then task.defer(function() if SM.Box and SM.Box.Parent then SM.Box:CaptureFocus() end end) end
+end
+function SM.OnKey(input)
+	local uis = S.UserInputService
+	local k = input.KeyCode.Name
+	if k == "Escape" then
+		if SM.GridF then SM.CloseGrid() elseif SM.Arm then SM.Arm = nil SM.DrawArm() elseif SM.EditL then SM.EndEdit() end
+		return
+	end
+	if uis:GetFocusedTextBox() then return end
+	local ctrl = uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.RightControl)
+	if ctrl and k == "Z" then SM.Back(SM.Undo, SM.Redo)
+	elseif ctrl and k == "Y" then SM.Back(SM.Redo, SM.Undo)
+	elseif SM.TextF then return
+	elseif (k == "Delete" or k == "Backspace") and SM.Sel then SM.Drop(SM.Sel)
+	elseif k == "Up" or k == "Down" then
+		local n = #SM.Rec.Made.L
+		if n > 0 then SM.Select(math.clamp((SM.Sel or (k == "Up" and n + 1 or 0)) + (k == "Up" and -1 or 1), 1, n), true) end
+	end
+end
+
+-- ---------- changing it ----------
+function SM.At() return math.min(SM.Sel or 1e6, #SM.Rec.Made.L) end   -- new steps go after this line
+function SM.Snap() local m = SM.Rec.Made return { L = table.clone(m.L), Pins = PL.Copy(m.Pins), Sel = SM.Sel } end
+-- one change you can undo
+function SM.Do(fn)
+	local was = SM.Snap()
+	fn(SM.Rec.Made)
+	table.insert(SM.Undo, was)
+	if #SM.Undo > SM.MAX_UNDO then table.remove(SM.Undo, 1) end
+	SM.Redo = {}
+	SM.Changed()
+end
+function SM.Back(from, to)
+	local s = table.remove(from)
+	if not s or SM.TextF then return end
+	table.insert(to, SM.Snap())
+	local m = SM.Rec.Made
+	m.L, m.Pins, SM.Sel = s.L, s.Pins, s.Sel
+	SM.Arm = nil
+	SM.EndEdit(true)
+	SM.Changed()
+end
+function SM.Changed()
+	SM.PlayAt = nil
+	SM.Compile(SM.Rec)
+	SM.Touch()
+	SM.PickTab(true)
+	SM.Refresh()
+end
+-- it's in your strategies from its first step on, and saved a second after a change
+function SM.Touch()
+	local rec = SM.Rec
+	if #rec.Made.L > 0 and not table.find(SR.Saved, rec) then table.insert(SR.Saved, 1, rec) end
+	SM.Dirty = true
+	if SM.SavedL and SM.SavedL.Parent then SM.SavedL.Text = "" end
+	if SM.Saving then return end
+	SM.Saving = true
+	task.delay(1.2, function() SM.Saving = false SM.Keep() end)
+end
+function SM.Keep()
+	if not SM.Dirty then return end
+	SM.Dirty = false
+	local rec = SM.Rec
+	-- opened, looked at, nothing in it: it doesn't stay behind
+	if rec and #rec.Made.L == 0 then local i = table.find(SR.Saved, rec) if i then table.remove(SR.Saved, i) end end
+	local ok = SR.Write()
+	if SM.SavedL and SM.SavedL.Parent then SM.SavedL.Text = ok and "Saved" or "Not saved" end
+end
+-- the levels typed can't be: too high, on both paths, or it has them already. -> why
+function SM.Cant(m, r, at, drop)
+	local try = { Map = m.Map, Pins = table.clone(m.Pins), L = table.clone(m.L) }
+	if drop then table.remove(try.L, drop) end
+	SM.Take(try, r, at)
+	local warn = SM.Sim(try, at + #r.L).Warn
+	for j = at + 1, at + #r.L do if warn[j] and try.L[j].K == "up" then return warn[j] end end
+	for j = at + 1, at + #r.L do if warn[j] then return nil, warn[j] end end
+	return nil
+end
+-- the steps in this text go in where you are. false: it isn't clear yet (the words under the box say why)
+function SM.AddText(text)
+	local m, at = SM.Rec.Made, SM.At()
+	local r = SM.Read(m, text, at)
+	if #r.L == 0 or SM.Cant(m, r, at) then return false end
+	if #m.L + #r.L > SM.MAX_L then App.Flash("That's as many steps as a strategy can have (" .. SM.MAX_L .. ")", T.Warn) return false end
+	SM.Do(function()
+		local n = SM.Take(m, r, at)
+		if SM.Sel then SM.Sel = at + n end
+		for _, p in ipairs(r.Pins) do if not SM.Arm then SM.Arm = p.I end end
+	end)
+	SM.Show(at + #r.L)
+	return true
+end
+function SM.Submit()
+	local text = SM.Box.Text
+	if not string.find(text, "%S") then return end
+	local l = SM.EditL
+	local m = SM.Rec.Made
+	local i = l and table.find(m.L, l)
+	if i then
+		-- a changed line: read where it stands
+		local r = SM.Read(m, text, i - 1, m.L)
+		if #r.L == 0 or SM.Cant(m, r, i - 1, i) then return end
+		SM.Do(function()
+			table.remove(m.L, i)
+			SM.Take(m, r, i - 1)
+			-- the drawings on its step stay with it
+			for _, d in ipairs(SM.Draws[SM.Rec] or {}) do if d.Line == l then d.Line = r.L[1] end end
+			SM.Sel, SM.EditL = i + #r.L - 1, nil
+			SM.Box.Text = ""
+		end)
+		return
+	end
+	if SM.AddText(text) and SM.Box then SM.Box.Text = "" end
+end
+function SM.EndEdit(quiet)
+	if not SM.EditL then return end
+	SM.EditL = nil
+	SM.Box.Text = ""
+	if not quiet then SM.Live() end
+end
+function SM.Drop(i)
+	local m = SM.Rec.Made
+	if not m.L[i] then return end
+	SM.EndEdit(true)
+	SM.Do(function()
+		table.remove(m.L, i)
+		SM.Sel = #m.L > 0 and i <= #m.L and i or nil
+	end)
+end
+function SM.Shift(i, by)
+	local m, to = SM.Rec.Made, i + by
+	if not (m.L[i] and m.L[to]) then return end
+	SM.Do(function()
+		m.L[i], m.L[to] = m.L[to], m.L[i]
+		SM.Sel = to
+	end)
+	SM.Show(to)
+end
+function SM.Select(i, show)
+	SM.EndEdit(true)
+	SM.Sel = SM.Sel ~= i and i or nil
+	SM.PlayAt = nil
+	local l = SM.Sel and SM.Rec.Made.L[SM.Sel]
+	SM.CardOf = nil
+	SM.Refresh()
+	if l and show then SM.Show(i) end
+end
+
+-- ---------- the box you type in ----------
+-- the most likely next steps, one click each. { words on the button, the text it adds, true: it only fills the box }
+function SM.Ideas(text, r)
+	local m, out, seen = SM.Rec.Made, {}, {}
+	local s = SM.Sim(m, SM.At())
+	local N = s.N
+	local function add(label, line, fill)
+		if #out < 9 and not seen[label] then seen[label] = true table.insert(out, { label, line, fill }) end
+	end
+	local function levels(id, form)
+		local lv, name = s.Lv[id] or { 0, 0 }, N.Pin[id].N
+		local rules = SM.Rules(name)
+		for _, to in ipairs({ { lv[1] + 1, lv[2] }, { lv[1], lv[2] + 1 }, { math.max(lv[1], 2), math.max(lv[2], 1) }, { math.max(lv[1], 1), math.max(lv[2], 2) }, { rules.Max[1], math.min(2, rules.Max[2]) }, { math.min(2, rules.Max[1]), rules.Max[2] } }) do
+			if to[1] >= lv[1] and to[2] >= lv[2] and to[1] + to[2] > lv[1] + lv[2] and not SM.CantReach(name, to) then form(SM.Lv(to)) end
+		end
+	end
+	if not string.find(text, "%S") then
+		local last = s.Last[#s.Last]
+		local up = m.L[SM.At()]
+		if last and s.On[last] then
+			local n = 0
+			levels(last, function(lv) n += 1 if n <= 2 then add(N.Name[last] .. "  " .. lv, "upgrade " .. N.Name[last] .. " to " .. lv) end end)
+		end
+		local n = 0
+		for _, p in ipairs(m.Pins) do if not s.On[p.I] and not s.Gone[p.I] and n < 3 then n += 1 add("Place " .. N.Name[p.I], "place " .. N.Name[p.I]) end end
+		add("Wave " .. (s.Wave or 0) + 1, "wave " .. (s.Wave or 0) + 1)
+		if s.Wave and up and up.K ~= "skip" then add("Skip the wave", "skip") end
+	elseif r.Maybe then
+		local a, b = string.find(string.lower(text), r.Word or "", 1, true)
+		if a then for _, n in ipairs(r.Maybe) do add(n, string.sub(text, 1, a - 1) .. n .. string.sub(text, b + 1), true) end end
+	elseif r.Need == "place" then
+		for _, p in ipairs(m.Pins) do if not s.On[p.I] and not s.Gone[p.I] then add(N.Name[p.I], "place " .. N.Name[p.I]) end end
+	elseif r.Need == "more" then
+		levels(r.Of[1], function(lv) add(lv, "upgrade " .. N.Name[r.Of[1]] .. " to " .. lv) end)
+		add("Use its ability", "ability " .. N.Name[r.Of[1]])
+		add("Sell it", "sell " .. N.Name[r.Of[1]])
+	elseif r.Need == "up" then levels(r.Of[1], function(lv) add(lv, text .. " " .. lv) end)
+	elseif r.Need == "aim" then for _, c in ipairs(AB.TG.Choices(N.Pin[r.Of[1]].N)) do add(c.Text, text .. " " .. string.lower(c.Text)) end
+	elseif r.Err or r.Odd then
+		-- the word you're in the middle of
+		local head, word = string.match(text, "^(.-)([%a]+)$")
+		word = word and string.lower(word)
+		if word and #word >= 1 and not SM.VERB[word] and not SM.FILL[word] then
+			for _, t in ipairs(SM.Towers(m)) do
+				for _, w in ipairs(t.Words) do if string.sub(w, 1, #word) == word then add(t.Name, head .. t.Name, true) break end end
+				if #out >= 6 then break end
+			end
+		end
+	end
+	return out
+end
+-- while you type: what it will become, or what's missing
+function SM.Live()
+	if not SM.Box then return end
+	local text, m = SM.Box.Text, SM.Rec.Made
+	local at = SM.At()
+	local l = SM.EditL
+	local i = l and table.find(m.L, l)
+	if i then at = i - 1 end
+	local r = SM.Read(m, text, at, m.L)
+	local say, col = "", T.Sub
+	SM.Ghost = nil
+	if not string.find(text, "%S") then
+		say = i and "Type what this step should be. Escape keeps it as it was." or "Enter adds it. A few at once is fine: place farm, upgrade it to 2-1"
+	elseif r.Err then say, col = r.Err, T.Warn
+	elseif r.Odd then say, col = "Wspr doesn't know this step, so it's kept as a note", T.Warn
+	else
+		local N, t = SM.Names(m, r.Pins), {}
+		SM.Ghost = {}
+		for _, x in ipairs(r.L) do table.insert(t, SM.Say(x, N)) if x.I then SM.Ghost[x.I] = true end end
+		say, col = table.concat(t, "  ·  "), T.Good
+		-- does it work there?
+		local cant, warn = SM.Cant(m, r, at, i)
+		if cant or warn then say, col = say .. "\n" .. (cant or warn), T.Warn end
+		if #r.Pins > 0 and col == T.Good then say ..= "\nNot on the plan: you pick its spot next" end
+	end
+	SM.PrevL.Text, SM.PrevL.TextColor3 = say, col
+	SM.AddB.Text = i and "Save" or "Add"
+	-- the ideas, in up to two rows; what doesn't fit isn't shown at all
+	for _, c in ipairs(SM.ChipF:GetChildren()) do c:Destroy() end
+	local room, x, y, n = SM.LW - 24, 0, 0, 0
+	local rows = SM.Full.AbsoluteSize.Y < 500 and 1 or 2
+	for _, d in ipairs(i and {} or SM.Ideas(text, r)) do
+		local w = U.TextWidth(d[1], 12, T.Font) + 20
+		if x > 0 and x + w > room then x, y = 0, y + 1 end
+		if y >= rows then break end
+		if w <= room then
+			local b = U.Text({ Class = "TextButton", Parent = SM.ChipF, Name = "Idea", Text = d[1], Font = T.Font, TextSize = 12, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = T.Raised, BackgroundTransparency = 0, Position = UDim2.fromOffset(x, y * 30), Size = UDim2.fromOffset(w, 26) })
+			U.Corner(UDim.new(1, 0)).Parent = b
+			U.HoverBorder(b)
+			b.MouseButton1Click:Connect(function()
+				if d[3] then
+					SM.Box.Text = d[2] .. " "
+					SM.Box:CaptureFocus()
+					SM.Box.CursorPosition = #SM.Box.Text + 1
+				elseif SM.AddText(d[2]) and SM.Box then SM.Box.Text = "" end
+			end)
+			x += w + 6
+			n = y + 1
+		end
+	end
+	-- as tall as its words and buttons, so nothing is cut off
+	local ch = n > 0 and n * 30 + 4 or 0
+	local ph = U.TextHeight(say, 12, T.Regular, SM.LW - 32) + 2
+	SM.ChipF.Size = UDim2.new(1, -24, 0, math.max(0, ch - 8))
+	SM.PrevL.Position, SM.PrevL.Size = UDim2.fromOffset(14, 10 + ch), UDim2.new(1, -28, 0, ph)
+	SM.Box.Position, SM.AddB.Position = UDim2.fromOffset(12, 18 + ch + ph), UDim2.new(1, -78, 0, 18 + ch + ph)
+	local h = ch + ph + 60
+	SM.InF.Size = UDim2.new(1, 0, 0, h)
+	SM.ListF.Size = UDim2.new(1, 0, 1, -38 - h)
+	SM.DrawPins()
+end
+
+-- ---------- the list of steps ----------
+function SM.Refresh()
+	local rec = SM.Rec
+	local m = rec.Made
+	SM.N, SM.F = SM.Names(m), SM.Fit(m)
+	SM.UndoB.TextTransparency = SM.UndoB.TextTransparency
+	if SM.Sel and SM.Sel > #m.L then SM.Sel = nil end
+	local steps, notes = 0, 0
+	for _, l in ipairs(m.L) do if l.K == "note" then notes += 1 elseif l.K ~= "wave" then steps += 1 end end
+	SM.CountL.Text = string.upper(U.Plural(steps, "step") .. (rec.Waves > 0 and ("  ·  up to wave " .. rec.Waves) or ""))
+	SM.DrawList()
+	SM.DrawInfo()
+	SM.DrawArm()
+	SM.Live()
+	SM.DrawCard()
+end
+function SM.Dot(how) return how == "set" and T.Good or how == "about" and T.Warn or T.Muted end
+SM.DOT_TEXT = { set = "Its spot on the real map is known", about = "Its spot is roughly known. The guide saves the exact one when you place it", none = "Its spot isn't known yet. The guide saves it when you place it" }
+function SM.DrawList()
+	local m = SM.Rec.Made
+	local s = SM.Sim(m, nil, SM.N)
+	SM.All = s
+	SM.Rows = SM.Rows or {}
+	if #m.L == 0 then
+		for _, r in pairs(SM.Rows) do r.F:Destroy() end
+		SM.Rows = {}
+		if SM.EmptyF then SM.EmptyF:Destroy() end
+		local f = U.Frame({ Parent = SM.ListF, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
+		SM.EmptyF = f
+		U.Pad(16, 10, 10, 10).Parent = f
+		U.List(Enum.FillDirection.Vertical, 10, Enum.HorizontalAlignment.Center).Parent = f
+		local text = #m.Pins > 0 and "Click a tower on the map to place it, then click it again to upgrade it. Or type the steps in the box below." or "Press Add a tower and click where it goes on the map. Or type the steps in the box below."
+		U.Text({ Parent = f, Text = "No steps yet", Font = T.Bold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 1 })
+		U.Text({ Parent = f, Text = text, Font = T.Regular, TextSize = 13, TextColor3 = T.Sub, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, U.TextHeight(text, 13, T.Regular, SM.LW - 46) + 4), LayoutOrder = 2 })
+		if #m.Pins > 0 then U.Button(f, #m.Pins == 1 and "Place " .. m.Pins[1].N or "Place all " .. #m.Pins .. " towers", nil, function() SM.AddText("place all") end, 190, 3) end
+		return
+	end
+	if SM.EmptyF then SM.EmptyF:Destroy() SM.EmptyF = nil end
+	local mark = SM.Sel and SM.Sel < #m.L and SM.Sel or nil
+	for i, l in ipairs(m.L) do
+		local sel = SM.Sel == i
+		local how = l.K == "place" and select(2, SM.SpotOf(SM.N.Pin[l.I], SM.F)) or nil
+		local text = SM.Say(l, SM.N)
+		local sub = s.Warn[i] or l.Odd and "Kept as a note: Wspr doesn't know this step" or nil
+		local sig = table.concat({ l.K, text, sub or "", tostring(sel), how or "", tostring(mark == i) }, "\1")
+		local r = SM.Rows[i]
+		if not r or r.Sig ~= sig then
+			if r then r.F:Destroy() end
+			SM.Rows[i] = { Sig = sig, F = SM.Row(i, l, text, sub, sel, how, mark == i) }
+		end
+		SM.Rows[i].Line = l
+	end
+	for i = #m.L + 1, #SM.Rows do SM.Rows[i].F:Destroy() SM.Rows[i] = nil end
+end
+function SM.Row(i, l, text, sub, sel, how, mark)
+	local wave, note = l.K == "wave", l.K == "note"
+	local x = wave and 10 or 42
+	local w = SM.LW - 20 - x - (how and 26 or 10)
+	local font, size = wave and T.Black or (note and T.Regular or T.Font), wave and 14 or 13
+	local th = U.TextHeight(text, size, font, w - 2) + 1
+	local sh = sub and U.TextHeight(sub, 11, T.Regular, w - 2) + 1 or 0
+	local h = math.max(wave and 30 or 34, th + sh + (sub and 2 or 0) + 12)
+	local tall = h + (sel and 38 or 0)
+	local f = U.Text({ Class = "TextButton", Parent = SM.ListF, Name = "Step", Text = "", BackgroundColor3 = sel and T.Accent or (wave and T.Side or T.Raised), BackgroundTransparency = sel and 0.78 or (wave and 1 or 0.45), Size = UDim2.new(1, 0, 0, tall + (mark and 26 or 0)), LayoutOrder = i })
+	U.Corner(9).Parent = f
+	if mark then f.BackgroundTransparency = 1 end
+	local b = f
+	if mark then
+		-- the row, and under it where the next ones go
+		b = U.Text({ Class = "TextButton", Parent = f, Text = "", BackgroundColor3 = T.Accent, BackgroundTransparency = 0.78, Size = UDim2.new(1, 0, 0, tall) })
+		U.Corner(9).Parent = b
+		U.Frame({ Parent = f, BackgroundColor3 = T.AccentHi, BackgroundTransparency = 0.2, Position = UDim2.new(0, 8, 0, tall + 14), Size = UDim2.new(1, -16, 0, 2) })
+		local t = U.Text({ Parent = f, Text = "New steps go here", Font = T.Bold, TextSize = 11, TextColor3 = T.AccentHi, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = T.Side, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, tall + 7), Size = UDim2.fromOffset(U.TextWidth("New steps go here", 11, T.Bold) + 16, 16), ZIndex = 2 })
+		t:SetAttribute("WsprFixed", true)
+	end
+	U.HoverBorder(b)
+	local y = math.floor((h - th - sh - (sub and 2 or 0)) / 2)
+	local col = wave and T.AccentHi or (l.K == "sell" and T.Bad or note and T.Sub or T.Text)
+	U.Text({ Parent = b, Text = text, Font = font, TextSize = size, TextColor3 = col, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, th) })
+	if sub then U.Text({ Parent = b, Text = sub, Font = T.Regular, TextSize = 11, TextColor3 = T.Warn, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(x, y + th + 2), Size = UDim2.fromOffset(w, sh) }) end
+	if l.I then App.TowerIcon(b, SM.N.Pin[l.I].N, 24, { Position = UDim2.fromOffset(9, math.floor(h / 2) - 12) }, l.K == "sell")
+	elseif not wave then
+		local _, tint = U.Icon(b, note and "note" or l.K == "skip" and "next" or "play", 14, { Position = UDim2.fromOffset(14, math.floor(h / 2) - 7) })
+		tint(T.Sub)
+	end
+	if how then
+		local d = U.Text({ Class = "TextButton", Parent = b, Text = "", Position = UDim2.new(1, -26, 0, math.floor(h / 2) - 11), Size = UDim2.fromOffset(22, 22) })
+		local c = U.Frame({ Parent = d, BackgroundColor3 = SM.Dot(how), BackgroundTransparency = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(8, 8) })
+		U.Corner(UDim.new(1, 0)).Parent = c
+		U.Hint(d, SM.DOT_TEXT[how])
+		d.MouseButton1Click:Connect(function() SM.Select(i) end)
+	end
+	b.MouseButton1Click:Connect(function() U.Safe("select a step", SM.Select, i) end)
+	b.MouseEnter:Connect(function() SM.Lit = l.I SM.DrawPins() end)
+	b.MouseLeave:Connect(function() if SM.Lit == l.I then SM.Lit = nil SM.DrawPins() end end)
+	if sel then
+		local t = U.Frame({ Parent = b, Position = UDim2.fromOffset(8, h), Size = UDim2.new(1, -16, 0, 30) })
+		U.List(Enum.FillDirection.Horizontal, 5, nil, Enum.VerticalAlignment.Center).Parent = t
+		U.Button(t, "Up", nil, function() SM.Shift(i, -1) end, 40, 1)
+		U.Button(t, "Down", nil, function() SM.Shift(i, 1) end, 52, 2)
+		U.Button(t, "Edit", nil, function()
+			SM.EditL = l
+			SM.Box.Text = SM.Line(l, SM.N, i)
+			SM.Live()
+			SM.Box:CaptureFocus()
+			SM.Box.CursorPosition = #SM.Box.Text + 1
+		end, 62, 3)
+		U.Button(t, "Delete", "danger", function() SM.Drop(i) end, 76, 4)
+	end
+	return f
+end
+-- scroll a step into sight
+function SM.Show(i)
+	task.defer(function()
+		local r = SM.Rows and SM.Rows[i]
+		if not (r and r.F.Parent and SM.ListF.Parent) then return end
+		local a, b = r.F.AbsolutePosition.Y - SM.ListF.AbsolutePosition.Y, SM.ListF.AbsoluteSize.Y
+		local y = SM.ListF.CanvasPosition.Y
+		if a < 0 then y += a - 8 elseif a + r.F.AbsoluteSize.Y > b then y += a + r.F.AbsoluteSize.Y - b + 10 else return end
+		SM.ListF.CanvasPosition = Vector2.new(0, math.max(0, y))
+	end)
+end
+
+-- ---------- the map ----------
+-- "pic": the map's picture (or its grid). "real": the towers drawn on the real map, seen from above
+function SM.PickTab(keep)
+	local m, f = SM.Rec.Made, SM.Fit(SM.Rec.Made)
+	local pic, real = 0, 0
+	for _, p in ipairs(m.Pins) do
+		if p.X or p.P and f and PL.HasPic(m.Map) then pic += 1 end
+		if p.P and not p.X then real += 1 end
+	end
+	local all = pic == #m.Pins
+	SM.HasPic, SM.HasReal = pic > 0 or real == 0, real > 0 and not all
+	local was = SM.Tab
+	if not keep or not SM.Tab or SM.Tab == "pic" and not SM.HasPic or SM.Tab == "real" and not SM.HasReal then SM.Tab = SM.HasReal and real > pic and "real" or (SM.HasPic and "pic" or "real") end
+	if keep and SM.Tab ~= was then SM.View = { Z = 1, X = 0, Y = 0 } SM.DrawBoard() end
+end
+-- how the towers sit on the board: its map and shape, a pin's place on it, and a place on it for a pin
+function SM.Frame()
+	local m, f = SM.Rec.Made, SM.Fit(SM.Rec.Made)
+	local plan = SM.PlanOf(m)
+	local B = { Mode = plan and plan.Mode or "Solo", Players = plan and plan.Players, Plan = plan }
+	if SM.Tab == "pic" then
+		B.Map, B.Aspect = m.Map, m.Aspect
+		local w, h = PL.Board(B)
+		function B.XY(p)
+			if p.X then return p.X, p.Y end
+			if p.P and f and PL.HasPic(m.Map) then
+				local x, y = SM.ToPicture(f, p.P)
+				if x > -40 and y > -40 and x < w + 40 and y < h + 40 then return x, y end
+			end
+			return nil
+		end
+		function B.Put(p, x, y) p.X, p.Y, p.P, p.Set = math.floor(x + 0.5), math.floor(y + 0.5), nil, nil end
+		return B
+	end
+	local x1, z1, x2, z2, ys, n = math.huge, math.huge, -math.huge, -math.huge, 0, 0
+	local function see(x, z) x1, z1, x2, z2 = math.min(x1, x), math.min(z1, z), math.max(x2, x), math.max(z2, z) end
+	for _, p in ipairs(m.Pins) do if p.P then see(p.P[1], p.P[3]) ys += p.P[2] n += 1 end end
+	for _, it in ipairs(plan and plan.World or {}) do
+		local r = it.R or 0
+		for i = 1, #it.P, 3 do see(it.P[i] - r, it.P[i + 2] - r) see(it.P[i] + r, it.P[i + 2] + r) end
+	end
+	if n == 0 then x1, z1, x2, z2, n = -40, -25, 40, 25, 1 end
+	-- some room around them, and never a thin strip
+	local cx, cz = (x1 + x2) / 2, (z1 + z2) / 2
+	local bw, bh = math.max(30, (x2 - x1) * 1.25 + 10), math.max(20, (z2 - z1) * 1.25 + 10)
+	local s = SM.Stage.AbsoluteSize
+	local shape = math.clamp(s.X / math.max(1, s.Y), 0.6, 2.2)
+	if bw / bh < shape then bw = bh * shape else bh = bw / shape end
+	local u = PL.SIDE / math.max(bw, bh)
+	B.Map, B.Aspect, B.U = "", bw / bh, u
+	x1, z1 = cx - bw / 2, cz - bh / 2
+	function B.At(x, z) return (x - x1) * u, (z - z1) * u end
+	function B.XY(p) if p.P then return B.At(p.P[1], p.P[3]) end return nil end
+	function B.Put(p, x, y)
+		local v = Vector3.new(x1 + x / u, ys / n, z1 + y / u)
+		if not Live.Lobby then
+			local ok, g = pcall(W.Cast, v + Vector3.new(0, 14, 0), Vector3.new(0, -60, 0))
+			if ok and g then v = Vector3.new(v.X, g.Y, v.Z) end
+		end
+		p.X, p.Y, p.P, p.Set = nil, nil, { tenth(v.X), tenth(v.Y), tenth(v.Z) }, nil
+	end
+	return B
+end
+function SM.K()
+	local s = SM.Stage.AbsoluteSize
+	local w, h = PL.Board(SM.B)
+	return math.max(0.02, math.min((s.X - 16) / w, (s.Y - 16) / h)) * SM.View.Z
+end
+function SM.PutBoard()
+	if not SM.Board then return end
+	local s = SM.Stage.AbsoluteSize
+	local w, h = PL.Board(SM.B)
+	local k = SM.BK
+	-- part of the map always stays in sight
+	local mx, my = math.max(0, (w * k - s.X) / 2 + 60), math.max(0, (h * k - s.Y) / 2 + 60)
+	SM.View.X, SM.View.Y = math.clamp(SM.View.X, -mx, mx), math.clamp(SM.View.Y, -my, my)
+	SM.Board.Position = UDim2.fromOffset(math.floor(s.X / 2 + SM.View.X - w * k / 2), math.floor(s.Y / 2 + SM.View.Y - h * k / 2))
+end
+function SM.DrawBoard()
+	if SM.Board then SM.Board:Destroy() end
+	SM.PinF = {}
+	SM.B = SM.Frame()
+	local k = SM.K()
+	SM.BK = k
+	local layer
+	SM.Board, layer = PL.MakeBoard(SM.Stage, SM.B, k, { ZIndex = 2 })   -- (over the part that hears the clicks: only its towers take them)
+	-- what else the plan shows: areas, arrows, words
+	local B, plan = SM.B, SM.B.Plan
+	local who = SM.Rec.Made.Who
+	if plan and SM.Tab == "pic" then
+		for i, it in ipairs(plan.Items) do if it.K ~= "tower" and PL.Shown(plan, it, who) then PL.DrawItem(layer, plan, it, k, i) end end
+	elseif plan then
+		for i, it in ipairs(plan.World or {}) do
+			if it.K ~= "tower" and PL.Shown(plan, it, who) then
+				local p = {}
+				for j = 1, #it.P, 3 do local x, y = B.At(it.P[j], it.P[j + 2]) table.insert(p, x) table.insert(p, y) end
+				local d = { K = it.K, C = it.C, O = it.O, L = it.L, F = 2, X = p[1], Y = p[2], X2 = p[3], Y2 = p[4], P = it.K == "shape" and p or nil, R = it.R and it.R * B.U, S = it.K == "arrow" and 10 or 44 }
+				U.Safe("a drawing", PL.DrawItem, layer, plan, d, k, i)
+			end
+		end
+	end
+	SM.PinLayer = U.Frame({ Parent = SM.Board, Size = UDim2.fromScale(1, 1), ZIndex = 5 })
+	SM.PutBoard()
+	-- the two maps, when the plan uses both
+	if SM.TabsF then SM.TabsF:Destroy() SM.TabsF = nil end
+	if SM.HasPic and SM.HasReal then
+		local _, seg = U.Segmented(SM.Stage, { "Picture", "Real map" }, SM.Tab == "pic" and "Picture" or "Real map", function(v)
+			SM.Tab = v == "Picture" and "pic" or "real"
+			SM.View = { Z = 1, X = 0, Y = 0 }
+			SM.CardOf = nil
+			SM.DrawBoard()
+			SM.Refresh()
+		end, 170)
+		seg.AnchorPoint, seg.Position, seg.ZIndex = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 12), 8
+		SM.TabsF = seg
+	end
+end
+function SM.Zoom(by, px, py)
+	local s = SM.Stage.AbsoluteSize
+	px, py = px or s.X / 2, py or s.Y / 2
+	local p = SM.Board.Position
+	local ux, uy = (px - p.X.Offset) / SM.BK, (py - p.Y.Offset) / SM.BK
+	local z = math.clamp(SM.View.Z * by, 1, 6)
+	if z == SM.View.Z then return end
+	SM.View.Z = z
+	local w, h = PL.Board(SM.B)
+	local k = SM.K()
+	if z == 1 then SM.View.X, SM.View.Y = 0, 0
+	else SM.View.X, SM.View.Y = px - s.X / 2 + w * k / 2 - ux * k, py - s.Y / 2 + h * k / 2 - uy * k end
+	SM.DrawBoard()
+	SM.DrawPins()
+end
+-- the towers as they are at this point of the strategy: bright once they're placed, with their levels
+function SM.DrawPins()
+	if not SM.Board then return end
+	local m = SM.Rec.Made
+	local at = SM.PlayAt or SM.At()
+	local s = SM.Sim(m, at, SM.N)
+	SM.Now = s
+	local px = math.clamp(math.floor(105 * SM.BK + 0.5), 24, 60)
+	local cur = SM.PlayAt and m.L[SM.PlayAt]
+	local seen = {}
+	for _, p in ipairs(m.Pins) do
+		local x, y = SM.B.XY(p)
+		if x then
+			seen[p.I] = true
+			local on, gone = s.On[p.I] ~= nil, s.Gone[p.I] ~= nil
+			local lit = SM.Lit == p.I or SM.CardOf == p.I or SM.Ghost and SM.Ghost[p.I] or cur and cur.I == p.I or SM.Arm == p.I
+			local lv = on and s.Lv[p.I] or nil
+			local bits = {}
+			if #SM.N.By[AR.Key(p.N)] > 1 then table.insert(bits, tostring(SM.N.No[p.I])) end
+			if lv and lv[1] + lv[2] > 0 then table.insert(bits, SM.Lv(lv)) end
+			local tag = table.concat(bits, " · ")
+			local sig = table.concat({ p.N, math.floor(x), math.floor(y), tostring(on), tostring(gone), tostring(lit == true or lit ~= nil and lit ~= false), tag, px }, "|")
+			local r = SM.PinF[p.I]
+			if not r or r.Sig ~= sig then
+				if r then r.F:Destroy() end
+				local bright = lit and lit ~= false
+				local f = U.Text({ Class = "TextButton", Parent = SM.PinLayer, Name = "Pin" .. p.I, Text = "", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(math.floor(x * SM.BK), math.floor(y * SM.BK)), Size = UDim2.fromOffset(px, px), ZIndex = bright and 9 or (on and 6 or 5) })
+				local ic, img = App.TowerIcon(f, p.N, px, {}, not on and not bright)
+				ic.BackgroundColor3, ic.BackgroundTransparency = PL.DARK, on and 0.15 or 0.45
+				local st = ic:FindFirstChildOfClass("UIStroke")
+				st.Color, st.Transparency, st.Thickness = bright and T.AccentHi or (on and T.Good or gone and T.Bad or T.White), (on or bright) and 0 or 0.45, bright and 3 or 2
+				if tag ~= "" then PL.Tag(f, tag, math.floor(px / 2), px + 2, math.clamp(math.floor(px * 0.28), 10, 13), Vector2.new(0.5, 0)) end
+				U.Hint(f, function()
+					local now = SM.Now
+					local n = SM.N.Name[p.I]
+					if now.On[p.I] then return n .. "  ·  " .. SM.Lv(now.Lv[p.I]) .. (now.Aim[p.I] and ("  ·  " .. now.Aim[p.I]) or "") .. "  ·  click for upgrades" end
+					return n .. (now.Gone[p.I] and "  ·  sold" or "  ·  click to place it")
+				end)
+				f.MouseButton1Click:Connect(function() U.Safe("tower click", SM.ClickPin, p.I) end)
+				SM.PinF[p.I] = { Sig = sig, F = f }
+			end
+		end
+	end
+	for id, r in pairs(SM.PinF) do if not seen[id] then r.F:Destroy() SM.PinF[id] = nil end end
+	SM.WaveL.Text = s.Wave and ("Wave " .. s.Wave) or "Before wave 1"
+	SM.WaveL.Visible = #m.L > 0
+end
+function SM.DrawInfo()
+	local m = SM.Rec.Made
+	local n, used = { set = 0, about = 0, none = 0 }, {}
+	for _, l in ipairs(m.L) do
+		if l.K == "place" and not used[l.I] then
+			used[l.I] = true
+			local _, how = SM.SpotOf(SM.N.Pin[l.I], SM.F)
+			n[how] += 1
+		end
+	end
+	local total = n.set + n.about + n.none
+	local text
+	if total == 0 then text = "Wheel zooms, drag moves the map."
+	elseif n.set == total then text = "Every tower's spot on the real map is known. The guide shows exactly where they go."
+	else
+		text = (n.set > 0 and (n.set .. " of " .. total .. " spots known") or "The real spots aren't known yet") .. (n.about > 0 and (", " .. n.about .. " roughly") or "") .. ". "
+			.. (Live.Lobby and "Play it once with the guide and Wspr saves them as you place." or "Set spots does it now, or play it once with the guide.")
+	end
+	SM.InfoL.Text = text
+	local w = SM.Full.AbsoluteSize.X - SM.FootW
+	local room = w - 326
+	-- a narrow window: the words go above the buttons
+	local under = room < 190
+	local th = U.TextHeight(text, 12, T.Regular, under and w - 34 or room - 2) + 2
+	local h = under and th + 48 or math.max(46, th + 14)
+	SM.InfoL.Position, SM.InfoL.Size = UDim2.fromOffset(16, under and 6 or math.floor((h - th) / 2)), UDim2.fromOffset(under and w - 32 or room, th)
+	for _, c in ipairs(SM.FootF:GetChildren()) do if c ~= SM.InfoL and c:IsA("Frame") then c.Position, c.Size = UDim2.new(1, -12, 0, under and h - 42 or 0), UDim2.new(0, 290, 0, under and 38 or h) end end
+	if SM.FootF.Size.Y.Offset ~= h then
+		SM.FootF.Size = UDim2.new(1, -SM.FootW, 0, h)
+		SM.Stage.Size = UDim2.new(1, -SM.FootW, 1, -SM.Y0 - h)
+		task.defer(function() if SM.Board and SM.Board.Parent then SM.DrawBoard() SM.DrawPins() end end)
+	end
+	if SM.SpotsB then SM.SpotsB.Visible = total > n.set end
+end
+-- a click on a tower while you're typing puts its name in: "upgrade ", click, "to 2-1"
+function SM.TypeName(id)
+	local name = SM.N.Name[id]
+	if SM.TextF then
+		local box = SM.TextF:FindFirstChild("All", true)
+		if box then box.Text = (string.match(box.Text, "^(.-)%s*$")) .. "\nplace " .. name end
+		return true
+	end
+	local text = string.match(SM.Box.Text, "^%s*(.-)%s*$")
+	if text == "" then return false end
+	local last = string.match(string.lower(text), "(%a+)$")
+	local open = string.find(text, "[,:]$") or last and (SM.VERB[last] or SM.FILL[last] or last == "and" or last == "then" or last == "all")
+	SM.Box.Text = text .. (open and " " or ", ") .. name .. " "
+	SM.Box:CaptureFocus()
+	SM.Box.CursorPosition = #SM.Box.Text + 1
+	return true
+end
+function SM.ClickPin(id)
+	if SM.Arm or SM.TypeName(id) then return end
+	local s = SM.Sim(SM.Rec.Made, SM.At(), SM.N)
+	if s.On[id] or s.Gone[id] then
+		SM.CardOf = SM.CardOf ~= id and id or nil
+		SM.DrawPins()
+		SM.DrawCard()
+		return
+	end
+	for i, l in ipairs(SM.Rec.Made.L) do
+		if l.K == "place" and l.I == id then
+			App.Flash(SM.N.Name[id] .. " is placed further down, at the step now selected", T.Sub)
+			SM.Sel = nil
+			SM.Select(i, true)
+			SM.CardOf = id
+			SM.DrawPins()
+			SM.DrawCard()
+			return
+		end
+	end
+	SM.CardOf = id
+	SM.AddLine({ K = "place", I = id })
+end
+function SM.AddLine(l)
+	local at = SM.At()
+	if at >= SM.MAX_L then return end
+	SM.Do(function(m)
+		table.insert(m.L, at + 1, l)
+		if SM.Sel then SM.Sel = at + 1 end
+	end)
+	SM.Show(at + 1)
+end
+function SM.ClickMap(px, py)
+	local a = SM.Arm
+	if not a then
+		if SM.CardOf then SM.CardOf = nil SM.DrawPins() SM.DrawCard() end
+		return
+	end
+	local p = SM.Board.Position
+	local x, y = (px - p.X.Offset) / SM.BK, (py - p.Y.Offset) / SM.BK
+	local w, h = PL.Board(SM.B)
+	if x < 0 or y < 0 or x > w or y > h then App.Flash("Click on the map itself", T.Warn) return end
+	SM.Arm = nil
+	if type(a) == "table" then
+		-- a tower that isn't on the plan: it goes there, and it's the next step
+		SM.Do(function(m)
+			local at = SM.At()
+			local q = { I = SM.NextId(m), N = a.N, Own = true }
+			SM.B.Put(q, x, y)
+			table.insert(m.Pins, q)
+			table.insert(m.L, at + 1, { K = "place", I = q.I })
+			if SM.Sel then SM.Sel = at + 1 end
+			SM.CardOf = q.I
+		end)
+		SM.Show(SM.At())
+		return
+	end
+	SM.Do(function(m) for _, q in ipairs(m.Pins) do if q.I == a then SM.B.Put(q, x, y) end end end)
+end
+-- "click where it goes"
+function SM.DrawArm()
+	if SM.ArmF then SM.ArmF:Destroy() SM.ArmF = nil end
+	local a = SM.Arm
+	if type(a) == "number" and not SM.N.Pin[a] then a, SM.Arm = nil, nil end
+	if not a then return end
+	local text = "Click where " .. (type(a) == "table" and a.N or SM.N.Name[a]) .. " goes"
+	local w = SM.Stage.AbsoluteSize.X
+	local tw = math.min(U.TextWidth(text, 14, T.Bold) + 4, w - 140)
+	local th = U.TextHeight(text, 14, T.Bold, tw)
+	local f = U.Frame({ Parent = SM.Stage, BackgroundColor3 = T.Card, BackgroundTransparency = 0.04, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), Size = UDim2.fromOffset(tw + 114, th + 22), ZIndex = 10, Active = true })
+	SM.ArmF = f
+	U.Corner(12).Parent = f
+	U.Stroke(0.3, T.AccentHi, 1.5).Parent = f
+	U.Text({ Parent = f, Text = text, Font = T.Bold, TextSize = 14, TextWrapped = true, Position = UDim2.fromOffset(16, 11), Size = UDim2.fromOffset(tw, th) })
+	local b = U.Button(f, "Not now", "ghost", function() SM.Arm = nil SM.DrawArm() SM.DrawPins() end, 74)
+	b.AnchorPoint, b.Position = Vector2.new(1, 0.5), UDim2.new(1, -12, 0.5, 0)
+end
+-- every tower with its picture, to add one that isn't on the plan
+function SM.CloseGrid() if SM.GridF then SM.GridF:Destroy() SM.GridF = nil Theme.Prune() end end
+function SM.OpenGrid()
+	if SM.GridF then return SM.CloseGrid() end
+	local f = U.Frame({ Parent = SM.Stage, BackgroundColor3 = T.Card, BackgroundTransparency = 0, Position = UDim2.fromOffset(12, 12), Size = UDim2.new(1, -24, 1, -24), ZIndex = 20, Active = true })
+	SM.GridF = f
+	U.Corner(12).Parent = f
+	U.Stroke(0.85).Parent = f
+	U.Text({ Parent = f, Text = "Which tower?", Font = T.Black, TextSize = 15, Position = UDim2.fromOffset(16, 10), Size = UDim2.fromOffset(110, 30) })
+	local q = U.Field(f, "Search", 170)
+	q.Position = UDim2.fromOffset(132, 10)
+	local b = U.Button(f, "Cancel", "ghost", SM.CloseGrid, 80)
+	b.AnchorPoint, b.Position = Vector2.new(1, 0), UDim2.new(1, -12, 0, 10)
+	local sc = U.Scroll(f, { Position = UDim2.fromOffset(12, 50), Size = UDim2.new(1, -16, 1, -60) })
+	U.New("UIGridLayout", { Parent = sc, CellSize = UDim2.fromOffset(80, 78), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder })
+	PL.TowerGrid(sc, nil, function(name)
+		SM.CloseGrid()
+		SM.Arm = { N = name }
+		SM.CardOf = nil
+		SM.DrawCard()
+		SM.DrawArm()
+	end)
+	q:GetPropertyChangedSignal("Text"):Connect(function()
+		local k = AR.Key(q.Text)
+		for _, c in ipairs(sc:GetChildren()) do if c:IsA("TextButton") then c.Visible = k == "" or string.find(AR.Key(c.Name), k, 1, true) ~= nil end end
+		sc.CanvasPosition = Vector2.new(0, 0)
+	end)
+end
+-- a placed tower's card: its levels as buttons, its targeting, and the rest
+function SM.DrawCard()
+	if SM.CardF then SM.CardF:Destroy() SM.CardF = nil end
+	local id = SM.CardOf
+	local p = id and SM.N.Pin[id]
+	local x = p and SM.B.XY(p)
+	if not x then SM.CardOf = nil return end
+	local m, at = SM.Rec.Made, SM.At()
+	local s = SM.Sim(m, at, SM.N)
+	local on, gone = s.On[id], s.Gone[id]
+	if not on and not gone then return end
+	-- in the corner where it covers the fewest towers, and never the one it's about
+	local st, best = SM.Stage.AbsoluteSize, nil
+	for _, c in ipairs({ { 1, 0 }, { 0, 0 }, { 1, 1 }, { 0, 1 } }) do
+		local x1, y1 = c[1] == 1 and st.X - 248 or 12, c[2] == 1 and st.Y - 222 or (c[1] == 0 and math.clamp(st.Y - 214, 4, 50) or math.clamp(st.Y - 214, 4, 12))
+		local n = 0
+		for _, q in ipairs(m.Pins) do
+			local qx, qy = SM.B.XY(q)
+			if qx then
+				qx, qy = qx * SM.BK + SM.Board.Position.X.Offset, qy * SM.BK + SM.Board.Position.Y.Offset
+				if qx > x1 - 24 and qx < x1 + 260 and qy > y1 - 24 and qy < y1 + 234 then n += q.I == id and 100 or 1 end
+			end
+		end
+		if not best or n < best[1] then best = { n, c, x1, y1 } end
+	end
+	local low = best[2][2]
+	local f = U.Frame({ Parent = SM.Stage, Name = "TowerCard", BackgroundColor3 = T.Card, BackgroundTransparency = 0.03, AnchorPoint = Vector2.new(0, low), Position = UDim2.new(0, best[3], low, low == 1 and -12 or best[4]), Size = UDim2.fromOffset(236, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 12, Active = true })
+	SM.CardF = f
+	U.Corner(12).Parent = f
+	U.Stroke(0.82).Parent = f
+	U.Pad(12, 12, 12, 12).Parent = f
+	U.List(Enum.FillDirection.Vertical, 8).Parent = f
+	local head = U.Frame({ Parent = f, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = 1 })
+	App.TowerIcon(head, p.N, 32, {})
+	local name = SM.N.Name[id]
+	local z = 14
+	while z > 9 and U.TextWidth(name, z, T.Bold) > 134 do z -= 1 end
+	U.Text({ Parent = head, Text = name, Font = T.Bold, TextSize = z, Position = UDim2.fromOffset(40, 0), Size = UDim2.new(1, -70, 0, 18) })
+	U.Text({ Parent = head, Text = on and ("Level " .. SM.Lv(s.Lv[id]) .. (s.Aim[id] and ("  ·  " .. s.Aim[id]) or "")) or "Sold", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(40, 18), Size = UDim2.new(1, -44, 0, 16) })
+	U.CornerButton(head, "close", 22, 22, function() SM.CardOf = nil SM.DrawCard() SM.DrawPins() end, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 2, 0, -2), ZIndex = 13 })
+	if not on then
+		U.Button(f, "Place it again", nil, function() SM.AddLine({ K = "place", I = id }) end, 212, 2)
+		return
+	end
+	-- the line right above that already upgrades it is changed, instead of adding one for every click
+	local up = m.L[at]
+	local same = up and up.K == "up" and up.I == id
+	local base = same and SM.Sim(m, at - 1, SM.N).Lv[id] or s.Lv[id]
+	local lv, rules = s.Lv[id], SM.Rules(p.N)
+	for path = 1, 2 do
+		local top = math.min(rules.Max[path] or 0, 5)
+		if top > 0 then
+			local row = U.Frame({ Parent = f, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = 1 + path })
+			U.Text({ Parent = row, Text = "Path " .. path, Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.new(0, 46, 1, 0) })
+			for v = 1, top do
+				local to = { lv[1], lv[2] }
+				to[path] = v == lv[path] and v > base[path] and v - 1 or v   -- the level it's on: one back
+				local can = to[path] >= base[path] and not SM.CantReach(p.N, to) and v ~= base[path]
+				local have = v <= lv[path]
+				local b = U.Text({ Class = "TextButton", Parent = row, Name = "P" .. path .. "L" .. v, Text = tostring(v), Font = T.Bold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = have and T.White or (can and T.Text or T.Muted),
+					BackgroundColor3 = have and T.Accent or T.Raised, BackgroundTransparency = have and (v <= base[path] and 0.45 or 0) or (can and 0 or 0.6), Position = UDim2.fromOffset(50 + (v - 1) * 33, 0), Size = UDim2.fromOffset(29, 28) })
+				U.Corner(8).Parent = b
+				if can then U.HoverBorder(b) end
+				b.MouseButton1Click:Connect(function()
+					if not can then
+						App.Flash(SM.CantReach(p.N, to) or (name .. " is " .. SM.Lv(base) .. " already by then"), T.Warn)
+						return
+					end
+					if not same then SM.AddLine({ K = "up", I = id, To = to }) return end
+					SM.Do(function()
+						if to[1] == base[1] and to[2] == base[2] then
+							table.remove(m.L, at)
+							if SM.Sel then SM.Sel = at > 1 and at - 1 or nil end
+						else
+							local new = { K = "up", I = id, To = to }
+							for _, d in ipairs(SM.Draws[SM.Rec] or {}) do if d.Line == up then d.Line = new end end
+							m.L[at] = new
+						end
+					end)
+				end)
+			end
+		end
+	end
+	local a = U.Frame({ Parent = f, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 4 })
+	U.List(Enum.FillDirection.Horizontal, 6).Parent = a
+	U.Button(a, "Targeting", nil, function(b)
+		local items = {}
+		for _, c in ipairs(AB.TG.Choices(p.N)) do table.insert(items, { Text = c.Text, On = s.Aim[id] == c.Text, Do = function() SM.AddLine({ K = "aim", I = id, V = c.V, T = c.Text }) end }) end
+		App.Menu(b, items)
+	end, 103, 1)
+	U.Button(a, "Use ability", nil, function() SM.AddLine({ K = "ability", I = id }) end, 103, 2)
+	local c = U.Frame({ Parent = f, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 5 })
+	U.List(Enum.FillDirection.Horizontal, 6).Parent = c
+	U.Button(c, "Sell it", "danger", function() SM.AddLine({ K = "sell", I = id }) end, 103, 1)
+	U.Button(c, "Move", nil, function() SM.CardOf, SM.Arm = nil, id SM.DrawCard() SM.DrawArm() SM.DrawPins() end, 103, 2)
+end
+-- the steps one after the other on the map
+function SM.Play()
+	if SM.PlayAt then SM.PlayAt = nil SM.PlayB.Text = "Play it" SM.DrawPins() return end
+	local n = #SM.Rec.Made.L
+	if n == 0 then App.Flash("Add some steps first", T.Sub) return end
+	SM.EndEdit(true)
+	SM.Sel, SM.CardOf, SM.PlayAt = nil, nil, 0
+	SM.Refresh()
+	SM.PlayB.Text = "Stop"
+	local rec, gui = SM.Rec, SM.Gui
+	task.spawn(function()
+		local lit
+		for i = 1, n do
+			if not SM.PlayAt or SM.Rec ~= rec or SM.Gui ~= gui then break end
+			SM.PlayAt = i
+			SM.DrawPins()
+			SM.Show(i)
+			if lit and lit.Parent then lit:Destroy() end
+			lit = SM.Rows[i] and U.Frame({ Parent = SM.Rows[i].F, BackgroundColor3 = T.AccentHi, BackgroundTransparency = 0.78, Size = UDim2.fromScale(1, 1), ZIndex = 0 })
+			if lit then U.Corner(9).Parent = lit end
+			task.wait(SM.Rec.Made.L[i] and SM.Rec.Made.L[i].K == "note" and 0.3 or 0.6)
+		end
+		if lit and lit.Parent then lit:Destroy() end
+		if SM.Gui == gui and SM.Rec == rec then
+			if SM.PlayAt then task.wait(0.8) end
+			SM.PlayAt = nil
+			if SM.Gui == gui then SM.PlayB.Text = "Play it" SM.DrawPins() end
+		end
+	end)
+end
+
+-- ---------- all of it as text ----------
+-- lines you didn't touch stay the same ones, so the drawings on their steps stay too
+function SM.ReadAll(text, m)
+	local N, old = SM.Names(m), {}
+	for i, l in ipairs(m.L) do
+		local t = string.lower(SM.Line(l, N, i))
+		old[t] = old[t] or {}
+		table.insert(old[t], l)
+	end
+	local out = { Map = m.Map, Aspect = m.Aspect, Pins = table.clone(m.Pins), L = {} }
+	local odd = 0
+	for line in string.gmatch(text .. "\n", "(.-)\n") do
+		line = trim(line)
+		if line ~= "" and #out.L < SM.MAX_L then
+			local was = old[string.lower(line)]
+			local l = was and table.remove(was, 1)
+			if l and l.K ~= "note" and l.K ~= "wave" and l.I and SM.Names(out).Name[l.I] ~= N.Name[l.I] then l = nil end   -- (its name means another one now)
+			if l then table.insert(out.L, l)
+			else
+				local r = SM.ReadSure(out, line, m.L)
+				if r.Odd then odd += 1 end
+				SM.Take(out, r, #out.L)
+			end
+		end
+	end
+	return out, odd
+end
+-- always something: a line that can't be a step is a note
+function SM.ReadSure(m, line, keep)
+	local r = SM.Read(m, line, #m.L, keep)
+	if #r.L == 0 then
+		local t = GD.CleanNote(line)
+		r = { L = t and { { K = "note", T = t, Odd = true } } or {}, Pins = {}, Odd = true }
+	end
+	return r
+end
+function SM.CloseText() if SM.TextF then SM.TextF:Destroy() SM.TextF = nil Theme.Prune() end end
+function SM.OpenText()
+	if SM.TextF then return SM.CloseText() end
+	SM.EndEdit(true)
+	SM.PlayAt, SM.Arm = nil, nil
+	SM.DrawArm()
+	local m = SM.Rec.Made
+	local f = U.Frame({ Parent = SM.LeftF, BackgroundColor3 = T.Side, BackgroundTransparency = 0, Size = UDim2.fromScale(1, 1), ZIndex = 10, Active = true })
+	SM.TextF = f
+	local hint = "One step per line, like: place farm 2, farm 2 2-1, sniper 1 strongest, sell farm 2, skip. Start a wave with Wave 5. You can paste a whole list here."
+	local hh = U.TextHeight(hint, 12, T.Regular, SM.LW - 32) + 2
+	U.Text({ Parent = f, Text = hint, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(16, 12), Size = UDim2.new(1, -32, 0, hh) })
+	local bg = U.Frame({ Parent = f, BackgroundColor3 = T.Raised, BackgroundTransparency = 0, Position = UDim2.fromOffset(12, hh + 22), Size = UDim2.new(1, -24, 1, -hh - 96), ClipsDescendants = true })
+	U.Corner(10).Parent = bg
+	local sc = U.Scroll(bg)
+	local box = U.New("TextBox", { Parent = sc, Name = "All", Text = SM.Written(m), PlaceholderText = "Wave 1\nplace farm 1\nfarm 1 2-1\n\nWave 5\nplace 2 snipers\nsniper 1 strongest", PlaceholderColor3 = T.Muted, Font = T.Regular, TextSize = 14, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top, ClearTextOnFocus = false, MultiLine = true, TextWrapped = true, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 200) }, { U.Pad(10, 12, 12, 12) })
+	local say = U.Text({ Parent = f, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 14, 1, -46), Size = UDim2.new(1, -28, 0, 18) })
+	local token = 0
+	local function fit()
+		local h = U.TextHeight(box.Text ~= "" and box.Text or box.PlaceholderText, 14, T.Regular, SM.LW - 24 - 28) + 40
+		box.Size = UDim2.new(1, 0, 0, math.max(h, bg.AbsoluteSize.Y))
+		local new, odd = SM.ReadAll(box.Text, m)
+		local n = 0
+		for _, l in ipairs(new.L) do if l.K ~= "note" and l.K ~= "wave" then n += 1 end end
+		say.Text = U.Plural(n, "step") .. (odd > 0 and ("  ·  " .. (odd == 1 and "1 line Wspr doesn't know, kept as a note" or odd .. " lines Wspr doesn't know, kept as notes")) or "")
+		say.TextColor3 = odd > 0 and T.Warn or T.Sub
+		local sh = U.TextHeight(say.Text, 12, T.Regular, SM.LW - 32) + 2
+		say.Size, bg.Size = UDim2.new(1, -28, 0, sh), UDim2.new(1, -24, 1, -hh - 78 - sh)
+	end
+	box:GetPropertyChangedSignal("Text"):Connect(function()
+		token += 1
+		local mine = token
+		task.delay(0.25, function() if token == mine and box.Parent then U.Safe("steps as text", fit) end end)
+	end)
+	local row = U.Frame({ Parent = f, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 12, 1, -10), Size = UDim2.new(1, -24, 0, 30) })
+	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right).Parent = row
+	U.Button(row, "Cancel", "ghost", SM.CloseText, 80, 1)
+	U.Button(row, "Use these steps", "primary", function()
+		local new = SM.ReadAll(box.Text, m)
+		SM.CloseText()
+		SM.Sel, SM.CardOf = nil, nil
+		SM.Do(function() m.L, m.Pins = new.L, new.Pins end)
+	end, 128, 2)
+	fit()
+end
+
+-- ---------- the real spots, clicked on the map itself ----------
+-- a small picture of the map with this tower's place on it
+function SM.Mini(parent, rec, id, w, tall)
+	local m, pin = rec.Made, nil
+	for _, p in ipairs(m.Pins) do if p.I == id then pin = p end end
+	if not (pin and pin.X) then return nil end
+	local bw, bh = PL.Board(m)
+	local k = math.min(w / bw, tall / bh)
+	local f = U.Frame({ Parent = parent, Name = "OnPlan", BackgroundColor3 = PL.DARK, BackgroundTransparency = 0, Size = UDim2.fromOffset(math.floor(bw * k), math.floor(bh * k)), ClipsDescendants = true })
+	U.Corner(8).Parent = f
+	local img = U.New("ImageLabel", { Parent = f, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), Image = "", ScaleType = Enum.ScaleType.Stretch })
+	local function show(v) if v and img.Parent then img.Image = v end end
+	if PL.HasPic(m.Map) then show(PL.MapImage(m.Map, show)) end
+	-- what you drew around them, then the other towers small
+	local plan = SM.PlanOf(m)
+	local layer = U.Frame({ Parent = f, Size = UDim2.fromScale(1, 1) })
+	for i, it in ipairs(plan and plan.Items or {}) do
+		if it.K ~= "tower" and i <= 60 and PL.Shown(plan, it, m.Who) then U.Safe("a drawing", PL.DrawItem, layer, plan, it, k, i) end
+	end
+	for i, p in ipairs(m.Pins) do
+		if p.X and p ~= pin and i <= 60 then
+			local ic = App.TowerIcon(f, p.N, 16, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(math.floor(p.X * k), math.floor(p.Y * k)), ZIndex = 2 }, not p.Set)
+			ic.BackgroundColor3, ic.BackgroundTransparency = PL.DARK, 0.4
+			local st = ic:FindFirstChildOfClass("UIStroke")
+			st.Color, st.Transparency, st.Thickness = p.Set and T.Good or T.White, p.Set and 0 or 0.5, 1
+		end
+	end
+	local ic = App.TowerIcon(f, pin.N, 26, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(math.clamp(math.floor(pin.X * k), 14, math.floor(bw * k) - 14), math.clamp(math.floor(pin.Y * k), 14, math.floor(bh * k) - 14)), ZIndex = 3 })
+	ic.BackgroundColor3, ic.BackgroundTransparency = PL.DARK, 0.1
+	local st = ic:FindFirstChildOfClass("UIStroke")
+	st.Color, st.Transparency, st.Thickness = T.AccentHi, 0, 2.5
+	return f
+end
+function SM.HereOk(rec)
+	local key, name = App.HereMap()
+	if key and key ~= App.Maps.Norm(rec.Map) then
+		App.Flash("You're on " .. tostring(name) .. ". This strategy is for " .. rec.Map .. ": join that map first.", T.Warn)
+		return false
+	end
+	return true
+end
+-- one tower after the other: click where it goes. When two are enough to work out the rest, it offers that
+function SM.SpotsStart(rec)
+	if not SM.HereOk(rec) then return end
+	local m, list, seen = rec.Made, {}, {}
+	local by = SM.Names(m)
+	for _, l in ipairs(m.L) do
+		if l.K == "place" and not seen[l.I] then
+			seen[l.I] = true
+			if not by.Pin[l.I].Set then table.insert(list, l.I) end
+		end
+	end
+	if #list == 0 then App.Flash("Every spot is set already", T.Good) return end
+	SM.Keep()
+	SM.Guided = nil
+	local P = { Rec = rec, List = list, N = 1, Back = SM.Up() and SM.Rec == rec, Asked = SM.Fit(m) ~= nil }
+	SM.Pick = P
+	if P.Back then SM.Draws[rec] = nil SM.Shut() SM.Rec = nil end
+	SM.PickNext()
+end
+function SM.PickNext()
+	local P = SM.Pick
+	if not P then return end
+	local m = P.Rec.Made
+	local by = SM.Names(m)
+	while P.List[P.N] and by.Pin[P.List[P.N]].Set do P.N += 1 end
+	local id = P.List[P.N]
+	if not id then SM.PickEnd() return end
+	local f = SM.Fit(m)
+	local left = 0
+	for i = P.N, #P.List do local p = by.Pin[P.List[i]] if not p.Set and p.X then left += 1 end end
+	if f and not P.Asked and left > 0 then
+		P.Asked = true
+		SM.PickAsk(left, f)
+		return
+	end
+	local at = SM.SpotOf(by.Pin[id], f)
+	SM.PickMark(at and { at } or {}, by.Pin[id].N)
+	local ok = AB.PickStart(nil, {
+		Text = "Click where " .. by.Name[id] .. " goes" .. (at and " (about where it's marked)" or "") .. "   ·   " .. P.N .. " of " .. #P.List,
+		Buttons = { { "Skip", function() P.N += 1 SM.PickNext() end, 76 }, { "Stop", function() SM.PickEnd() end, 76 } },
+		Board = function(parent) return SM.Mini(parent, P.Rec, id, 260, 150) end,
+		Off = function() SM.PickEnd() end,
+		On = function(v)
+			SM.Learn(P.Rec, id, v)
+			P.Got = (P.Got or 0) + 1
+			P.N += 1
+			SM.PickNext()
+		end,
+	})
+	if not ok then SM.PickEnd() end
+end
+-- rings where Wspr thinks they go
+function SM.PickMark(list, name)
+	if SM.MarkF then pcall(function() SM.MarkF:Destroy() end) W.Gone, W.Stale, SM.MarkF = true, true, nil end
+	if #list == 0 then return end
+	W.SetHidden(false)
+	SM.MarkF = W.Group("MakerSpots")
+	for _, p in ipairs(list) do W.Draw(SM.MarkF, {}, { K = "tower", P = p, C = 7, N = p.N or name, L = p.L }) end
+	W.Stale = true
+end
+function SM.PickAsk(left, f)
+	local P = SM.Pick
+	local m, by, marks = P.Rec.Made, SM.Names(P.Rec.Made), {}
+	for _, id in ipairs(P.List) do
+		local p = by.Pin[id]
+		local v = not p.Set and SM.SpotOf(p, f)
+		if v then v.N, v.L = p.N, by.Name[id] table.insert(marks, v) end
+	end
+	SM.PickMark(marks)
+	AB.PickStart(nil, {
+		Ask = true,
+		Text = "Wspr worked out where the other " .. (left == 1 and "one goes" or left .. " go") .. " from your picture: they're marked on the map. Do they look right?",
+		Buttons = { { "Looks right", function() P.Used = left SM.PickEnd() end, 104, "primary" }, { "Click them myself", function() SM.PickNext() end, 136 } },
+		Off = function() SM.PickEnd() end,
+	})
+end
+function SM.PickEnd()
+	local P = SM.Pick
+	if not P then return end
+	SM.Pick = nil
+	AB.PickStop()
+	SM.PickMark({})
+	local rec = P.Rec
+	SM.Compile(rec)
+	if P.Got then
+		App.SRSavedSig = nil
+		SR.Write()
+		App.Flash("Saved " .. U.Plural(P.Got, "spot") .. (P.Used and (", and worked out " .. P.Used .. " more. The guide saves the exact ones as you place them.") or ""), T.Good)
+	end
+	if not App.Visible then App.SetVisible(true) end
+	if P.Back then SM.Open(rec) end
+end
+
+-- ---------- with the guide ----------
+function SM.OnPicture(rec, id)
+	for _, p in ipairs(rec.Made.Pins) do if p.I == id then return p.X ~= nil end end
+	return false
+end
+-- the plan's picture beside the guide's card, while the step's exact spot isn't known
+function SM.GuideMini(st)
+	local C = GD.C
+	if SM.MiniF then pcall(function() SM.MiniF:Destroy() end) SM.MiniF = nil end
+	if not (C and st and st.K == "place" and st.Pin and not GD.Edit and GD.Rec.Made) then return end
+	if st.Pos and not st.About then return end
+	local cam = workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	local x = C.At and C.At.X or vp.X - 362
+	local left = x >= 200
+	local w = math.min(280, left and x - 30 or vp.X - x - 344 - 30)
+	if w < 120 then return end
+	local f = U.Frame({ Parent = C.Card, Name = "Mini", BackgroundColor3 = T.Card, BackgroundTransparency = 0.04, AnchorPoint = Vector2.new(left and 1 or 0, 0), Position = UDim2.new(left and 0 or 1, left and -10 or 10, 0, 0), ZIndex = 10, Active = true })
+	local pic = SM.Mini(f, GD.Rec, st.Pin, w - 16, 190)
+	if not pic then f:Destroy() return end
+	SM.MiniF = f
+	U.Corner(12).Parent = f
+	U.Stroke(0.88).Parent = f
+	pic.Position = UDim2.fromOffset(8, 28)
+	local pw, ph = pic.Size.X.Offset, pic.Size.Y.Offset
+	U.Text({ Parent = f, Text = "On your plan", Font = T.Bold, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(10, 6), Size = UDim2.new(1, -20, 0, 18) })
+	f.Size = UDim2.fromOffset(math.max(pw + 16, 110), ph + 36)
+end
+-- a tower you placed belongs to this step: keep where it stands
+function SM.Placed(ref, e)
+	local rec = GD.Rec
+	local s = rec and rec.Made and rec.Steps[ref]
+	if not (s and s.Pin) or s.Pos and not s.About then return end
+	if GD.Known[tostring(e.Hash)] then return end   -- it stood there before the guide started: which one it is, is only a guess
+	local k = AR.Known[e.M]
+	local v = k and (typeof(k.Raw) == "CFrame" and k.Raw.Position or typeof(k.Raw) == "Vector3" and k.Raw or k.PlacePos) or AR.Ground(e.M) or D.Pivot(e.M)
+	if typeof(v) ~= "Vector3" then return end
+	local n = #rec.Steps
+	local more = SM.Learn(rec, s.Pin, v)
+	if not more then return end
+	GD.Loose[ref] = nil
+	-- (its steps came out differently now, like a targeting choice the game only just told: start over with those)
+	if #rec.Steps ~= n then task.defer(function() if GD.On and GD.Rec == rec then GD.Start(rec, GD.Title) end end) return end
+	for _, st in ipairs(GD.Steps) do
+		if st.K == "place" then
+			local x = rec.Steps[st.Ref]
+			local p = x.Pos and AR.Dec(x.Pos)
+			st.Pos, st.About = typeof(p) == "CFrame" and p.Position or p, x.About
+		end
+	end
+	GD.MarkSig = nil
+	GD.Save()
+	if not GD.LearnTold then
+		GD.LearnTold = true
+		App.Flash("Saved where you placed it. Next time the guide shows the exact spot.", T.Good)
+	end
+	if more > 0 then App.Flash("Wspr worked out where the other " .. (more == 1 and "tower goes" or more .. " towers go") .. " from your plan. They're marked on the map.", T.Good) end
+end
+end
+
+--// ==========================================================
 --// UNLOAD + BOOT
 --// ==========================================================
 G.Wspr = {
@@ -22208,6 +24734,7 @@ G.Wspr = {
 		pcall(App.Unfocus)
 		pcall(GD.Stop, true)
 		pcall(GD.Flush)
+		pcall(App.Maker.Quit)
 		pcall(AB.PickStop)
 		pcall(App.Planner.W.Close, true)
 		pcall(App.Planner.Close, true)

@@ -27,7 +27,7 @@ The sidebar has five entries. The pages that belong together are **tabs** of one
   - **Abilities**: every ability your towers have, which ones Wspr uses for you, and what the aimed ones go for (biggest crowd, first, last, strongest, closest or your own spot).
   - **Targeting**: pick what each kind of tower goes for, or one tower on its own, and Wspr sets it when you place it.
 - **Strategy**
-  - **Strategies** (beta): record a match (every place, upgrade, targeting change, ability, sell, skip vote and game speed change, with its wave and cash), follow a saved strategy step by step with **Guide**, add your own notes and map drawings to its steps, and share strategies with friends as a code. Every move is yours, unless you switch on **Auto upgrade** on the guide card: then you place the towers, and Wspr buys their levels and sets their targeting.
+  - **Strategies** (beta): record a match (every place, upgrade, targeting change, ability, sell, skip vote and game speed change, with its wave and cash), make one from a plan with **Add strategy** (type the steps, click where the towers go), follow a saved strategy step by step with **Guide**, add your own notes and map drawings to its steps, and share strategies with friends as a code. Every move is yours, unless you switch on **Auto upgrade** on the guide card: then you place the towers, and Wspr buys their levels and sets their targeting.
   - **Planner** (beta): plan a strategy on a picture of the map from above, alone or for a team of 2 to 4. Draw areas, place tower pictures, add arrows, text and icons, write the strategy as text wave by wave, and share the plan as a code or a screenshot. In a match you can also draw on the real map. It only draws: nothing is sent to the game.
   - **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to follow it again with Guide.
 - **Match**
@@ -62,6 +62,27 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.25.0
+Make a strategy from your plan.
+
+**New**
+- **Add strategy** (Strategy > Strategies). Pick one of your plans: its towers become spots you can click, and what you wrote in it becomes the first steps. It works in the lobby too. A plan's **•••** has it as well: "Make a strategy from it".
+- **Type the steps the way you'd say them:** "place farm 2", "upgrade it to 2-1", "wave 8: hangar, target it strongest, then skip". While you type, Wspr shows how it reads the step and where that tower is on the map. If something is unclear it asks, with buttons to answer.
+- **Or click.** Click a tower on the map to place it, then pick its level, targeting, ability or Sell. Clicking a tower while you type puts its name in.
+- **Buttons for likely next steps**, so you can make most of a strategy without typing.
+- **Play it** shows the strategy on the map, step by step, before you use it.
+- **Edit as text:** all steps as one text, to change or to paste a whole list. Lines Wspr doesn't know are kept as notes.
+- Click a step to add new ones after it, move it up or down, or delete it. Undo and Redo work, and everything saves by itself.
+- Wspr says so when a step can't work: a tower that isn't placed yet, a level that doesn't exist, both paths past 2.
+- **Set spots** (in a match on that map): click where the first towers go, and Wspr works out the others from your plan. Or just start the guide: it shows your plan next to the step, and saves each spot when you place the tower. The next time you see the exact spots.
+- **Edit the steps** of a recorded strategy, in a copy (**•••** on its row). The recording stays as it is.
+- Change the plan later and the strategy follows: moved and new towers are there when you open it again.
+
+**Changed**
+- Share codes carry the steps, so a friend can edit them too. If some spots aren't known yet, your friend needs 1.25.0 to open the code.
+- A recorded ability is called "uses its ability" instead of the name of the game's call.
+- The status card is hidden while you pick a spot on the map, so it isn't in the way.
 
 ### 1.24.2
 "Your spot" works, and you pick it on the map.
