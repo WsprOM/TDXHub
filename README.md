@@ -60,6 +60,23 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.33.0
+Snapping in guides is made again from scratch.
+
+**New**
+- The tower in your hand jumps onto its spot in the strategy when you bring it close (5 studs), and lets go when you move further away. You see it there before you click, with its range.
+- Hold **Alt** to place a tower freely.
+- Holding a tower that isn't the step on the card? The small circle moves to that tower's spot.
+
+**Changed**
+- Wspr now uses the game's own placing, so it works for every tower, also big ones like the Hangar. The game itself says which tower you hold and whether it fits.
+- Each kind of tower fills its spots in the strategy's order. A tower also snaps while the card waits for something else, like an upgrade.
+- It works without the remote hook.
+- The GUIDE SNAP line in Copy Report says more: what you held, how often a tower snapped, where it landed, and why if it can't snap.
+
+**Removed**
+- The old snapping from 1.31.0, which changed the call the game sends and guessed which tower you hold.
+
 ### 1.32.0
 A new circle on the guide's spots: a dark rune circle in your theme's color.
 

@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.32.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.33.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -1732,37 +1732,25 @@ function Hash.InstallSpy()
 		if G.WsprTeach or G.WsprJoinWatch then return true end   -- what the game hands back can matter (a group id)
 		return Cfg.SpyLog and string.find(string.lower(remote.Name), "place", 1, true) ~= nil
 	end
-	-- (a hook an older Wspr left behind doesn't know the guide's snapping: then this one goes on top, just for that)
-	local late = G.WsprHooked
-	if late and G.WsprSnapHook then Hash.Stats.Spy = "armed" return true end
+	if G.WsprHooked then Hash.Stats.Spy = "armed" return true end
 	if typeof(hookmetamethod) ~= "function" or typeof(getnamecallmethod) ~= "function" then
 		Hash.Stats.Spy = "unsupported"
 		return false
 	end
 	local old
-	local function send(self, method, ...)
-		local spy, watched = G.WsprSpy, G.WsprWatch
-		if not late and spy and watched and watched(self) then
-			if method == "InvokeServer" and G.WsprCapture and G.WsprCapture(self) then
-				local args = table.pack(...)
-				local res = table.pack(old(self, ...))
-				task.spawn(spy, self, method, args, res)
-				return table.unpack(res, 1, res.n)
-			end
-			task.spawn(spy, self, method, table.pack(...))
-		end
-		return old(self, ...)
-	end
 	local function handler(self, ...)
 		local method = getnamecallmethod()
 		if (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance" then
-			-- a guide is on: a tower placed near its spot goes exactly there (GD.SnapCall)
-			local snap = G.WsprSnap
-			if snap then
-				local ok, args = pcall(snap, self, ...)
-				if ok and args then return send(self, method, table.unpack(args, 1, args.n)) end
+			local spy, watched = G.WsprSpy, G.WsprWatch
+			if spy and watched and watched(self) then
+				if method == "InvokeServer" and G.WsprCapture and G.WsprCapture(self) then
+					local args = table.pack(...)
+					local res = table.pack(old(self, ...))
+					task.spawn(spy, self, method, args, res)
+					return table.unpack(res, 1, res.n)
+				end
+				task.spawn(spy, self, method, table.pack(...))
 			end
-			return send(self, method, ...)
 		end
 		return old(self, ...)
 	end
@@ -1770,11 +1758,8 @@ function Hash.InstallSpy()
 		old = hookmetamethod(game, "__namecall", typeof(newcclosure) == "function" and newcclosure(handler) or handler)
 	end)
 	if ok then
-		G.WsprHooked, G.WsprSnapHook = true, true
+		G.WsprHooked = true
 		Hash.Stats.Spy = "armed"
-	elseif late then
-		Hash.Stats.Spy = "armed"
-		return true
 	else
 		Hash.Stats.Spy = "failed"
 		Con.Log("WARN", "remote hook failed: " .. tostring(err))
@@ -2249,13 +2234,12 @@ end
 function AR.OwnDone(args)
 	for i = #AR.Own, 1, -1 do if AR.Own[i].A == args then table.remove(AR.Own, i) end end
 end
--- (peek: only look, it stays marked)
-function AR.IsOwn(remote, args, peek)
+function AR.IsOwn(remote, args)
 	for k, own in ipairs(AR.Own) do
 		if own.R == remote then
 			local same = true
 			for i = 1, math.min(tonumber(own.A.n) or 4, 4) do same = same and own.A[i] == args[i] end
-			if same then if not peek then table.remove(AR.Own, k) end return true end
+			if same then table.remove(AR.Own, k) return true end
 		end
 	end
 	return false
@@ -12404,9 +12388,8 @@ do
 		App.EQStatus = U.Text({ Parent = rs, Text = "", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
 	end
 	App.OptionSwitch(saved, "Auto upgrade in guides", "You place the towers, Wspr buys their levels and sets their targeting, in the strategy's order. Also on the guide's card.", "GuideAuto", 1)
-	App.OptionSwitch(saved, "Snap towers into place", typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function"
-		and "In a guide, a tower you place near its spot goes exactly where the strategy has it. Only to that strategy's spots, and only the tower that belongs there."
-		or "Your executor can't do this one: Wspr has no way to correct where you place there. Place your towers on the ring by hand.", "GuideSnap", 1, function() if GD.On then GD.SnapLook() GD.Refresh() end end)
+	App.OptionSwitch(saved, "Snap towers into place", "In a guide, the tower in your hand jumps onto its spot in the strategy when you bring it close." .. (S.UserInputService.KeyboardEnabled and " Hold Alt to place it freely." or " Move further away to place it somewhere else."),
+		"GuideSnap", 1, function() if GD.On then GD.SnapLook() GD.Refresh() end end)
 	App.SRSaved = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.SRSaved
 	App.ListTools("Strategy", stools, App.SRSaved)
@@ -14655,7 +14638,6 @@ function W.Unbind() if W.Bound then W.Bound = nil pcall(function() S.RunService:
 function W.Frame()
 	if not Live.Alive then return end
 	if AB.Pick then U.Safe("pick a spot", AB.PickFrame) end
-	if GD.Held then pcall(GD.HeldPut) end   -- right after the game moved the tower in your hand
 	for i = 1, 2 do
 		local ok, err = true, nil
 		if i == 2 then ok, err = pcall(W.Project) elseif W.Up() then ok, err = pcall(W.Step) end
@@ -14828,7 +14810,7 @@ do
 	-- the guide's spot (GD.NewSeal makes one): a pattern lying on the ground, put together from small pictures that move.
 	-- Every one of them is worked out here from the camera's numbers, without asking Roblox for each point.
 	-- a: how far it has turned, w: the wave's way from 0 to 1, big: larger than normal while it lands, grow: how far
-	-- the blades are out, lock: 1 = closed, a tower snaps here
+	-- the blades are out, lock: 1 = closed, a tower snapped onto it
 	PUT.seal = function(t)
 		local cx, cy, cz = see(t.P)
 		local R = t.R
@@ -19738,7 +19720,6 @@ function GD.Start(rec, title)
 	pcall(Reg.Rebuild)
 	for _, e in ipairs(Reg.List) do if e.Mine and e.Hash ~= nil then GD.Known[tostring(e.Hash)] = true end end
 	GD.On = true
-	GD.SnapOn()
 	GD.BuildUI()
 	-- started partway through: the towers you already have count as their place steps, and every step they
 	-- already did (levels reached) is passed
@@ -19819,7 +19800,7 @@ end
 function GD.Stop(quiet)
 	if GD.Edit then GD.SetEdit(false, true) end
 	GD.On = false
-	GD.SnapOff()
+	GD.SnapOut()
 	if GD.ClearMarks then GD.ClearMarks() end
 	GD.DropRings()
 	if GD.Conn then Live.Drop(GD.Conn) GD.Conn = nil end
@@ -20282,280 +20263,180 @@ function GD.SetSign(N, d)
 	N.Track.Visible, N.Track.Size, N.Cost.Size = d.Cost ~= nil, UDim2.new(1, -70 - cw - 8, 0, 4), UDim2.fromOffset(cw, 12)
 	N.F.Size = UDim2.fromOffset(N.W, N.H)
 end
--- ---------- snapping: a tower you place near its spot goes exactly where the strategy has it ----------
--- Only ever to a spot of this strategy, only the tower that belongs there, and only while that spot still needs it. The
--- game sends "place this tower here"; Wspr's hook puts the strategy's own spot in that call (GD.SnapCall). Before that,
--- the circle closes when your mouse is near enough, and the tower in your hand goes there too when Wspr has found it.
-GD.SNAP = 5         -- studs: this near to the next spot of that tower
-GD.SNAP_LATER = 2.6 -- the same for its spots after that one, right on the mark
-GD.SNAP_ABOUT = 3   -- and for one worked out from a plan: that can be a bit off, so there's room to place it beside it
-GD.SnapAt, GD.SnapIs, GD.HeldList = {}, setmetatable({}, { __mode = "k" }), {}
-function GD.CanSnap() return Cfg.GuideSnap ~= false and G.WsprSnapHook == true and G.WsprSnap ~= nil end
--- exactly where the call has to say. A recorded spot is that already; one from a plan gets the game's own ground height
-function GD.SnapSpot(st)
-	if not (GD.Rec and GD.Rec.Made) then return st.Pos end
-	local k = st.SnapFrom
-	if k ~= st.Pos or not st.SnapP then st.SnapFrom, st.SnapP = st.Pos, AR.Spot({ Pos = st.Pos }) or st.Pos end
-	return st.SnapP
+-- ---------- snapping: the tower in your hand jumps onto its spot in the strategy ----------
+-- While you hold a tower, the game calls one function of its own every frame: Placement.Run(time, where you point, which
+-- tower). Wspr stands in front of it and hands over the strategy's spot when you point near that. So the tower you see,
+-- its range, the game's own check and your click all use the spot, and the game says itself which tower you hold.
+-- Each kind of tower has one spot at a time: the step on the card, else the first one that still needs its tower. The
+-- game's own function goes back as soon as there's nothing to snap to
+GD.SNAP_IN, GD.SNAP_OUT = 5, 6.5   -- studs: this near it jumps onto the spot, this far away it lets go
+GD.SnapAt, GD.Snap = {}, { N = 0, Hit = 0, Off = 0, Calls = 0, At = -math.huge, Held = -math.huge, Tried = -math.huge }
+-- the spot the tower in your hand sits on right now
+function GD.SnapNow()
+	local Z = GD.Snap
+	return Z.On and os.clock() - Z.At < 0.15 and Z.On or nil
 end
--- four times a second: the strategy's spots a tower can snap to now
-function GD.SnapLook()
-	GD.SnapAfter()
-	local list, was, first = {}, {}, {}
-	if not GD.On or GD.Paused or GD.Finished or GD.Edit or Live.Lobby or not GD.CanSnap() then GD.SnapAt = list return end
-	for _, e in ipairs(GD.SnapAt) do was[e.I] = e end
-	for i, st in ipairs(GD.Steps) do
-		if st.K == "place" and st.Pos and not st.NoSnap then
-			local h = GD.Link[st.Ref]
-			-- it needs a tower: none has it yet, or the one that had it is gone (and nobody's putting it back)
-			if (not h or GD.Missing(st.Ref, h) == true) and App.IsEquipped(st.Tower) then
-				local asked, p = i == GD.I, GD.SnapSpot(st)
-				local taken = false   -- the same spot twice (placed, sold, placed again): the earlier step has it
-				for _, o in ipairs(list) do if o.Key == st.Key and GD.Dist(o.P, p) < 1.5 then taken = true break end end
-				if not taken then
-					local nxt = asked or not first[st.Key] and GD.Settled[i] ~= "skipped"
-					local e = { I = i, St = st, Key = st.Key, P = p, Asked = asked, R = not nxt and GD.SNAP_LATER or st.About and GD.SNAP_ABOUT or GD.SNAP }
-					if nxt then first[st.Key] = true end
-					-- the game's own check says whether a tower fits there (asked for the ones that matter now)
-					if asked or GD.Lock and GD.Lock.I == i or was[i] and was[i].Near then
-						e.Ok = AR.SpotOk({ PlaceName = st.Tower }, p)
-						e.No = e.Ok == false and (was[i] and was[i].No or os.clock()) or nil
-						e.Can = AR.CanPlace(st.Tower) == true   -- the cash for it, and no limit in the way
-					end
-					table.insert(list, e)
-				end
-			end
-		end
-	end
-	GD.SnapAt = list
+-- the spot that waits for the tower in your hand
+function GD.SnapHeld()
+	local Z = GD.Snap
+	return os.clock() - Z.Held < 0.3 and GD.SnapAt[Z.Key] or nil
 end
--- this step's own spot, when a tower can snap to it
+-- this step's spot, when its tower snaps there
 function GD.SnapMine(st)
-	for _, e in ipairs(GD.SnapAt) do if e.St == st then return e end end
+	local e = GD.Snap.Ours and GD.SnapAt[st.Key]
+	return e and e.St == st and e or nil
 end
--- the spot a tower of this kind goes to when it's placed at p, or nil
-function GD.SnapTo(p, key)
-	local best, bd
-	for _, e in ipairs(GD.SnapAt) do
-		if e.Key == key and e.Ok ~= false then
-			local x, z = p.X - e.P.X, p.Z - e.P.Z
-			local d = math.sqrt(x * x + z * z)
-			-- the step on the card goes first, unless the tower is right on another one's mark
-			if d < e.R and math.abs(p.Y - e.P.Y) < 12 then
-				local by = e.Asked and d - 2 or d
-				if not bd or by < bd then best, bd = e, by end
+-- where the tower goes when you point at p, or nil: right there. This runs inside the game's own frame, so it only
+-- counts: nothing in here asks the game something or waits
+function GD.SnapTo(p, name)
+	local Z, now = GD.Snap, os.clock()
+	if Z.Name ~= name then Z.Name, Z.Key = name, AR.Key(name) end
+	Z.Held = now
+	local e = GD.SnapAt[Z.Key]
+	local was = Z.On == e and now - Z.At < 0.3
+	Z.On = nil
+	if not (e and e.P) then return nil end
+	local x, z = p.X - e.P.X, p.Z - e.P.Z
+	-- (a bit more room to stay than to get in, so it doesn't flicker at the edge)
+	if math.sqrt(x * x + z * z) >= (was and GD.SNAP_OUT or GD.SNAP_IN) or math.abs(p.Y - e.P.Y) >= 12 then Z.Was = nil return nil end
+	if e.Ok == false then return nil end
+	local keys = S.UserInputService
+	if keys:IsKeyDown(Enum.KeyCode.LeftAlt) or keys:IsKeyDown(Enum.KeyCode.RightAlt) then Z.Was = nil return nil end
+	if not was then Z.N, Z.Was, Z.Link = Z.N + 1, e, GD.Link[e.St.Ref] end
+	Z.On, Z.At = e, now
+	return e.P
+end
+-- the game's call: which of its values is the place (the first position), and what it has to be. nil: leave it alone
+function GD.SnapArgs(...)
+	local Z, at, name = GD.Snap, nil, nil
+	Z.Calls += 1
+	for i = 1, math.min(select("#", ...), 8) do
+		local v = select(i, ...)
+		if not at and typeof(v) == "Vector3" then at = i elseif not name and type(v) == "string" then name = i end
+	end
+	if not Z.Args then
+		local t = {}
+		for i = 1, select("#", ...) do t[i] = typeof((select(i, ...))) end
+		Z.Args = table.concat(t, ", ")
+	end
+	if not (at and name) then return nil end
+	local p = GD.SnapTo((select(at, ...)), (select(name, ...)))
+	if p then return at, p end
+	return nil
+end
+-- the game's module, looked up in a thread of its own because that can take a moment
+function GD.SnapFind()
+	local Z = GD.Snap
+	if Z.Busy or os.clock() - Z.Tried < 5 then return end
+	Z.Busy, Z.Tried = true, os.clock()
+	task.spawn(function()
+		local c = LP:FindFirstChildOfClass("PlayerScripts")
+		c = c and c:FindFirstChild("Client")
+		local m = c and c:FindFirstChild("UserInputHandler")
+		m = m and m:FindFirstChild("Placement") or c and c:FindFirstChild("Placement", true)
+		local ok, mod = false, nil
+		if m then ok, mod = Hash.Require(m) end
+		if ok and type(mod) == "table" and type(mod.Run) == "function" then
+			Z.Mod, Z.Why = mod, nil
+		elseif not m then
+			Z.Why = "the game's placing wasn't found"
+		elseif not ok then
+			Z.Why = "the game's placing can't be read: " .. tostring(mod)
+		else
+			local has = {}   -- the game changed: what's in there now
+			if type(mod) == "table" then for k, v in pairs(mod) do if #has < 12 then table.insert(has, tostring(k) .. ":" .. type(v)) end end end
+			Z.Why = "the game's placing works another way now (" .. table.concat(has, " ") .. ")"
+		end
+		Z.Busy = false
+	end)
+end
+function GD.SnapIn()
+	local Z = GD.Snap
+	if Z.Ours then return end
+	if not Z.Mod then GD.SnapFind() return end
+	local real = Z.Mod.Run
+	local function ours(...)
+		if Live.Alive and next(GD.SnapAt) ~= nil then
+			local ok, i, p = pcall(GD.SnapArgs, ...)
+			if not ok then
+				Z.Why = tostring(i)
+			elseif i then
+				local args = table.pack(...)
+				args[i] = p
+				return real(table.unpack(args, 1, args.n))
 			end
 		end
+		return real(...)
 	end
-	return best
+	local ok, why = pcall(function() Z.Mod.Run = ours end)
+	if ok and Z.Mod.Run == ours then Z.Real, Z.Ours, Z.Why = real, ours, nil else Z.Why = "the game's placing can't be changed: " .. tostring(why) end
 end
--- in the game's own call, right before it's sent. nil: it goes out as it is. (Nothing in here may call a method with ":",
--- the hook around it would lose track of which method the game called)
-function GD.SnapCall(remote, ...)
-	if #GD.SnapAt == 0 then return nil end
-	local is = GD.SnapIs[remote]
-	if is == nil then
-		is = string.find(string.lower(remote.Name), "place", 1, true) ~= nil
-		GD.SnapIs[remote] = is
-	end
-	if not is then return nil end
-	local args = table.pack(...)
-	local name, at
-	for i = 1, args.n do
-		local t = typeof(args[i])
-		if not name and t == "string" then name = i
-		elseif not at and (t == "Vector3" or t == "CFrame") then at = i end
-	end
-	-- (auto-replace puts a tower back where it stood)
-	if not (name and at) or AR.IsOwn(remote, args, true) then return nil end
-	local v = args[at]
-	local cf = typeof(v) == "CFrame"
-	local p = cf and v.Position or v
-	local e = GD.SnapTo(p, AR.Key(args[name]))
-	if not e then return nil end
-	args[at] = cf and v + (e.P - p) or e.P
-	local x, z = p.X - e.P.X, p.Z - e.P.Z
-	GD.SnapSent = { E = e, T = os.clock(), D = math.sqrt(x * x + z * z), H = GD.Link[e.St.Ref], Can = e.Can }
-	return args
-end
--- did it land? If the game didn't take the exact spot, that one is yours to place by hand
-function GD.SnapAfter()
-	local s = GD.SnapSent
-	if not s then return end
-	local st = s.E.St
-	local h = GD.Link[st.Ref]
-	if h and h ~= s.H and GD.ByHash[h] then
-		GD.SnapSent, GD.SnapN = nil, (GD.SnapN or 0) + 1
-		GD.SnapLast = string.format("%s moved %.1f studs, landed", tostring(st.Tower), s.D)
-		Con.Log("INFO", string.format("guide: %s snapped to its spot (%.1f studs), step %d", tostring(st.Tower), s.D, s.E.I))
-		if s.D >= 0.5 and not GD.SnapTold then
-			GD.SnapTold = true
-			App.Flash("Snapped to the strategy's exact spot. You can switch that off on the Strategies page.", T.Good)
-		end
-	elseif os.clock() - s.T > 3 then
-		GD.SnapSent = nil
-		-- (no cash, or the game's limit: that has nothing to do with the spot)
-		if not (GD.Steps[s.E.I] == st and s.Can ~= false and AR.CanPlace(st.Tower)) then return end
-		GD.SnapNo, st.SnapBad = (GD.SnapNo or 0) + 1, (st.SnapBad or 0) + 1
-		GD.SnapLast = string.format("%s moved %.1f studs, the game didn't place it", tostring(st.Tower), s.D)
-		-- the game itself says the spot is fine: it may have been something else, so once more
-		if s.E.Ok == true and st.SnapBad < 2 then return end
-		st.NoSnap = true
-		Con.Log("WARN", "guide: the game didn't take the exact spot of " .. tostring(st.Tower) .. " (step " .. s.E.I .. "), no snapping there")
-		App.Flash("The game didn't take the exact spot for " .. tostring(st.Tower) .. ". Place it where it fits, it won't snap there now.", T.Warn)
+-- the game gets its own function back. (If another script went in front of it after Wspr, Wspr's stays and does nothing)
+function GD.SnapOut()
+	local Z = GD.Snap
+	GD.SnapAt, Z.On, Z.Was = {}, nil, nil
+	if Z.Ours and Z.Mod.Run == Z.Ours then
+		pcall(function() Z.Mod.Run = Z.Real end)
+		if Z.Mod.Run == Z.Real then Z.Ours, Z.Real = nil, nil end
 	end
 end
--- the tower in your hand: the game moves a model along with your mouse. What that one is called isn't known, so Wspr
--- tells it by what it does: new on the map, and staying under the mouse while you move it. One without a tower's name has
--- to keep up with quick moves too, an enemy you point at can't do that
-function GD.HeldKey(o)
-	local names, best = "", nil
-	for _ = 1, 3 do
-		if not o or o == workspace then break end
-		names, o = names .. " " .. AR.Key(o.Name), o.Parent
-	end
-	for _, st in ipairs(GD.Steps) do
-		if st.K == "place" and (not best or #st.Key > #best) and string.find(names, st.Key, 1, true) then best = st.Key end
-	end
-	for _, n in ipairs(AR.Loadout) do
-		local k = AR.Key(n)
-		if (not best or #k > #best) and string.find(names, k, 1, true) then best = k end
-	end
-	return best
-end
-function GD.HeldNew(o)
-	if #GD.SnapAt == 0 or o.ClassName ~= "Model" then return end
-	local L = GD.HeldList
-	table.insert(L, { M = o, At = os.clock(), N = 0, Went = 0, Own = 0, Fast = 0, Key = GD.HeldKey(o) })
-	if #L > 40 then table.remove(L, 1) end
-end
-function GD.HeldDrop()
-	GD.Held = nil
-	if GD.HeldMove then Live.Drop(GD.HeldMove) GD.HeldMove = nil end
-end
-function GD.HeldLook(cam, m)
-	local L, now, H = GD.HeldList, os.clock(), GD.Held
-	if H and not (H.M.Parent and H.M:IsDescendantOf(workspace)) then GD.HeldDrop() H = nil end
-	local px = math.abs(cam.ViewportSize.Y / 2 / math.tan(math.rad(cam.FieldOfView / 2)))   -- one stud, one stud away
-	local moved = GD.HeldAt and (m - GD.HeldAt).Magnitude or 0
-	GD.HeldAt = m
-	local function look(x)
-		local v = cam:WorldToViewportPoint(x.M:GetPivot().Position)
-		if v.Z <= 0 then return false end
-		local s = Vector2.new(v.X, v.Y)
-		local own = x.S and (s - x.S).Magnitude or 0
-		x.Own, x.S = x.Own + own, s
-		if moved > 60 and own > 40 then x.Fast += 1 end
-		return (s - m).Magnitude < math.max(45, 4.5 * px / v.Z)
-	end
-	if H then
-		-- let go: it stays behind while the mouse goes on
-		if not GD.Lock then
-			if look(H) then H.Lost = nil else H.Lost = H.Lost or now end
-			if H.Lost and now - H.Lost > 0.8 then GD.HeldDrop() end
-		end
-		return
-	end
-	local found
-	for i = #L, 1, -1 do
-		local x = L[i]
-		local ok, near = pcall(function() return x.M:IsDescendantOf(workspace) and look(x) end)
-		if ok and near then
-			x.N, x.Went, x.Seen = x.N + 1, x.Went + moved, now
-			-- (the outermost one, when it has others inside)
-			if x.N >= 5 and x.Went >= 120 and x.Own >= 60 and (x.Key or x.Fast >= 2) and (not found or found.M:IsDescendantOf(x.M)) then found = x end
-		else
-			x.N, x.Went, x.Own, x.Fast = 0, 0, 0, 0
-			if not ok or now - (x.Seen or x.At) > 2.5 then table.remove(L, i) end
-		end
-	end
-	if not found or Reg.Set[found.M] or S.Players:GetPlayerFromCharacter(found.M) or D.Size(found.M) > 250 then return end
-	GD.HeldDrop()
-	GD.Held = found
-	-- (connected only now, so it comes after the game's own that moves it)
-	GD.HeldMove = S.RunService.RenderStepped:Connect(function() if GD.Held then pcall(GD.HeldPut) end end)
-	table.insert(Live.Conns, GD.HeldMove)
-	if not GD.HeldName then
-		GD.HeldName = found.M:GetFullName()
-		Con.Log("INFO", "guide: the tower in your hand is " .. GD.HeldName)
+-- where it landed, for Copy report
+function GD.SnapDone()
+	local Z = GD.Snap
+	local e = Z.Was
+	if not e then return end
+	local h = GD.Link[e.St.Ref]
+	if h and h ~= Z.Link and GD.ByHash[h] then
+		local p = D.Pivot(GD.ByHash[h].M)
+		local d = p and GD.Dist(p, e.P) or 0
+		Z.Was = nil
+		if d <= 0.5 then Z.Hit += 1 else Z.Off += 1 end
+		Z.Last = string.format("%s, step %d, %.2f studs from the spot", tostring(e.St.Tower), e.I, d)
+		Con.Log("INFO", "guide: snapped " .. Z.Last)
+	elseif os.clock() - Z.At > 4 then
+		Z.Was = nil   -- you put the tower away
 	end
 end
--- on its spot while the circle is closed; the game puts it back under the mouse by itself when you move away
-function GD.HeldPut()
-	local H, e = GD.Held, GD.Lock
-	if not H then return end
-	local cf = H.M:GetPivot()
-	local mine = H.Set and (cf.Position - H.Set).Magnitude < 0.01
-	if not e then
-		if mine and H.Was then H.M:PivotTo(H.Was) end
-		H.Set, H.Was = nil, nil
-		return
-	end
-	if mine and H.For == e.I then return end
-	if not mine then H.Was = cf end
-	local at = H.Was + Vector3.new(e.P.X - H.Was.Position.X, 0, e.P.Z - H.Was.Position.Z)
-	H.M:PivotTo(at)
-	H.Set, H.For = at.Position, e.I
-end
--- every frame: is the mouse near enough to one of the strategy's spots. The ground is taken as high as that spot
-function GD.SnapFrame(C, cam, dt)
-	GD.SnapT = (GD.SnapT or 0) + dt
-	if #GD.SnapAt == 0 or App.Visible then
-		GD.Lock = nil
-	elseif GD.SnapT >= 1 / 31 then
-		local m = S.UserInputService:GetMouseLocation()
-		GD.SnapT = 0
-		GD.HeldT = (GD.HeldT or 0) + 1
-		if GD.HeldT % 2 == 0 then pcall(GD.HeldLook, cam, m) end
-		local best, over
-		for _, b in ipairs(C.Boxes or {}) do if m.X > b[1] and m.X < b[3] and m.Y > b[2] and m.Y < b[4] then over = true end end
-		if not over and (GD.Held or not GD.HeldName) then   -- (once Wspr knows what you hold: only while you hold it)
-			local ray = cam:ViewportPointToRay(m.X, m.Y)
-			local o, d = ray.Origin, ray.Direction
-			local bd
-			local H = GD.Held
-			for _, e in ipairs(GD.SnapAt) do
-				local t = d.Y < -0.02 and (e.P.Y - o.Y) / d.Y or -1
-				e.Near = false
-				if t > 0 then
-					local x, z = o.X + d.X * t - e.P.X, o.Z + d.Z * t - e.P.Z
-					local n = math.sqrt(x * x + z * z)
-					e.Near = n < 12
-					-- (a bit more room to stay than to get in, so it doesn't flicker at the edge)
-					-- (another tower in your hand doesn't snap here. Not known which one it is: only for the step on the card)
-					local mine = not H or H.Key == e.Key or not H.Key and e.Asked
-					if mine and e.Ok ~= false and n < e.R + (GD.Lock and GD.Lock.I == e.I and 0.4 or 0) then
-						local by = e.Asked and n - 2 or n
-						if not bd or by < bd then best, bd = e, by end
-					end
+-- four times a second: which spots a tower can snap to now
+function GD.SnapLook()
+	local Z, at = GD.Snap, {}
+	GD.SnapDone()
+	if GD.On and Cfg.GuideSnap ~= false and not (GD.Paused or GD.Finished or GD.Edit or Live.Lobby) then
+		for i, st in ipairs(GD.Steps) do
+			if st.K == "place" and st.Pos and (i == GD.I or not at[st.Key] and GD.Settled[i] ~= "skipped") then
+				local h = GD.Link[st.Ref]
+				-- it needs a tower: none has it yet, or the one that had it is gone (and nobody's putting it back)
+				if not h or GD.Missing(st.Ref, h) == true then
+					local o = GD.SnapAt[st.Key]
+					if not (o and o.St == st) then o = { St = st } end
+					o.I = i
+					at[st.Key] = o
 				end
 			end
 		end
-		GD.Lock = best
 	end
-	if GD.Held and not pcall(GD.HeldPut) then GD.HeldDrop() end
-end
--- the hook only looks at the game's calls while a guide is on
-function GD.SnapOn()
-	GD.SnapAt, GD.SnapSent, GD.Lock, GD.Held, GD.HeldList, GD.HeldAt = {}, nil, nil, nil, {}, nil
-	G.WsprSnap = GD.SnapCall
-	GD.HeldConn = workspace.DescendantAdded:Connect(GD.HeldNew)
-	table.insert(Live.Conns, GD.HeldConn)
-end
-function GD.SnapOff()
-	GD.Lock = nil
-	pcall(GD.HeldPut)
-	GD.HeldDrop()
-	GD.SnapAt, GD.SnapSent, GD.HeldList = {}, nil, {}
-	G.WsprSnap = nil
-	if GD.HeldConn then Live.Drop(GD.HeldConn) GD.HeldConn = nil end
+	for key, e in pairs(at) do
+		local held = key == Z.Key and os.clock() - Z.Held < 0.5
+		if e.From ~= e.St.Pos or held then e.From, e.P = e.St.Pos, AR.Spot({ Pos = e.St.Pos }) end
+		if held or e.I == GD.I then   -- the game's own check says whether it fits there
+			e.Ok = AR.SpotOk({ PlaceName = e.St.Tower }, e.P)
+			e.No = e.Ok == false and (e.No or os.clock()) or nil
+		end
+	end
+	if not GD.On or next(at) == nil then GD.SnapOut() return end
+	GD.SnapAt = at
+	GD.SnapIn()
+	if not Z.Told and GD.SnapNow() then
+		Z.Told = true
+		App.Flash("Snapped onto the strategy's spot. " .. (S.UserInputService.KeyboardEnabled and "Hold Alt" or "Move away from it") .. " to place a tower somewhere else.", T.Good)
+	end
 end
 function GD.SnapReport()
-	local n, no = #GD.SnapAt, 0
-	for _, e in ipairs(GD.SnapAt) do if e.Ok == false then no += 1 end end
-	local now = GD.SnapAt[1] and GD.SnapAt[1].Asked and tostring(GD.SnapAt[1].Ok) or "-"
-	return string.format("GUIDE SNAP  on=%s  hook=%s  spots=%d (%d blocked)  the step's spot fits=%s  snapped=%d  refused=%d  last=%s  in your hand=%s", tostring(Cfg.GuideSnap ~= false), tostring(G.WsprSnapHook == true),
-		n, no, now, GD.SnapN or 0, GD.SnapNo or 0, GD.SnapLast or "none", GD.HeldName or "not seen")
+	local Z, names = GD.Snap, {}
+	for _, e in pairs(GD.SnapAt) do table.insert(names, tostring(e.St.Tower) .. " step " .. tostring(e.I) .. (e.Ok == false and " blocked" or "")) end
+	table.sort(names)
+	return string.format("GUIDE SNAP  on=%s  in the game=%s  waiting for: %s  you held: %s  game calls=%d (%s)  snapped=%d  landed on it=%d  beside it=%d  last: %s%s", tostring(Cfg.GuideSnap ~= false), tostring(Z.Ours ~= nil),
+		#names > 0 and table.concat(names, ", ") or "nothing", tostring(Z.Name or "nothing yet"), Z.Calls, Z.Args or "none yet", Z.N, Z.Hit, Z.Off, Z.Last or "none", Z.Why and ("  problem: " .. Z.Why) or "")
 end
 -- the pattern on the ground (App.Planner.W draws it, see PUT.seal): a dark ring with thorns, bright arcs that light up
 -- with your cash, four stars and four spears; inside it blades and horns around a dark core with runes. All of it in the
@@ -20654,7 +20535,7 @@ function GD.NewSeal(parent, small)
 	if id then fill(id) end
 	return App.Planner.W.Seal(t)
 end
--- col: the theme's colour. lock: a tower snaps here, all of it lights up
+-- col: the theme's colour. lock: a tower snapped onto it, all of it lights up
 function GD.PaintSeal(t, col, lock)
 	if t.Col == col and t.LkCol == lock then return end
 	t.Col, t.LkCol = col, lock
@@ -20685,7 +20566,7 @@ function GD.CashSeal(t, frac)
 	GD.LightSeal(t)
 end
 -- every frame. pos nil: nothing to show now. fast: you can do the step. key: another one means a new spot, and the
--- pattern lands on it. lock: a tower snaps to it now, so it closes. With the animations off it lies still
+-- pattern lands on it. lock: a tower snapped onto it, so it closes. With the animations off it lies still
 function GD.TurnSeal(t, pos, r, dt, fast, key, lock)
 	local W, still = App.Planner.W, Cfg.Motion == false
 	local new = (pos == nil) ~= t.Off or pos and (t.P ~= pos or t.R ~= r) or t.Moves == still
@@ -21049,7 +20930,8 @@ function GD.BuildUI()
 			end
 			ok, err = pcall(GD.SnapLook)
 			if not ok and GD.Err ~= err then
-				GD.Err, GD.SnapAt = err, {}
+				GD.Err = err
+				GD.SnapOut()
 				Con.Log("WARN", "guide snapping: " .. tostring(err))
 			end
 		end
@@ -21099,9 +20981,9 @@ function GD.Detail(st)
 		if not st.Limit and st.Pin and not st.Pos then return App.Maker.OnPicture(GD.Rec, st.Pin) and "Place it where your plan shows it. Wspr remembers the spot." or "Place it where you want it. Wspr remembers the spot." end
 		local e = not st.Limit and GD.SnapMine(st)
 		if e and e.No and os.clock() - e.No > 1.5 then return st.About and "It doesn't fit exactly where your plan has it. Place it as close as you can." or "Something is on the exact spot. Place it as close as you can." end
-		if e and st.About then return "Click near the ring: it snaps to where your plan has it." end
+		if e and st.About then return "Bring it near the ring: it snaps to where your plan has it." end
 		if not st.Limit and st.About then return "Place it near the glowing ring, where your plan shows it." end
-		if not st.Limit then return (e and "Click near the ring: it snaps into place." or "Place it on the glowing ring.") .. (st.Goal and " Later it goes to " .. GD.LvText(st.Goal) .. "." or "") end
+		if not st.Limit then return (e and "Bring it near the ring: it snaps into place." or "Place it on the glowing ring.") .. (st.Goal and " Later it goes to " .. GD.LvText(st.Goal) .. "." or "") end
 		return "Can't place: " .. st.Limit .. ". Skipping it in " .. math.max(0, math.ceil(GD.LIMIT_WAIT - (os.clock() - (st.LimitAt or os.clock())))) .. "s."
 	elseif st.K == "upgrade" then
 		local e = GD.Tower(st)
@@ -21305,18 +21187,19 @@ function GD.Frame(C, t, dt)
 	GD.LiftSpots(C.Main, dt)
 	local M, st = C.Main, GD.Steps[GD.I]
 	local show = C.Target and M.On and not GD.Finished
-	GD.SnapFrame(C, cam, dt)
-	local lock = GD.Lock and GD.Lock.St
-	local lk = show and lock == st and lock ~= nil
-	M.Lk = lk
 	if M.BeamCol ~= M.Col or M.BeamTo ~= T.Accent then
 		M.BeamCol, M.BeamTo = M.Col, T.Accent
 		M.BeamG.Color = ColorSequence.new(M.Col, T.Accent)
 	end
-	GD.PaintSeal(M.Seal, T.Accent, lk)
-	GD.TurnSeal(M.Seal, show and C.Target + Vector3.new(0, 0.12, 0) or nil, C.TargetR or 3.5, dt, C.Ready, st, lk)
-	GD.PaintSeal(C.NextSeal, T.Accent)
-	GD.TurnSeal(C.NextSeal, GD.NextPos and not App.Planner.W.Hidden and GD.NextPos + Vector3.new(0, 0.12, 0) or nil, 1.8, dt, false, GD.NextPos, lock and lock ~= st and lock.Pos == GD.NextPos)
+	-- the big circle is the step on the card, the small one the spot after it. Holding another tower, it's that one's spot
+	local on, hold = GD.SnapNow(), GD.SnapHeld()
+	local mine = show and on ~= nil and on.St == st
+	local nx = hold and hold.St ~= st and hold.St.Pos or GD.NextPos
+	local other = on ~= nil and not mine and on.St.Pos == nx
+	GD.PaintSeal(M.Seal, T.Accent, mine)
+	GD.TurnSeal(M.Seal, show and C.Target + Vector3.new(0, 0.12, 0) or nil, C.TargetR or 3.5, dt, C.Ready, st, mine)
+	GD.PaintSeal(C.NextSeal, T.Accent, other)
+	GD.TurnSeal(C.NextSeal, nx and not App.Planner.W.Hidden and nx + Vector3.new(0, 0.12, 0) or nil, 1.8, dt, false, nx, other)
 	if Cfg.Motion ~= false then   -- the light round the sign's edge
 		M.Sign.StrokeG.Rotation = (M.Sign.StrokeG.Rotation + dt * (C.Ready and 150 or 60)) % 360
 	end
@@ -26440,7 +26323,6 @@ G.Wspr = {
 		Live.Alive = false
 		for _, c in ipairs(Live.Conns) do pcall(function() c:Disconnect() end) end
 		G.WsprSpy = nil
-		G.WsprSnap = nil
 		G.WsprCapture = nil
 		G.WsprSpeedTeach = nil
 		G.WsprAimTeach = nil
