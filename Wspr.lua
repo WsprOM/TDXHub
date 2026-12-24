@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.33.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.33.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -15813,7 +15813,8 @@ end
 -- hide every drawing on the real map, or show them again
 function W.SetHidden(v)
 	W.Hidden = v and true or false
-	if W.Screen then W.Screen.Enabled, W.Screen2.Enabled = not W.Hidden, not W.Hidden end
+	local on = not W.Hidden and not App.RbxMenu
+	if W.Screen then W.Screen.Enabled, W.Screen2.Enabled = on, on end
 end
 -- the shortcut keys (Settings > Keyboard)
 function W.KeyDraw()
@@ -18337,14 +18338,43 @@ On(S.UserInputService.InputChanged, function(input)
 		App.HudCard.Position = UDim2.fromOffset(d.Pos.X.Offset + delta.X, d.Pos.Y.Offset + delta.Y)
 	end
 end)
+-- Roblox's own menu (Escape) is open: every layer of Wspr's lies on top of that one. So all that's drawn over the match
+-- is away until the menu is gone again: the guide's pins, circles and card, drawings, the status card, the ability bar
+function App.RbxMenuLook()
+	if not Live.Alive then return end
+	local ok, open = pcall(function() return S.GuiService.MenuIsOpen end)
+	open = ok and open == true
+	if open then
+		App.RbxShut = nil
+	elseif App.RbxMenu then
+		App.RbxShut = App.RbxShut or os.clock()
+		if os.clock() - App.RbxShut < 0.35 then return end   -- (it slides away first)
+	end
+	if (App.RbxMenu or false) == open then return end
+	App.RbxMenu = open
+	local W, P = App.Planner.W, AB.Pick
+	for _, g in pairs({ GD.Gui, GD.RingGui, W.Gui, P and P.Gui }) do g.Enabled = not open end
+	W.SetHidden(W.Hidden)
+	if P and W.Screen2 then W.Screen2.Enabled = not open end
+	if open then App.ABarGui.Enabled = false end   -- (back by itself: App.ABarTick)
+	App.UpdateHud()
+end
+pcall(function()
+	On(S.GuiService.MenuOpened, function() App.RbxMenuLook() end)
+	On(S.GuiService.MenuClosed, function()
+		App.RbxMenuLook()
+		task.delay(0.4, App.RbxMenuLook)
+	end)
+end)
 function App.UpdateHud()
+	App.RbxMenuLook()   -- (twice a second, in case Roblox didn't say so)
 	if App.Minimized then pcall(App.UpdateMiniHud) end
 	local peek = App.HudPeek ~= nil and os.clock() < App.HudPeek
 	if Live.Lobby and not peek then
 		App.Hud.Enabled = false
 		return
 	end
-	local show = Cfg.StatusHud and Live.Alive and (peek or not App.Visible and not AB.Pick) and true or false   -- (picking a spot: the map stays free)
+	local show = Cfg.StatusHud and Live.Alive and (peek or not App.Visible and not AB.Pick) and not App.RbxMenu and true or false   -- (picking a spot: the map stays free)
 	App.Hud.Enabled = show
 	App.Hud.DisplayOrder = peek and 61 or 59   -- shown from Settings: over the window
 	if not show then return end
@@ -20456,7 +20486,7 @@ GD.ART = {
 GD.ArtPic = { Url = string.gsub(App.SOURCE, "Wspr%.lua$", "brand/spot1.png"), File = "Wspr/spot1.png", Wait = {} }   -- a new name for a new picture
 function GD.NewSeal(parent, small)
 	local t = { K = "seal", P = Vector3.new(0, 0, 0), R = small and 1.8 or 3.5, A = 0, W = 0, T = 0, Lock = 0, Born = 1, Grow = 1, Beat = 0, Speed = 0.6, Off = true, V = false, Small = small,
-		Mid = true, Moves = true, Least = small and 20 or 50, Way = "out", Round = {}, Bits = {}, Arcs = {}, Runes = {}, Tint = {}, All = {} }
+		Mid = true, Moves = true, Least = small and 20 or 50, Near = small and 20 or 50, Way = "out", Round = {}, Bits = {}, Arcs = {}, Runes = {}, Tint = {}, All = {} }
 	t.F = U.Frame({ Parent = parent, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = small and 1 or 2 })
 	t.MidF = U.Frame({ Parent = t.F, Size = UDim2.fromScale(1, 1), ZIndex = 5 })
 	-- tint: which colour it gets (GD.PaintSeal), tr: how see-through
@@ -20582,6 +20612,7 @@ function GD.TurnSeal(t, pos, r, dt, fast, key, lock)
 	end
 	if new then t.New, W.Stale = true, true end
 	if not pos then return end
+	t.Least = t.Near * GD.FarSize(pos)
 	if still then
 		local l = lock and 1 or 0
 		if t.Big ~= 1 or t.Lock ~= l then t.Big, t.Grow, t.Born, t.Lock, t.New, W.Stale = 1, 1, 1, l, true, true end
@@ -20645,6 +20676,15 @@ function GD.PaintMarker(M, col)
 	M.Arrow.BackgroundColor3 = col
 	M.Spark.BackgroundColor3 = col:Lerp(T.White, 0.7)
 end
+-- how big a pin is from where you look: its full size up to GD.FULL studs away, then smaller like everything else on the map
+-- (at the same size it would cover more and more of it), down to what you can still find
+GD.FULL, GD.TINY = 60, 0.3
+function GD.FarSize(p)
+	local cam = workspace.CurrentCamera
+	local d = cam and (p - cam.CFrame.Position).Magnitude or 0
+	-- (in small steps: every other size is drawn again)
+	return math.floor(math.clamp(GD.FULL / math.max(d, 1), GD.TINY, 1) * 50 + 0.5) / 50
+end
 -- per frame: place it (pos = the ground point; up = how high the sign floats above it; boxes = what covers the map: the
 -- guide's card and the plan's picture beside it, each { left, top, right, bottom })
 function GD.PlaceMarker(M, cam, pos, r, t, up, boxes)
@@ -20652,9 +20692,6 @@ function GD.PlaceMarker(M, cam, pos, r, t, up, boxes)
 	M.Root.Visible = true
 	local size, c, z = GD.Oval(cam, pos, r)
 	local vp, N = cam.ViewportSize, M.Sign
-	local k = (vp.X < 900 or vp.Y < 500) and 0.8 or 1
-	if N.Scale.Scale ~= k then N.Scale.Scale = k end
-	local w, h = N.W * k, N.H * k
 	local onScreen = size and c.X > -40 and c.X < vp.X + 40 and c.Y > -40 and c.Y < vp.Y + 40
 	local under
 	for _, b in ipairs(boxes) do if onScreen and c.X > b[1] - 4 and c.X < b[3] + 4 and c.Y > b[2] - 4 and c.Y < b[4] + 4 then under = b end end
@@ -20664,6 +20701,11 @@ function GD.PlaceMarker(M, cam, pos, r, t, up, boxes)
 		for _, f in ipairs(M.Ground) do f.Visible = onScreen end
 		M.Arrow.Visible = not onScreen
 	end
+	-- (beside the arrow it's at the edge of the screen, there it has to be readable)
+	local far = GD.FarSize(pos)
+	local k = ((vp.X < 900 or vp.Y < 500) and 0.8 or 1) * (onScreen and far or math.max(far, 0.75))
+	if N.Scale.Scale ~= k then N.Scale.Scale = k end
+	local w, h = N.W * k, N.H * k
 	if not onScreen then
 		local mid = vp / 2
 		local d, at = c - mid, nil
@@ -20695,11 +20737,11 @@ function GD.PlaceMarker(M, cam, pos, r, t, up, boxes)
 		return
 	end
 	M.Beam.Position = UDim2.fromOffset(c.X, c.Y)
-	local far = math.max(1, 2 * M.Seal.Least / size.X) / 2
-	M.Box[1], M.Box[2], M.Box[3], M.Box[4] = c.X - size.X * far, c.Y - size.Y * far, c.X + size.X * far, c.Y + size.Y * far
+	local big = math.max(1, 2 * M.Seal.Least / size.X) / 2
+	M.Box[1], M.Box[2], M.Box[3], M.Box[4] = c.X - size.X * big, c.Y - size.Y * big, c.X + size.X * big, c.Y + size.Y * big
 	-- the sign: on the light, inside the screen and beside the card
 	local top = cam:WorldToViewportPoint(pos + Vector3.new(0, up or 6, 0))
-	local y = math.floor(math.max(math.min(top.Y, c.Y - 44), h + 8))
+	local y = math.floor(math.max(math.min(top.Y, c.Y - 44 * far), h + 8))
 	local x = math.clamp(c.X, w / 2 + 8, math.max(w / 2 + 8, vp.X - w / 2 - 8))
 	for _, b in ipairs(boxes) do
 		if x + w / 2 > b[1] - 8 and x - w / 2 < b[3] + 8 and y > b[2] - 4 and y - h < b[4] + 4 then
@@ -20757,6 +20799,7 @@ function GD.BuildUI()
 	local ringGui, ringRoot = App.Planner.W.NewScreen(54)
 	ringGui.Name = "WsprRing"
 	GD.RingGui = ringGui
+	gui.Enabled, ringGui.Enabled = not App.RbxMenu, not App.RbxMenu
 	C.Main.Seal, C.NextSeal = GD.NewSeal(ringRoot), GD.NewSeal(ringRoot, true)
 	-- the card
 	local W, H = 344, GD.CARD_H
@@ -21466,10 +21509,11 @@ function GD.Spot(parent, signs, s, i, first)
 	U.Corner(4).Parent = U.Frame({ Parent = foot, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = col, BackgroundTransparency = 0.1, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(8, 6), ZIndex = 1 })
 	local pole = U.Frame({ Parent = foot, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = col, BackgroundTransparency = 0.25, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(2, stem), ZIndex = 1 })
 	U.Corner(1).Parent = pole
-	local p = U.Frame({ Parent = g, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Card, BackgroundTransparency = 0.08, Position = UDim2.new(0.5, 0, 0.5, -stem), Size = UDim2.fromOffset(w, h), ZIndex = 2 })
+	local p = U.Frame({ Parent = g, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Card, BackgroundTransparency = 0.08, Position = UDim2.new(0.5, 0, 0.5, -stem), Size = UDim2.fromOffset(w, h), ZIndex = 2 })   -- (see GD.LiftSpots)
 	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
-	local k = vp and (vp.X < 900 or vp.Y < 500) and 0.8 or 1
-	if k < 1 then U.New("UIScale", { Parent = p, Scale = k }) end
+	local base = vp and (vp.X < 900 or vp.Y < 500) and 0.8 or 1
+	local k = base * GD.FarSize(a)
+	local sc = U.New("UIScale", { Parent = p, Scale = k })
 	U.Corner(10).Parent = p
 	U.New("UIStroke", { Parent = p, Color = col, Thickness = first and 1.6 or 1.2, Transparency = first and 0.1 or 0.45 })
 	local gem = U.Frame({ Parent = p, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 18, 0.5, 0), Size = UDim2.fromOffset(25, 25), ZIndex = 3 })
@@ -21481,7 +21525,7 @@ function GD.Spot(parent, signs, s, i, first)
 	word(name, T.Bold, 12, T.Text, 36, 4, nw)
 	if gw > 0 then word(goal, T.Black, 12, T.AccentHi, 41 + nw, 4, gw) end
 	word(sub, T.Font, 10, T.Sub, 36, 19, w - 40)
-	return f, { G = g, Piece = piece, P = p, Pole = pole, Words = words, K = k, Full = w, W = w * k, H = h * k, Stem = stem, Lift = 0, To = 0 }
+	return f, { G = g, Piece = piece, P = p, Pole = pole, Words = words, At = a, Sc = sc, Base = base, Full = w, W = w * k, H = h * k, Stem = stem * k, Lift = 0, To = 0, Moved = true }
 end
 -- signs that would cover each other stand higher, like flags: the one nearest to you stays low. Worked out again only
 -- when the camera or the step changed (while the camera turns: 15 times a second); in between they glide there
@@ -21505,6 +21549,8 @@ function GD.LiftSpots(M, dt)
 			if s and s.Piece.New then GD.LiftCF = nil end   -- not in its place yet: again next time
 			if s and s.G.Visible then
 				s.X, s.Y = s.G.Position.X.Offset, s.G.Position.Y.Offset
+				local k = s.Base * GD.FarSize(s.At)
+				if s.Sc.Scale ~= k then s.Sc.Scale, s.H, s.Stem, s.Moved = k, 35 * k, 14 * k, true end
 				table.insert(list, s)
 			end
 		end
@@ -21515,7 +21561,7 @@ function GD.LiftSpots(M, dt)
 			local low, small, hit
 			for try = 1, 2 do
 				small = try == 2
-				s.W = (small and 36 or s.Full) * s.K
+				s.W = (small and 36 or s.Full) * s.Sc.Scale
 				low, hit = s.Y - s.Stem, true
 				local x1, x2 = s.X - s.W / 2 - 3, s.X + s.W / 2 + 3
 				while hit and s.Y - low < most and low - s.H > 0 do
@@ -21539,11 +21585,12 @@ function GD.LiftSpots(M, dt)
 	end
 	for _, part in pairs(GD.Spots) do
 		local s = part.S
-		if s and s.Lift ~= s.To then
+		if s and (s.Lift ~= s.To or s.Moved) then
+			s.Moved = nil
 			s.Lift += (s.To - s.Lift) * math.min(1, dt * 12)
 			if math.abs(s.To - s.Lift) < 0.6 then s.Lift = s.To end
-			local up = math.floor(s.Lift + 0.5)
-			s.P.Position, s.Pole.Size = UDim2.new(0.5, 0, 0.5, -s.Stem - up), UDim2.fromOffset(2, s.Stem + up)
+			local up = math.floor(s.Stem + s.Lift + 0.5)
+			s.P.Position, s.Pole.Size = UDim2.new(0.5, 0, 0.5, -up), UDim2.fromOffset(2, up)
 		end
 	end
 end
@@ -22996,7 +23043,7 @@ function AB.PickStart(key, o)
 	end
 	P.Gui.Parent = App.Host
 	W.Layer()
-	W.Screen2.Enabled = true   -- (also while your drawings are hidden)
+	W.Screen2.Enabled = not App.RbxMenu   -- (also while your drawings are hidden)
 	App.ABarGui.Enabled = false
 	local uis = S.UserInputService
 	-- a click goes here first, so the game doesn't pick a tower with it. If the game keeps it, the second one hears it
@@ -23690,7 +23737,7 @@ end
 function App.ABarTick(t)
 	local binds = App.ABarBinds()
 	local show = Cfg.AbilityBar and not Live.Lobby and next(binds) ~= nil
-	App.ABarGui.Enabled = show and not AB.Pick and true or false   -- (picking a spot: not in the way)
+	App.ABarGui.Enabled = show and not AB.Pick and not App.RbxMenu and true or false   -- (picking a spot: not in the way)
 	if not show then return end
 	local keys = {}
 	for k, b in pairs(binds) do table.insert(keys, k .. "=" .. b.K) end

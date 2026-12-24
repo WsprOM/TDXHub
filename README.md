@@ -60,6 +60,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.33.1
+Guide pins that stay out of the way.
+
+**Fixed**
+- The guide's pins no longer cover Roblox's Escape menu. They're away while the menu is open and come back when you close it.
+- The same goes for everything else Wspr draws over the match: the circles, the guide's card, your drawings, the status card and the ability bar. The guide keeps following your match behind the menu.
+- The pins no longer seem to grow when you move away from them. From 60 studs on, they get smaller with the distance, like everything else on the map, and so does the circle.
+
 ### 1.33.0
 Snapping in guides is made again from scratch.
 
