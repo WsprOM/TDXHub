@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.31.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.32.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -897,13 +897,9 @@ function App.AssetFn()
 	local f = G.getsynasset
 	return typeof(f) == "function" and f or nil
 end
--- Wspr's emblem (brand/logo128.png on GitHub, downloaded once like the tower pictures): a content id, or nil
--- for now and cb(id) once it's there. Needs the same executor functions as the pictures, not the setting
-App.LOGO_URL = "https://raw.githubusercontent.com/" .. REPO .. "/main/brand/logo128.png"
-App.LOGO_FILE = "Wspr/logo1.png"   -- bump the number when the logo changes
-App.LogoPic = { Id = nil, Wait = {}, Busy = false }
-function App.LogoImage(cb)
-	local L = App.LogoPic
+-- one picture from GitHub, downloaded once like the tower pictures (L.Url, L.File): a content id, or nil for now and
+-- cb(id) once it's there. Needs the same executor functions as those, not the setting
+function App.OnePic(L, cb)
 	if L.Id then return L.Id end
 	if L.Id == false or not (App.AssetFn() and typeof(writefile) == "function" and typeof(isfile) == "function") then return nil end
 	if cb then table.insert(L.Wait, cb) end
@@ -911,13 +907,13 @@ function App.LogoImage(cb)
 	L.Busy = true
 	task.spawn(function()
 		local ok, id = pcall(function()
-			if not isfile(App.LOGO_FILE) then
+			if not isfile(L.File) then
 				if typeof(makefolder) == "function" then pcall(makefolder, "Wspr") end
-				local data = game:HttpGet(App.LOGO_URL)
+				local data = game:HttpGet(L.Url)
 				if type(data) ~= "string" or #data < 64 or string.sub(data, 2, 4) ~= "PNG" then error("the download wasn't a picture") end
-				writefile(App.LOGO_FILE, data)
+				writefile(L.File, data)
 			end
-			return App.AssetFn()(App.LOGO_FILE)
+			return App.AssetFn()(L.File)
 		end)
 		L.Busy = false
 		local waiting = L.Wait
@@ -927,11 +923,14 @@ function App.LogoImage(cb)
 			for _, f in ipairs(waiting) do pcall(f, id) end
 		else
 			L.Id = false
-			Con.Log("INFO", "logo: " .. tostring(id))
+			Con.Log("INFO", L.File .. ": " .. tostring(id))
 		end
 	end)
 	return nil
 end
+-- Wspr's emblem. The file gets a new number when the logo changes
+App.LogoPic = { Url = "https://raw.githubusercontent.com/" .. REPO .. "/main/brand/logo128.png", File = "Wspr/logo1.png", Wait = {} }
+function App.LogoImage(cb) return App.OnePic(App.LogoPic, cb) end
 function U.Logo(parent, size, props)
 	props = props or {}
 	props.Parent = parent
@@ -14826,101 +14825,73 @@ do
 		show(t, true)
 	end
 	local PUT = { line = line, fill = fill, dot = spot, board = spot }
-	-- the guide's spot (GD.NewSeal makes one): a round pattern lying on the ground, with parts that turn. Every piece is
-	-- worked out here from the camera's numbers, without asking Roblox for each point.
-	-- a: how far it has turned, w: the wave's way from 0 to 1, big: larger than normal while it lands
+	-- the guide's spot (GD.NewSeal makes one): a pattern lying on the ground, put together from small pictures that move.
+	-- Every one of them is worked out here from the camera's numbers, without asking Roblox for each point.
+	-- a: how far it has turned, w: the wave's way from 0 to 1, big: larger than normal while it lands, grow: how far
+	-- the blades are out, lock: 1 = closed, a tower snaps here
 	PUT.seal = function(t)
 		local cx, cy, cz = see(t.P)
 		local R = t.R
-		if t.Off or cz <= NEAR + R * 1.6 then show(t, false) return end
-		R = math.max(R, t.Least * cz / f) * (t.Big or 1)   -- from far away it stays big enough to see
-		local sin, cos, pi, a = math.sin, math.cos, math.pi, t.A or 0
-		-- a point of the circle: its angle, how far out (1 = the ring) and how high
-		local function at(ang, q, up)
-			local c, s = cos(ang) * q * R, sin(ang) * q * R
-			local z = cz + c * lx + s * lz + (up or 0) * ly
-			return mx + (cx + c * rx + s * rz + (up or 0) * ry) / z * f, my - (cy + c * ux + s * uz + (up or 0) * uy) / z * f
+		if t.Off or cz <= NEAR + R * 2.2 then show(t, false) return end
+		R = math.max(R, t.Least * cz / f) * (t.Big or 1) * (1 - 0.1 * t.Lock)   -- from far away it stays big enough to see
+		R = math.min(R, cz / 1.7)
+		local sin, cos, sqrt, a = math.sin, math.cos, math.sqrt, t.A
+		-- the round ones: a circle on the ground is an oval on the screen, this is exactly which. q: how big (1 = the ring)
+		local flat = sqrt(lx * lx + lz * lz)
+		local wx, wz = 1, 0
+		if flat > 1e-4 then wx, wz = -lz / flat, lx / flat else flat = 0 end
+		local wr, wu, vr, vu = wx * rx + wz * rz, wx * ux + wz * uz, wz * rx - wx * rz, wz * ux - wx * uz
+		local function round(p, q, size, up)
+			local x, y, z, r = cx + up * ry, cy + up * uy, cz + up * ly, q * R
+			local k = math.min(r * flat / z, 0.9)
+			local g, h = 1 / (1 - k * k), 1 / sqrt(1 - k * k)
+			local ax, ay, bx, by = r * wr * h, r * wu * h, (r * vr - k * x) * g, (r * vu - k * y) * g
+			local m, n, c = ax * ax + bx * bx, ay * ay + by * by, -(ax * ay + bx * by)
+			local mean, off = (m + n) / 2, sqrt(((m - n) / 2) ^ 2 + c * c)
+			local s = size * 2 * f / z
+			p.F.Position = UDim2.fromScale((mx + (x - k * r * vr) * g / z * f) / sx, (my - (y - k * r * vu) * g / z * f) / sy)
+			p.F.Size = UDim2.fromScale(sqrt(mean + off) * s / sx, sqrt(math.max(0, mean - off)) * s / sy)
+			p.F.Rotation = math.deg(math.atan2(2 * c, m - n) / 2)
 		end
-		local px = f / cz   -- one stud, in pixels
-		local L = t.Lock    -- 1: closed, a tower snaps here
-		local rim = 1 - 0.14 * L
-		local function put(fr, x1, y1, x2, y2, th, more)
-			local dx, dy = x2 - x1, y2 - y1
-			fr.Position = UDim2.fromScale((x1 + x2) / 2 / sx, (y1 + y2) / 2 / sy)
-			fr.Size = UDim2.fromScale((math.sqrt(dx * dx + dy * dy) + (more or 0)) / sx, th / sy)
-			fr.Rotation = math.deg(math.atan2(dy, dx))
-		end
-		local moved = t.CF ~= W.LastCF or t.LastP ~= t.P or t.LastR ~= R or t.LastZ ~= f or t.LastMid ~= t.Mid
-		t.CF, t.LastP, t.LastR, t.LastZ, t.LastMid = W.LastCF, t.P, R, f, t.Mid
-		-- three arcs with a bright head, one after the other
-		local th = math.clamp(0.2 * px, 2.2, 6)
-		local n = t.Arc
-		for i = 1, 3 do
-			local from = a + i * pi * 2 / 3
-			local x1, y1 = at(from, rim)
-			local head = t.Heads[i]
-			head.Position = UDim2.fromScale(x1 / sx, y1 / sy)
-			for j = 1, n do
-				local x2, y2 = at(from - j * t.Step, rim)
-				put(t.Arcs[(i - 1) * n + j], x1, y1, x2, y2, th * (1 - 0.55 * (j - 1) / n), j <= 2 and 1 or 0)
-				x1, y1 = x2, y2
-			end
-		end
-		-- the squares in the middle turn against each other: together they're a star that keeps changing
-		for k = 1, t.Mid and #t.Star / 4 or 0 do
-			local b, q = (k == 1 and -a or a) * 0.8 + (k - 1) * pi / 4, t.StarR
-			-- closed: both turn to the same place, one square
-			b = ((b + pi / 4) % (pi / 2) - pi / 4) * (1 - L)
-			local x1, y1 = at(b, q)
-			for j = 1, 4 do
-				local x2, y2 = at(b + j * pi / 2, q)
-				put(t.Star[(k - 1) * 4 + j], x1, y1, x2, y2, math.clamp(0.09 * px, 1.5, 3), 1)
-				x1, y1 = x2, y2
-			end
-		end
-		-- small marks between the ring and the middle, the other way round
-		for i, fr in ipairs(t.Ticks) do
-			local b, long = -a * 0.5 + i * pi * 2 / #t.Ticks, i % 3 == 0
-			local x1, y1 = at(b, (long and 0.64 or 0.7) - 0.12 * L)
-			local x2, y2 = at(b, 0.77)
-			put(fr, x1, y1, x2, y2, long and math.clamp(0.12 * px, 1.6, 4) or math.clamp(0.07 * px, 1.2, 2.5))
+		if t.CF ~= W.LastCF or t.LastP ~= t.P or t.LastR ~= R or t.LastZ ~= f then
+			t.CF, t.LastP, t.LastR, t.LastZ = W.LastCF, t.P, R, f
+			for _, p in ipairs(t.Round) do round(p, p.Q, p.Size, 0) end
 		end
 		-- the wave: into the spot (place, sell), up the tower (upgrade) or away from it (the rest)
-		if t.Wave[1] then
-			local w = t.W or 0
-			local q = t.Way == "in" and 1.55 - 0.55 * w or t.Way == "out" and 1 + 0.6 * w or 1
-			local up = t.Way == "up" and w * 5 or 0
-			local tr = math.floor((t.Way == "in" and 1 - 0.65 * w or 0.35 + 0.65 * w) * 12 + 0.5) / 12
-			local m = #t.Wave
-			local x1, y1 = at(0, q, up)
-			for i, fr in ipairs(t.Wave) do
-				local x2, y2 = at(i / m * pi * 2, q, up)
-				put(fr, x1, y1, x2, y2, math.clamp(0.09 * px, 1.4, 3))
-				if t.WaveTr ~= tr then fr.BackgroundTransparency = tr end
-				x1, y1 = x2, y2
-			end
-			t.WaveTr = tr
+		if t.Wave and t.Moves then
+			local w = t.W
+			round(t.Wave, t.Way == "in" and 1.6 - 0.6 * w or t.Way == "out" and 1 + 0.6 * w or 1, t.Wave.Size, t.Way == "up" and w * 5 or 0)
+			local tr = math.floor((t.Way == "in" and 1 - 0.75 * w or 0.25 + 0.75 * w) * 16 + 0.5) / 16
+			if t.WaveTr ~= tr then t.WaveTr = tr t.Wave.F.ImageTransparency = tr end
 		end
-		-- what lies still: the thin ring that fills up with your cash, the inside and the middle
-		if moved then
-			local k = #t.Still
-			local x1, y1 = at(-pi / 2, 0.86)
-			for i, fr in ipairs(t.Still) do
-				local x2, y2 = at(-pi / 2 + i / k * pi * 2, 0.86)
-				put(fr, x1, y1, x2, y2, math.clamp(0.11 * px, 1.5, 3.5))
-				x1, y1 = x2, y2
+		-- the others lie along their own line: its middle, half its length and half its width, turned and put on the screen
+		local beat, grow, bare = t.Beat, t.Grow, t.Id == nil
+		for _, p in ipairs(t.Bits) do
+			if not p.In or t.Mid then
+				local ang = a * p.Turn
+				local c, s = cos(ang), sin(ang)
+				-- in and out a little, one after the other; closed: the stars come in, the blades reach for them
+				local d = p.Go * sin(beat + p.At) + p.Shut * t.Lock
+				local k = p.In and grow or 1
+				local x, y = (p.X + p.Ux * d) * k, (p.Y + p.Uy * d) * k
+				local e, w = p.Half * k * R, p.Wide * k * R
+				local gx, gz = (x * c - y * s) * R, (x * s + y * c) * R
+				local hx, hz = (p.Ax * c - p.Ay * s) * e, (p.Ax * s + p.Ay * c) * e
+				local X, Y, Z = cx + gx * rx + gz * rz, cy + gx * ux + gz * uz, cz + gx * lx + gz * lz
+				local hr, hu, hl = hx * rx + hz * rz, hx * ux + hz * uz, hx * lx + hz * lz
+				local x1, y1, x2, y2 = (X - hr) / (Z - hl) * f, (Y - hu) / (Z - hl) * f, (X + hr) / (Z + hl) * f, (Y + hu) / (Z + hl) * f
+				local dx, dy = x2 - x1, y1 - y2
+				local long = sqrt(dx * dx + dy * dy)
+				-- how wide it looks from here, straight across that line
+				local nx, nz = -hz / e * w, hx / e * w
+				local nl = nx * lx + nz * lz
+				local ix, iy = (nx * rx + nz * rz - X / Z * nl) / Z * f, (nx * ux + nz * uz - Y / Z * nl) / Z * f
+				local wide = long > 0.01 and abs(dx * -iy - dy * ix) / long * 2 or 0
+				if bare then wide = math.max(1.5, wide * p.Thin) end
+				p.F.Position = UDim2.fromScale((mx + (x1 + x2) / 2) / sx, (my - (y1 + y2) / 2) / sy)
+				p.F.Size = UDim2.fromScale((long + p.Lap) / sx, wide / sy)
+				p.F.Rotation = math.deg(math.atan2(dy, dx))
 			end
-			if t.Fill and t.Mid then
-				for i = 1, 24 do t.Fill.P[i] = t.P + Vector3.new(cos(i / 12 * pi) * R * 0.86, 0, sin(i / 12 * pi) * R * 0.86) end
-				fill(t.Fill)
-				-- brighter towards you
-				local n = t.Fill.Shown
-				for i = 1, n do t.Fill.Rows[i].F.BackgroundTransparency = 0.93 - 0.31 * i / n end
-			end
-			local x, y = at(0, 0)
-			local d, h = floor(math.clamp(0.42 * px, 5, 14) + 0.5), t.Small and 4 or floor(math.clamp(0.34 * px, 5, 9) + 0.5)
-			t.Dot.Position, t.Dot.Size = UDim2.fromScale(x / sx, y / sy), UDim2.fromOffset(d, d)
-			for _, fr in ipairs(t.Heads) do fr.Size = UDim2.fromOffset(h, h) end
 		end
 		show(t, true)
 	end
@@ -20586,85 +20557,182 @@ function GD.SnapReport()
 	return string.format("GUIDE SNAP  on=%s  hook=%s  spots=%d (%d blocked)  the step's spot fits=%s  snapped=%d  refused=%d  last=%s  in your hand=%s", tostring(Cfg.GuideSnap ~= false), tostring(G.WsprSnapHook == true),
 		n, no, now, GD.SnapN or 0, GD.SnapNo or 0, GD.SnapLast or "none", GD.HeldName or "not seen")
 end
--- the pattern on the ground (App.Planner.W draws it, see PUT.seal): three arcs that chase each other, small marks that
--- turn the other way, a thin ring that fills up with your cash, and a wave. small: the simple one for the
--- tower that comes next. GD.TurnSeal turns it, GD.PaintSeal gives it the step's colour
+-- the pattern on the ground (App.Planner.W draws it, see PUT.seal): a dark ring with thorns, bright arcs that light up
+-- with your cash, four stars and four spears; inside it blades and horns around a dark core with runes. All of it in the
+-- theme's own colour. It's put together from the small pictures in brand/spot1.png: where each one is in there (x, y, w,
+-- h), then from where to where it goes (1 = the ring) and half its width
 GD.WAY = { place = "in", sell = "in", upgrade = "up" }
+GD.ART = {
+	halo = { 0, 452, 210, 210, -1.5, 1.5, 1.5 }, rings = { 0, 0, 448, 448, -1.12, 1.12, 1.12 }, core = { 452, 0, 258, 258, -0.86, 0.86, 0.86 },
+	hub = { 214, 452, 184, 184, -0.46, 0.46, 0.46 }, wave = { 714, 0, 246, 246, -1.12, 1.12, 1.12 }, arc = { 172, 666, 32, 48, -0.08, 0.08, 0.12 },
+	blade = { 566, 452, 152, 68, 0.24, 1, 0.17 }, prongs = { 906, 452, 112, 48, 0.26, 0.82, 0.12 }, hornL = { 722, 452, 88, 52, -0.05, 0.39, 0.13 },
+	hornR = { 814, 452, 88, 52, -0.05, 0.39, 0.13 }, star = { 402, 452, 160, 80, 0.6, 1.4, 0.2 }, spear = { 0, 666, 168, 48, 0.68, 1.52, 0.12 },
+	barbL = { 208, 666, 90, 46, 0.74, 1.19, 0.115 }, barbR = { 302, 666, 90, 46, 0.74, 1.19, 0.115 }, rune1 = { 396, 666, 44, 44, -0.05, 0.05, 0.05 },
+	rune2 = { 444, 666, 44, 44, -0.05, 0.05, 0.05 }, rune3 = { 492, 666, 44, 44, -0.05, 0.05, 0.05 }, rune4 = { 540, 666, 44, 44, -0.05, 0.05, 0.05 },
+	rune5 = { 588, 666, 44, 44, -0.05, 0.05, 0.05 }, rune6 = { 636, 666, 44, 44, -0.05, 0.05, 0.05 }, rune7 = { 684, 666, 44, 44, -0.05, 0.05, 0.05 },
+	rune8 = { 732, 666, 44, 44, -0.05, 0.05, 0.05 }
+}
+GD.ArtPic = { Url = string.gsub(App.SOURCE, "Wspr%.lua$", "brand/spot1.png"), File = "Wspr/spot1.png", Wait = {} }   -- a new name for a new picture
 function GD.NewSeal(parent, small)
-	local mid = Vector2.new(0.5, 0.5)
-	local t = { K = "seal", P = Vector3.new(0, 0, 0), R = small and 1.3 or 2.6, A = 0, W = 0, T = 0, Lock = 0, Born = 1, Speed = 0.6, Off = true, V = false, Small = small,
-		Arc = small and 4 or 8, Step = small and 0.3 or 0.185, StarR = small and 0.55 or 0.52, Mid = true, Least = small and 14 or 34 }
+	local t = { K = "seal", P = Vector3.new(0, 0, 0), R = small and 1.8 or 3.5, A = 0, W = 0, T = 0, Lock = 0, Born = 1, Grow = 1, Beat = 0, Speed = 0.6, Off = true, V = false, Small = small,
+		Mid = true, Moves = true, Least = small and 20 or 50, Way = "out", Round = {}, Bits = {}, Arcs = {}, Runes = {}, Tint = {}, All = {} }
 	t.F = U.Frame({ Parent = parent, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = small and 1 or 2 })
-	local function group(z) return U.Frame({ Parent = t.F, Size = UDim2.fromScale(1, 1), ZIndex = z }) end
-	local function bits(n, into, tr)
-		local list = {}
-		for i = 1, n do list[i] = U.Frame({ Parent = into, AnchorPoint = mid, BackgroundTransparency = type(tr) == "function" and tr(i) or tr }) end
-		return list
+	t.MidF = U.Frame({ Parent = t.F, Size = UDim2.fromScale(1, 1), ZIndex = 5 })
+	-- tint: which colour it gets (GD.PaintSeal), tr: how see-through
+	local function pic(name, tint, z, tr, inner)
+		local a = GD.ART[name]
+		local f = U.New("ImageLabel", { Parent = inner and t.MidF or t.F, Name = name, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, BorderSizePixel = 0, Image = "", ImageTransparency = tr or 0,
+			ImageRectOffset = Vector2.new(a[1], a[2]), ImageRectSize = Vector2.new(a[3], a[4]), ZIndex = z })
+		t.Tint[tint] = t.Tint[tint] or {}
+		table.insert(t.Tint[tint], f)
+		local p = { F = f, Tr = tr or 0, In = inner }
+		table.insert(t.All, p)
+		return p, a
 	end
-	t.Arcs = bits(3 * t.Arc, group(4), function(i) return math.min(0.9, ((i - 1) % t.Arc) / t.Arc) end)
-	t.Heads = bits(3, group(5), 0)
-	for _, h in ipairs(t.Heads) do U.Corner(UDim.new(1, 0)).Parent = h end
-	t.MidF = group(3)
-	t.Star = bits(small and 4 or 8, t.MidF, 0.15)
-	t.Dot = U.Frame({ Parent = t.MidF, AnchorPoint = mid, BackgroundTransparency = 0, Rotation = 45 })
-	U.Corner(2).Parent = t.Dot
-	t.Ticks = bits(small and 0 or 12, group(3), function(i) return i % 3 == 0 and 0.1 or 0.45 end)
-	t.Still = bits(small and 0 or 30, group(3), 0.8)
-	t.WaveF = group(2)
-	t.Wave = bits(small and 0 or 20, t.WaveF, 1)
+	local function ring(name, tint, z, q, tr, inner)
+		local p, a = pic(name, tint, z, tr, inner)
+		p.Q, p.Size = q, a[7] / q
+		table.insert(t.Round, p)
+		return p
+	end
+	-- o.Ang: where on the circle. o.Turn: how fast it goes round (1: with the pattern). o.Go: in and out. o.Shut: how far it
+	-- moves when the circle closes. o.Line: its own line { x, y, dirX, dirY }, without one straight out from the middle.
+	-- o.Thin: how much of its width a plain bar has, for when the picture can't load
+	local function bit(name, tint, z, o)
+		local p, a = pic(name, tint, z, o.Tr, o.In)
+		local ang, L = math.rad(o.Ang), o.Line or { 0, 0, 1, 0 }
+		local c, s = math.cos(ang), math.sin(ang)
+		local m = (a[5] + a[6]) / 2
+		local x, y = L[1] + L[3] * m, L[2] + L[4] * m
+		p.X, p.Y, p.Ax, p.Ay = x * c - y * s, x * s + y * c, L[3] * c - L[4] * s, L[3] * s + L[4] * c
+		p.Ux, p.Uy = c, s
+		p.Half, p.Wide, p.Turn, p.Go, p.At, p.Shut, p.Thin = o.Half or (a[6] - a[5]) / 2, o.Wide or a[7], o.Turn or 0.5, o.Go or 0, math.rad(o.At or 0), o.Shut or 0, o.Thin or 0.2
+		p.Lap = o.Lap or 0   -- pixels longer, so there's no gap to the next one
+		p.Ang = ang
+		table.insert(t.Bits, p)
+		return p
+	end
+	local Q = { 0, 90, 180, 270 }
+	t.Halo = ring("halo", "Glow", 1, 1, small and 0.6 or 0.35)
+	ring("rings", "Art", 2, 1, small and 0.35 or 0)
+	ring("core", "Core", 1, 0.32, 0, true)
+	ring("hub", "Main", 3, 0.32, 0, true)
+	for i, q in ipairs(Q) do
+		bit("blade", "Main", 2, { Ang = q, In = true, Turn = -0.4, Go = 0.018, At = i * 90, Shut = 0.07, Thin = 0.3 })
+		bit("star", "Light", 6, { Ang = q + 45, Go = 0.02, At = i * 90, Shut = -0.12, Thin = 0.14 })
+	end
 	if not small then
-		t.Fill = { P = {}, Rows = {}, Tr = 0.8, C = T.Good, F = U.Frame({ Parent = t.F, Size = UDim2.fromScale(1, 1), ZIndex = 0 }) }
+		t.Wave = pic("wave", "High", 1, 1)
+		t.Wave.Size = GD.ART.wave[7]
+		for i, q in ipairs(Q) do
+			-- six pieces to an arc, end to end
+			for j = 1, 6 do
+				local deg, len = q + 17 + 56 * (j - 0.5) / 6, math.rad(56 / 12)
+				local p = bit("arc", "Light", 5, { Ang = deg, Line = { 1, 0, 0, 1 }, Half = math.tan(len), Lap = 1, Thin = 0.16 })
+				table.insert(t.Arcs, p)
+			end
+			for _, b in ipairs({ { 16, "barbL" }, { 30, "barbL" }, { 60, "barbR" }, { 74, "barbR" } }) do bit(b[2], "Art", 4, { Ang = q + b[1], Thin = 0.12 }) end
+			bit("spear", "Main", 6, { Ang = q, Go = 0.025, At = i * 90 + 180, Shut = -0.08, Thin = 0.1 })
+			bit("prongs", "Main", 2, { Ang = q + 45, In = true, Turn = -0.4, Go = 0.012, At = i * 90, Shut = 0.05, Thin = 0.3 })
+			for _, sg in ipairs({ 1, -1 }) do
+				bit(sg == 1 and "hornL" or "hornR", "Main", 2, { Ang = q + 45, In = true, Turn = -0.4, Line = { 0.235, 0.205 * sg, 0.9558, -0.2941 * sg }, Thin = 0.2 })
+			end
+		end
+		for i = 1, 16 do
+			local p = bit("rune" .. (i * 3 % 8 + 1), "Light", 4, { Ang = i * 22.5, In = true, Turn = 0.9, Line = { 0.25, 0, 1, 0 }, Half = 0.062, Wide = 0.062, Thin = 0.4 })
+			table.insert(t.Runes, p)
+		end
 	end
+	-- plain bars until the picture is there, and where it can't load
+	for _, p in ipairs(t.Bits) do p.F.BackgroundTransparency = 0.15 + p.Tr end
+	local function fill(id)
+		if not t.F.Parent then return end
+		t.Id, t.New, App.Planner.W.Stale = id, true, true
+		for _, p in ipairs(t.All) do p.F.Image, p.F.BackgroundTransparency = id, 1 end
+	end
+	local id = App.OnePic(GD.ArtPic, fill)
+	if id then fill(id) end
 	return App.Planner.W.Seal(t)
 end
-function GD.PaintSeal(t, col)
-	if t.Col == col then return end
-	t.Col = col
-	local hi = col:Lerp(T.White, 0.4)
-	for _, l in ipairs({ { t.Arcs, col }, { t.Heads, col:Lerp(T.White, t.Small and 0.35 or 0.75) }, { t.Star, hi }, { { t.Dot }, hi }, { t.Ticks, hi }, { t.Still, col }, { t.Wave, col } }) do
-		for _, f in ipairs(l[1]) do f.BackgroundColor3 = l[2] end
-	end
-	if t.Fill then
-		t.Fill.C = col
-		for _, r in ipairs(t.Fill.Rows) do r.F.BackgroundColor3 = col end
+-- col: the theme's colour. lock: a tower snaps here, all of it lights up
+function GD.PaintSeal(t, col, lock)
+	if t.Col == col and t.LkCol == lock then return end
+	t.Col, t.LkCol = col, lock
+	local h, s, v = col:ToHSV()
+	local main = Color3.fromHSV(h, s, math.max(v, 0.92)):Lerp(T.White, lock and 0.5 or 0)
+	local tint = { Main = main, High = main:Lerp(T.White, 0.3), Light = T.White:Lerp(main, lock and 0 or 0.1), Glow = T.White:Lerp(main, 0.45), Core = Color3.new(0.015, 0.015, 0.05):Lerp(main, 0.07), Art = T.White }
+	for name, list in pairs(t.Tint) do
+		for _, f in ipairs(list) do f.ImageColor3, f.BackgroundColor3 = tint[name], name == "Art" and Color3.new(0.05, 0.05, 0.07) or tint[name] end
 	end
 end
--- how much of the cash is there: the thin ring lights up from the back, all the way round
+-- the arcs: how many pieces of them your cash lights up, and a light that runs around on those
+function GD.LightSeal(t)
+	local n, look = t.Lit or #t.Arcs, t.Beat * 0.5
+	for i, p in ipairs(t.Arcs) do
+		local tr = 0.8
+		if i <= n then tr = t.Moves and math.floor((0.5 - 0.5 * math.cos(p.Ang - look)) ^ 2 * 6 + 0.5) / 6 * 0.3 or 0 end
+		if p.Now ~= tr then
+			p.Now = tr
+			p.F.ImageTransparency = tr
+			if not t.Id then p.F.BackgroundTransparency = tr end
+		end
+	end
+end
 function GD.CashSeal(t, frac)
-	local k = math.floor(math.clamp(frac, 0, 1) * #t.Still + 0.001)
+	local k = math.floor(math.clamp(frac, 0, 1) * #t.Arcs + 0.001)
 	if t.Lit == k then return end
 	t.Lit = k
-	for i, f in ipairs(t.Still) do f.BackgroundTransparency = i <= k and 0.1 or 0.8 end
+	GD.LightSeal(t)
 end
 -- every frame. pos nil: nothing to show now. fast: you can do the step. key: another one means a new spot, and the
 -- pattern lands on it. lock: a tower snaps to it now, so it closes. With the animations off it lies still
 function GD.TurnSeal(t, pos, r, dt, fast, key, lock)
 	local W, still = App.Planner.W, Cfg.Motion == false
-	local new = (pos == nil) ~= t.Off or pos and (t.P ~= pos or t.R ~= r) or t.Lies ~= still
+	local new = (pos == nil) ~= t.Off or pos and (t.P ~= pos or t.R ~= r) or t.Moves == still
 	t.Off = pos == nil
 	if pos then
 		t.P, t.R = pos, r
 		if t.Key ~= key then t.Key, t.Born = key, 0 end
 	end
-	if t.Lies ~= still then t.Lies = still t.WaveF.Visible = not still end
+	if t.Moves == still then
+		t.Moves = not still
+		if t.Wave then t.Wave.F.Visible = not still end
+		GD.LightSeal(t)
+	end
 	if new then t.New, W.Stale = true, true end
 	if not pos then return end
 	if still then
 		local l = lock and 1 or 0
-		if t.Big ~= 1 or t.Lock ~= l then t.Big, t.Born, t.Lock, t.New, W.Stale = 1, 1, l, true, true end
+		if t.Big ~= 1 or t.Lock ~= l then t.Big, t.Grow, t.Born, t.Lock, t.New, W.Stale = 1, 1, 1, l, true, true end
 		return
 	end
 	t.Speed += ((fast and 1.5 or 0.6) - t.Speed) * math.min(1, dt * 4)
 	t.Lock += ((lock and 1 or 0) - t.Lock) * math.min(1, dt * 14)
-	t.Born = math.min(1, t.Born + dt / 0.55)
-	local left = (1 - t.Born) ^ 3
+	t.Born = math.min(1, t.Born + dt / 0.8)
+	-- the ring lands first, then the blades shoot out of the core
+	local left, out = (1 - math.min(1, t.Born * 1.5)) ^ 3, math.clamp(t.Born * 1.9 - 0.9, 0, 1)
 	t.Big = 1 + left * 0.9
+	t.Grow = math.max(0.05, 1 + 2.2 * (out - 1) ^ 3 + 1.2 * (out - 1) ^ 2)
 	t.A = (t.A + dt * (t.Speed + left * 7)) % (math.pi * 20)   -- the whole pattern is back where it was after ten turns
+	t.Beat = (t.Beat + dt * (1.4 + t.Speed)) % (math.pi * 4)
 	t.W = (t.W + dt / 1.7) % 1
 	t.T += dt
 	-- 60 times a second is smooth enough, and half of that when the game itself is slow
 	t.Dt = (t.Dt or dt) + (dt - (t.Dt or dt)) * 0.05
-	if t.T >= (t.Dt > 0.024 and 1 / 33 or 1 / 65) then t.T, t.New, W.Stale = 0, true, true end
+	if t.T >= (t.Dt > 0.024 and 1 / 33 or 1 / 65) then
+		t.T, t.New, W.Stale = 0, true, true
+		-- the glow breathes, the runes flicker: a few steps are enough for those
+		t.Step = ((t.Step or 0) + 1) % 5
+		if t.Step == 0 then
+			local h = math.floor((0.5 + 0.5 * math.sin(t.Beat * 2)) * 10 + 0.5) / 10
+			t.Halo.F.ImageTransparency = t.Halo.Tr + (fast and 0.3 or 0.18) * h - (lock and t.Halo.Tr * 0.8 or 0)
+			GD.LightSeal(t)
+			for i, p in ipairs(t.Runes) do
+				local tr = math.floor((0.5 + 0.5 * math.sin(t.Beat * 1.5 + i * 2.4)) * 6 + 0.5) / 10
+				if p.Now ~= tr then p.Now = tr p.F.ImageTransparency = tr end
+			end
+		end
+	end
 end
 -- one marker: the pattern on the ground, a line of light up to the sign, and the sign on top. Off screen (or under the guide's
 -- card): an arrow that way, with the sign beside it
@@ -20673,8 +20741,8 @@ function GD.NewMarker(parent)
 	local mid = Vector2.new(0.5, 0.5)
 	M.Root = U.Frame({ Parent = parent, Size = UDim2.fromScale(1, 1), ZIndex = 2 })
 	M.Box = { 0, 0, 0, 0 }   -- where the pattern is on the screen
-	M.Beam = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Good, BackgroundTransparency = 0, Size = UDim2.fromOffset(2, 70), ZIndex = 3 })
-	U.New("UIGradient", { Parent = M.Beam, Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(0.6, 0.35), NumberSequenceKeypoint.new(1, 0.1) }) })
+	M.Beam = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.White, BackgroundTransparency = 0, Size = UDim2.fromOffset(2, 70), ZIndex = 3 })
+	M.BeamG = U.New("UIGradient", { Parent = M.Beam, Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(0.6, 0.35), NumberSequenceKeypoint.new(1, 0.1) }) })
 	-- a spark that runs up the line to the sign
 	M.Spark = U.Frame({ Parent = M.Root, AnchorPoint = mid, BackgroundColor3 = T.White, BackgroundTransparency = 0, Size = UDim2.fromOffset(4, 12), ZIndex = 4 })
 	U.Corner(2).Parent = M.Spark
@@ -20693,9 +20761,8 @@ end
 function GD.PaintMarker(M, col)
 	if M.Col == col then return end
 	M.Col = col
-	M.Beam.BackgroundColor3, M.Arrow.BackgroundColor3 = col, col
+	M.Arrow.BackgroundColor3 = col
 	M.Spark.BackgroundColor3 = col:Lerp(T.White, 0.7)
-	GD.PaintSeal(M.Seal, col)
 end
 -- per frame: place it (pos = the ground point; up = how high the sign floats above it; boxes = what covers the map: the
 -- guide's card and the plan's picture beside it, each { left, top, right, bottom })
@@ -21183,10 +21250,10 @@ function GD.Refresh()
 			WaveOk = waveOk, Auto = GD.AutoOn() and not GD.Edit and (st.K == "upgrade" or st.Aim ~= nil), Cost = cost and cost > 0 and cost or nil, Frac = frac }
 		if C.StepI == GD.I then GD.CardStep(C, st, d) end
 		if not GD.Paused then
-			if st.K == "place" then C.Target, C.TargetUp, C.TargetR = st.Pos, 7, 2.6
+			if st.K == "place" then C.Target, C.TargetUp, C.TargetR = st.Pos, 7, 3.5
 			elseif e and e.M then
 				local p = D.Pivot(e.M)
-				if p then C.Target, C.TargetUp, C.TargetR, glowModel = p, 7, 3, e.M end
+				if p then C.Target, C.TargetUp, C.TargetR, glowModel = p, 7, 3.7, e.M end
 			end
 		end
 		if C.Target then
@@ -21199,7 +21266,7 @@ function GD.Refresh()
 			if s.Way ~= way then s.Way, s.New, App.Planner.W.Stale = way, true, true end
 			if s.Mid ~= mid then
 				s.Mid, s.New, App.Planner.W.Stale = mid, true, true
-				s.MidF.Visible, s.Fill.F.Visible = mid, mid
+				s.MidF.Visible = mid
 			end
 		end
 	end
@@ -21234,20 +21301,22 @@ function GD.Frame(C, t, dt)
 		B[2] = B[2] or {}
 		B[2][1], B[2][2], B[2][3], B[2][4] = x - w, at.Y.Offset, x, at.Y.Offset + mini.Size.Y.Offset
 	else B[2] = nil end
-	GD.PlaceMarker(C.Main, cam, C.Target, C.TargetR or 2.6, t, C.TargetUp, B)
+	GD.PlaceMarker(C.Main, cam, C.Target, C.TargetR or 3.5, t, C.TargetUp, B)
 	GD.LiftSpots(C.Main, dt)
 	local M, st = C.Main, GD.Steps[GD.I]
 	local show = C.Target and M.On and not GD.Finished
 	GD.SnapFrame(C, cam, dt)
 	local lock = GD.Lock and GD.Lock.St
 	local lk = show and lock == st and lock ~= nil
-	if M.Lk ~= lk or M.LkCol ~= M.Col then
-		M.Lk, M.LkCol = lk, M.Col
-		GD.PaintSeal(M.Seal, lk and M.Col:Lerp(T.White, 0.55) or M.Col)
+	M.Lk = lk
+	if M.BeamCol ~= M.Col or M.BeamTo ~= T.Accent then
+		M.BeamCol, M.BeamTo = M.Col, T.Accent
+		M.BeamG.Color = ColorSequence.new(M.Col, T.Accent)
 	end
-	GD.TurnSeal(M.Seal, show and C.Target + Vector3.new(0, 0.12, 0) or nil, C.TargetR or 2.6, dt, C.Ready, st, lk)
-	GD.PaintSeal(C.NextSeal, T.AccentHi)
-	GD.TurnSeal(C.NextSeal, GD.NextPos and not App.Planner.W.Hidden and GD.NextPos + Vector3.new(0, 0.12, 0) or nil, 1.3, dt, false, GD.NextPos, lock and lock ~= st and lock.Pos == GD.NextPos)
+	GD.PaintSeal(M.Seal, T.Accent, lk)
+	GD.TurnSeal(M.Seal, show and C.Target + Vector3.new(0, 0.12, 0) or nil, C.TargetR or 3.5, dt, C.Ready, st, lk)
+	GD.PaintSeal(C.NextSeal, T.Accent)
+	GD.TurnSeal(C.NextSeal, GD.NextPos and not App.Planner.W.Hidden and GD.NextPos + Vector3.new(0, 0.12, 0) or nil, 1.8, dt, false, GD.NextPos, lock and lock ~= st and lock.Pos == GD.NextPos)
 	if Cfg.Motion ~= false then   -- the light round the sign's edge
 		M.Sign.StrokeG.Rotation = (M.Sign.StrokeG.Rotation + dt * (C.Ready and 150 or 60)) % 360
 	end

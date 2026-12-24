@@ -60,6 +60,23 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.32.0
+A new circle on the guide's spots: a dark rune circle in your theme's color.
+
+**New**
+- **A new design:** a dark ring with thorns, bright arcs, four white stars and four long spears. Inside it are sharp blades and horns around a dark core with runes.
+- **It takes your theme's color.** Change the theme or the accent and the circle changes with it, straight away. The sign above it keeps the color of the step, and its line fades from one into the other.
+- **Every part moves:** the ring turns one way and the blades the other, the stars and spears move in and out, the runes flicker, the glow breathes and a light runs around the arcs. On a new step the ring lands first, then the blades shoot out of the core.
+
+**Changed**
+- **The bright arcs fill up with your cash.** When all four are lit, you can pay for the step.
+- When a tower is about to snap, the stars close in and the whole circle lights up.
+- The circle is a bit bigger. Around a tower that's already there, the middle stays free, as before.
+- The tower that comes next has a small version of the same circle.
+
+**Good to know**
+- The parts are one small picture (127 KB) that Wspr downloads once. If your executor can't load pictures, you get the same circle drawn with plain lines.
+
 ### 1.31.0
 Towers snap to the strategy's spots while you follow a guide.
 
