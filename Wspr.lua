@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.35.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.36.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -100,7 +100,7 @@ local Cfg = {
 	Theme = "Runic Violet", Look = 1, Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, BigMinimize = false, DevMode = false, UpgradeQueue = true, ChainAbilities = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false, SkipMaps = {}, SkipHold = false,
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideAuto = false, PlanPos = false, GuideKey = "RightBracket",
-	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyGuideAuto = false, KeyDraw = false, KeyHide = false, HudHide = {}, HudScale = 1, HudClear = "Off",
+	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyGuideAuto = false, KeyDraw = false, KeyHide = false, KeyVote = false, HideVote = false, HudHide = {}, HudScale = 1, HudClear = "Off",
 	Dust = "Calm", RuneCircle = true, Motion = true, Intro = true, GuideSmall = false,
 	TestReport = type(G.WsprBranch) == "string",   -- (on by itself in a test version)
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, SpotCalls = {}, SpotRules = {}, MySpots = {}, AbilitySeen = {}, AimAuto = true, AimPicks = {}, Profile = "Default", Profiles = {},
@@ -109,7 +109,7 @@ local Cfg = {
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
-local FLEX = { KeyReplace = "string", KeyAbility = "string", KeySkip = "string", KeyGuideAuto = "string", KeyDraw = "string", KeyHide = "string", EquipCall = "table", UnequipCall = "table", InvOpen = "table", AbilityBarPos = "table", GuidePos = "table", PlanPos = "table", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
+local FLEX = { KeyReplace = "string", KeyAbility = "string", KeySkip = "string", KeyGuideAuto = "string", KeyDraw = "string", KeyHide = "string", KeyVote = "string", EquipCall = "table", UnequipCall = "table", InvOpen = "table", AbilityBarPos = "table", GuidePos = "table", PlanPos = "table", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
 local LISTS = { HudHide = true, AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
@@ -669,7 +669,7 @@ U.BTN_ICON = {
 	Delete = { "trash" }, Remove = { "trash" }, Undo = { "undo" }, Redo = { "redo" }, ["Create plan"] = { "plus" }, Add = { "plus" }, ["Add a wave"] = { "plus" }, ["Start drawing"] = { "pen" },
 	Continue = { "play" }, Draw = { "pen" }, Write = { "note" }, Notes = { "note" }, ["Notes & drawings"] = { "pen" }, Back = { "back" }, ["Back to Settings"] = { "back" }, Pause = { "pause" }, Resume = { "play" },
 	Done = { "check" }, Save = { "check" }, Close = { "close" }, Cancel = { "close" }, Next = { "next", "after" }, Skip = { "next", "after" }, ["Skip step"] = { "next", "after" },
-	["Show all spots"] = { "eye" }, ["Hide tower spots"] = { "eyeoff" }, ["Picture view"] = { "eye" }, ["Join now"] = { "play" }, ["Go to lobby"] = { "exit" },
+	["Show voting"] = { "eye" }, ["Hide voting"] = { "eyeoff" }, ["Draw on the map"] = { "pen" }, ["Show all spots"] = { "eye" }, ["Hide tower spots"] = { "eyeoff" }, ["Picture view"] = { "eye" }, ["Join now"] = { "play" }, ["Go to lobby"] = { "exit" },
 	["Copy code"] = { "copy" }, ["Copy report"] = { "copy" }, ["Copy the plan"] = { "copy" }, ["Copy path"] = { "copy" }, ["Copy hash"] = { "copy" }, ["Copy of this"] = { "copy" }, Duplicate = { "copy" },
 	Rename = { "pen" }, Teach = { "target" }, ["Open Teach"] = { "target" }, ["In match"] = { "target" }, ["Centre the window"] = { "target" }, ["Reset all settings"] = { "undo" },
 	["×"] = { "close", "only" }, ["+"] = { "plus", "only" }, ["–"] = { "min", "only" }, ["-"] = { "min", "only" }, ["•••"] = { "dots", "only" },
@@ -8618,7 +8618,7 @@ function App.Own(o)
 end
 App.Host = App.Parent()
 do
-	local OLD = { WsprMaker = 1, WsprPick = 1, WsprPlan = 1, WsprPlanMap = 1, WsprGuide = 1, WsprRing = 1, WsprDraw = 1, WsprAbilityBar = 1, Wspr = 1, WsprLobby = 1, WsprHud = 1, WsprToasts = 1, WsprWorld = 1, WsprTag = 1, Eleven = 1, ElevenLobby = 1, ElevenHud = 1, ElevenToasts = 1, ElevenWorld = 1, ElevenTag = 1, PrismHolo = 1, PrismHoloWorld = 1, PrismTag = 1, PrismHUD = 1 }
+	local OLD = { WsprVote = 1, WsprMaker = 1, WsprPick = 1, WsprPlan = 1, WsprPlanMap = 1, WsprGuide = 1, WsprRing = 1, WsprDraw = 1, WsprAbilityBar = 1, Wspr = 1, WsprLobby = 1, WsprHud = 1, WsprToasts = 1, WsprWorld = 1, WsprTag = 1, Eleven = 1, ElevenLobby = 1, ElevenHud = 1, ElevenToasts = 1, ElevenWorld = 1, ElevenTag = 1, PrismHolo = 1, PrismHoloWorld = 1, PrismTag = 1, PrismHUD = 1 }
 	for _, old in ipairs(App.Host:GetChildren()) do if OLD[old.Name] then pcall(function() old:Destroy() end) end end
 end
 App.Root = U.New("ScreenGui", { Name = "Wspr", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 60 })
@@ -16261,13 +16261,17 @@ PL.TEAMS = { "Solo", "Team of 2", "Team of 3", "Team of 4" }
 PL.PickMap, PL.PickTeam = nil, "Solo"
 do
 	local sc = App.PPlan.Scroll
+	local here = U.Panel(sc, 0, 10)
+	U.Section(here, Live.Lobby and "In your next match" or "In this match", 0, nil, "A toolbar opens over the match: click corners on the ground to mark an area or draw a shape, and add circles, arrows, text and towers. Your drawings stay on the map while you play, with the plan's written steps beside them. Only you see them; a friend gets them with the plan's code. Nothing is placed or sent to the game.")
 	if not Live.Lobby then
-		local here = U.Panel(sc, 0, 10)
-		U.Section(here, "In this match", 0, nil, "A toolbar opens over the match: click corners on the ground to mark an area or draw a shape, and add circles, arrows, text and towers. Your drawings stay on the map while you play, with the plan's written steps beside them. Only you see them; a friend gets them with the plan's code. Nothing is placed or sent to the game.")
 		local _, slot = U.OptionRow(here, "Draw on the real map", "Start drawing begins with an empty map. Continue opens your starred or newest plan for this map.", 1, 248)
 		PL.ContB = U.Button(slot, "Continue", nil, function() PL.W.Continue() end, 104, 1)
 		U.Button(slot, "Start drawing", "primary", function() PL.W.Start() end, 134, 2)
+		U.Divider(here, 2)
 	end
+	-- (also in Settings > In the world)
+	App.VOTE_SAY = "When a match starts with a vote for the difficulty, Wspr puts that screen away, so you can look at the map and draw. A small bar brings it back when you want to vote."
+	App.OptionSwitch(here, "Hide the voting screen", App.VOTE_SAY, "HideVote", 3, function() App.VT.Step() end)
 	local new = U.Panel(sc, 1, 10)
 	U.Section(new, "New plan", 0)
 	local top = U.Frame({ Parent = new, Size = UDim2.new(1, 0, 0, 196), LayoutOrder = 1 })
@@ -17997,6 +18001,7 @@ App.KEYS = {
 	{ Key = "KeySkip", Opt = true, Label = "Wave skip on / off", What = "switch wave skip" },
 	{ Key = "KeyGuideAuto", Opt = true, Label = "Guide: auto upgrade on / off", What = "switch the guide's auto upgrade" }, { Key = "KeyDraw", Opt = true, Label = "Start / stop drawing on the map", What = "draw on the map" },
 	{ Key = "KeyHide", Opt = true, Label = "Show / hide the drawings", What = "show or hide the drawings" },
+	{ Key = "KeyVote", Opt = true, Label = "Show / hide the voting screen", What = "show or hide the voting screen" },
 }
 function App.KeyName(key) return Cfg[key] or "Not set" end
 -- what one of Wspr's own keys does, when this is one of them
@@ -18018,7 +18023,8 @@ function App.OnShortcut(name)
 			App.Flash(Cfg.AutoSkip and "Wave skip is on" or "Wave skip is off", Cfg.AutoSkip and T.Good or T.Sub)
 		elseif hit == "KeyGuideAuto" then App.SetOption("GuideAuto", not Cfg.GuideAuto)
 		elseif hit == "KeyDraw" then App.Planner.W.KeyDraw()
-		elseif hit == "KeyHide" then App.Planner.W.KeyHide() end
+		elseif hit == "KeyHide" then App.Planner.W.KeyHide()
+		elseif hit == "KeyVote" then App.VT.Toggle() end
 	end)
 	App.KeyUsed = false
 	return true
@@ -18073,12 +18079,14 @@ do
 	U.Divider(look, 12)
 	App.OptionSwitch(look, "Animations", "Pages that slide, buttons that react, the window folding into its square. Off: everything is instant.", "Motion", 13)
 
-	local world = App.Fold(sc, 4, "In the world", "Tags and glow on your towers, pop-ups")
+	local world = App.Fold(sc, 4, "In the world", "Tags and glow on your towers, pop-ups, the voting screen")
 	App.OptionSwitch(world, "Floating tags", "Hash, name and level above each of your towers.", "Tags", 1, function() App.Layout() end)
 	U.Divider(world, 2)
 	App.OptionSwitch(world, "Glow", "Colour each of your towers by its hash.", "Glow", 3)
 	U.Divider(world, 4)
 	App.OptionSwitch(world, "Notifications while hidden", "Pop-ups like \"Replaced EDJ\" even when the window is hidden.", "Toasts", 5)
+	U.Divider(world, 6)
+	App.OptionSwitch(world, "Hide the voting screen", App.VOTE_SAY, "HideVote", 7, function() App.VT.Step() end)
 
 	local card = App.Fold(sc, 3, "Status card", "The small card while the window is hidden")
 	App.OptionSwitch(card, "Show the status card", "A small card with the match and automation while the window is hidden. Change it here and it shows itself for a few seconds.", "StatusHud", 1, function() App.ApplyHud(true) end)
@@ -18761,6 +18769,7 @@ function App.RbxMenuLook()
 	for _, g in pairs({ GD.Gui, GD.RingGui, W.Gui, P and P.Gui }) do g.Enabled = not open end
 	W.SetHidden(W.Hidden)
 	if P and W.Screen2 then W.Screen2.Enabled = not open end
+	if App.VT.Gui then App.VT.Gui.Enabled = not open end
 	if open then App.ABarGui.Enabled = false end   -- (back by itself: App.ABarTick)
 	App.UpdateHud()
 end
@@ -18771,6 +18780,358 @@ pcall(function()
 		task.delay(0.4, App.RbxMenuLook)
 	end)
 end)
+--// ----------------------------------------------------------
+--// VOTING SCREEN  (put away, so you can look at the map and draw on it before the match starts)
+--// ----------------------------------------------------------
+-- TDX: PlayerGui.Interface.DifficultyVoteScreen, up until the difficulty is picked. Wspr only moves it off the screen: the
+-- game still says when it's up and when the vote is over, and Show voting puts it back where the game has it by then.
+-- The map vote (in the room before the map) stays: there's nothing to draw on yet. Your own key puts that one away too
+App.VT = { Held = setmetatable({}, { __mode = "k" }), Heard = setmetatable({}, { __mode = "k" }), Nums = setmetatable({}, { __mode = "k" }), Blur = {}, List = {}, Log = {}, At = -math.huge, WordsAt = -math.huge, StateAt = -math.huge }
+do
+local VT = App.VT
+VT.AWAY = UDim2.fromOffset(-20000, -20000)
+VT.NOT = { "skip", "speed", "cutscene", "wave", "kick", "restart", "replay", "retry", "return", "lobby" }   -- the votes inside a match
+VT.WORDS = { votefordifficulty = 1, voteforadifficulty = 1, votefordifficulties = 1, difficultyvoting = 1, difficultyvote = 1, selectdifficulty = 1, selectadifficulty = 1, choosedifficulty = 1, chooseadifficulty = 1, pickadifficulty = 1 }
+VT.HUD = { GameInfoBar = 1, BottomBar = 1, GameOverScreen = 1 }
+-- "DifficultyVoting", "MapVoting", "WaitingForFirstPlayer"
+function VT.Voting(s) return s ~= nil and (string.find(s, "Vot", 1, true) or string.find(s, "Wait", 1, true)) ~= nil end
+-- the game's own word for where it is ("DifficultyVoting", "MapVoting"...), nil when it can't be asked
+function VT.State()
+	if os.clock() - VT.StateAt < 1 then return VT.StateWas end
+	VT.StateAt = os.clock()
+	local g, was = AR.Game(), nil
+	if g and g.GC and type(g.GC.GetCurrentGame) == "function" then
+		local ok, s = Hash.Game(function() return g.GC.GetCurrentGame().State end)
+		if ok and type(s) == "string" then was = s end
+	end
+	VT.StateWas = was
+	if VT.Voting(was) then VT.Heeds = true end   -- its words are the ones Wspr knows: then they also say when it's over
+	return was
+end
+function VT.Path(o)
+	local p = o:GetFullName()
+	return string.match(p, "PlayerGui%..+$") or p
+end
+function VT.Note(text)
+	Con.Log("INFO", "voting screen: " .. text)
+	table.insert(VT.Log, os.date("%H:%M:%S") .. "  " .. text)
+	if #VT.Log > 12 then table.remove(VT.Log, 1) end
+end
+-- the game's voting screens, by name; when it's voting and none has such a name, by what's written on one
+function VT.Scan()
+	VT.At = os.clock()
+	local pg, out = LP:FindFirstChildOfClass("PlayerGui"), {}
+	local function named(o)
+		local n = string.lower(o.Name)
+		if not (string.find(n, "vote", 1, true) or string.find(n, "voting", 1, true)) then return false end
+		for _, w in ipairs(VT.NOT) do if string.find(n, w, 1, true) then return false end end
+		return true
+	end
+	local screens = {}
+	for _, g in ipairs(pg and pg:GetChildren() or {}) do
+		if g:IsA("ScreenGui") and not App.Own(g) then
+			table.insert(screens, g)
+			local all = named(g)
+			for _, o in ipairs(g:GetChildren()) do
+				if o:IsA("GuiObject") then
+					if (all or named(o)) and not (o:IsA("GuiButton") or o:IsA("TextLabel")) then table.insert(out, o)
+					else for _, c in ipairs(o:GetChildren()) do if c:IsA("GuiObject") and named(c) and c:FindFirstChildWhichIsA("GuiButton", true) then table.insert(out, c) end end end
+				end
+			end
+		end
+	end
+	if #out == 0 and VT.State() == "DifficultyVoting" and os.clock() - VT.WordsAt > 2 then
+		VT.WordsAt = os.clock()
+		local n = 0
+		for _, g in ipairs(screens) do
+			for _, d in ipairs(g:GetDescendants()) do
+				n += 1
+				if n > 20000 then break end
+				if (d:IsA("TextLabel") or d:IsA("TextButton")) and VT.WORDS[App.MV.Norm(d.Text)] and VS.Shown(d) then
+					local top = d
+					while top.Parent and not top.Parent:IsA("LayerCollector") do top = top.Parent end
+					local whole = false   -- the whole screen lies in one frame: then that isn't the vote
+					for name in pairs(VT.HUD) do if top:FindFirstChild(name, true) then whole = true end end
+					if not whole and top:IsA("GuiObject") and not table.find(out, top) then table.insert(out, top) end
+				end
+			end
+		end
+		if #out > 0 then VT.ByWords = out
+		elseif not VT.Lost then   -- for the report: what is on the screen then
+			VT.Lost = {}
+			for _, g in ipairs(screens) do
+				for _, o in ipairs(g:GetChildren()) do if o:IsA("GuiObject") and VS.Shown(o) and #VT.Lost < 30 then table.insert(VT.Lost, g.Name .. "." .. o.Name) end end
+			end
+			VT.Note("the game is voting, but Wspr doesn't know which screen that is")
+		end
+	elseif #out == 0 and VT.ByWords then out = VT.ByWords end
+	-- it comes up between two looks: away at once, not half a second later
+	for _, o in ipairs(out) do
+		if not VT.Heard[o] then
+			VT.Heard[o] = true
+			On(o:GetPropertyChangedSignal("Visible"), function() if Live.Alive and Cfg.HideVote then VT.StateAt = -math.huge U.Safe("voting screen", VT.Step) end end)
+		end
+	end
+	VT.List = out
+end
+-- something is written on it, or there's a button (a screen can be there all match with nothing on it)
+function VT.Filled(o)
+	for i, d in ipairs(o:GetDescendants()) do
+		if i > 1500 then break end
+		if d:IsA("GuiButton") or d:IsA("TextLabel") and d.Text ~= "" then
+			local p = d
+			while p ~= o and p.Visible ~= false do p = p.Parent if not p or not p:IsA("GuiObject") then p = o end end
+			if p == o then return true end
+		end
+	end
+	return false
+end
+-- is it up, where the game has it? (Wspr may have moved it)
+function VT.Up(o)
+	local s, h = VT.State(), VT.Held[o]
+	if s and not VT.Voting(s) and (VT.Heeds or not string.find(string.lower(o.Name), "difficulty", 1, true)) then return false end
+	if h and h.Vis then return o.Parent ~= nil and (h.Want or false) end
+	local p = o
+	while p and not p:IsA("LayerCollector") do
+		if p:IsA("GuiObject") and not p.Visible or p:IsA("CanvasGroup") and p.GroupTransparency >= 0.95 then return false end
+		p = p.Parent
+	end
+	if not p or p:IsA("ScreenGui") and not p.Enabled then return false end
+	local at, z, par = o.AbsolutePosition, o.AbsoluteSize, o.Parent
+	if z.X < 2 or z.Y < 2 then return false end
+	if h then
+		local r = par.AbsoluteSize
+		at = par.AbsolutePosition + Vector2.new(h.Pos.X.Scale * r.X + h.Pos.X.Offset - o.AnchorPoint.X * z.X, h.Pos.Y.Scale * r.Y + h.Pos.Y.Offset - o.AnchorPoint.Y * z.Y)
+	end
+	local a, b = p.AbsolutePosition, p.AbsoluteSize
+	return at.X + z.X > a.X + 4 and at.X < a.X + b.X - 4 and at.Y + z.Y > a.Y + 4 and at.Y < a.Y + b.Y - 4 and VT.Filled(o)
+end
+function VT.IsMap(o)
+	local n = string.lower(o.Name)
+	if string.find(n, "difficulty", 1, true) then return false end
+	return string.find(n, "map", 1, true) ~= nil or VT.State() == "MapVoting"
+end
+-- away with it, and keep it there while the game slides it in. Where the game wants it is remembered
+function VT.Hold(o)
+	local h = VT.Held[o]
+	if h then
+		-- still there: something else decides its place (a list). Then it's switched off
+		if not h.Vis and os.clock() - h.At > 0.2 then
+			local a, z = o.AbsolutePosition, o.AbsoluteSize
+			if a.X + z.X > -2000 then
+				h.Vis, h.Want = true, true
+				o.Visible = false
+				h.Conn2 = On(o:GetPropertyChangedSignal("Visible"), function() if o.Visible and VT.Held[o] == h then h.Want = true o.Visible = false end end)
+			end
+		elseif h.Vis then   -- (the game can't switch off what's off already: its own word, or a minute and a half)
+			local s = VT.State()
+			h.Want = VT.Voting(s) or not s and os.clock() - h.At < 90
+		end
+		return
+	end
+	h = { Pos = o.Position, At = os.clock() }
+	VT.Held[o] = h
+	o.Position = VT.AWAY
+	h.Conn = On(o:GetPropertyChangedSignal("Position"), function()
+		if VT.Held[o] ~= h or o.Position == VT.AWAY then return end
+		h.Pos = o.Position
+		o.Position = VT.AWAY
+	end)
+end
+function VT.Release(o)
+	local h = VT.Held[o]
+	if not h then return end
+	VT.Held[o] = nil
+	Live.Drop(h.Conn)
+	if h.Conn2 then Live.Drop(h.Conn2) end
+	local s = VT.State()
+	pcall(function()
+		o.Position = h.Pos
+		if h.Vis and h.Want and (not s or VT.Voting(s)) then o.Visible = true end
+	end)
+end
+-- the game blurs the map behind its screens: not while you look at the map
+function VT.Clear(on)
+	if on then
+		for _, at in ipairs({ S.Lighting, workspace.CurrentCamera }) do
+			for _, b in ipairs(at:GetChildren()) do
+				if b:IsA("BlurEffect") and b.Enabled and b.Size > 0.5 then b.Enabled = false table.insert(VT.Blur, b) end
+			end
+		end
+	elseif #VT.Blur > 0 then
+		for _, b in ipairs(VT.Blur) do pcall(function() b.Enabled = true end) end
+		VT.Blur = {}
+	end
+end
+-- the seconds left, from the number on that screen that counts down. nil while it isn't clear which one does
+function VT.Left(list)
+	if VT.Clock and not VT.Clock.Parent then VT.Clock = nil end
+	if not VT.Labels or os.clock() - VT.LabelsAt > 3 then
+		VT.LabelsAt, VT.Labels = os.clock(), {}
+		for _, o in ipairs(list) do
+			for _, d in ipairs(o:GetDescendants()) do if d:IsA("TextLabel") and #VT.Labels < 400 then table.insert(VT.Labels, d) end end
+		end
+	end
+	for _, d in ipairs(VT.Labels) do
+		local t = string.gsub(d.Text, "<[^>]+>", "")
+		local m, s = string.match(t, "(%d+):(%d%d)")
+		local v = m and tonumber(m) * 60 + tonumber(s) or nil
+		if not v then
+			local one, more = string.match(t, "(%d+)(.*)")
+			if one and #one < 4 and not string.find(more, "%d") then v = tonumber(one) end
+		end
+		local n = VT.Nums[d]
+		if not v then VT.Nums[d] = nil
+		elseif not n then VT.Nums[d] = { V = v, N = 0 }
+		elseif v ~= n.V then
+			n.N = (v == n.V - 1 or v == n.V - 2) and n.N + 1 or 0
+			n.V = v
+			if n.N >= 2 then VT.Clock = d end
+		end
+	end
+	local n = VT.Clock and VT.Nums[VT.Clock]
+	return n and n.N >= 2 and n.V or nil
+end
+-- twice a second in a match, and when a voting screen comes or goes
+function VT.Step()
+	if not Live.Alive or Live.Lobby or VT.Busy then return end
+	VT.Busy = true
+	local ok, err = pcall(function()
+		if os.clock() - VT.At > 3 then VT.Scan() end
+		local ups, map = {}, true
+		for _, o in ipairs(VT.List) do
+			if o.Parent and VT.Up(o) then
+				table.insert(ups, o)
+				if not VT.IsMap(o) then map = false end
+			end
+		end
+		local now = os.clock()
+		if #ups > 0 then
+			VT.Gone = nil
+			if not VT.On then
+				VT.On, VT.Since, VT.Mine, VT.Clock, VT.Labels = true, now, nil, nil, nil
+				VT.Note(VT.Path(ups[1]) .. " is up" .. (VT.State() and "  (" .. VT.State() .. ")" or ""))
+			end
+			VT.Map = map
+		elseif VT.On then
+			VT.Gone = VT.Gone or now
+			if now - VT.Gone < 0.4 then return end
+			VT.Note(string.format("over after %.0fs", now - VT.Since))
+			VT.On, VT.Mine, VT.Gone = false, nil, nil
+		end
+		local hide = false
+		if VT.On then
+			if VT.Mine ~= nil then hide = VT.Mine else hide = Cfg.HideVote == true and not VT.Map end
+		end
+		if hide ~= (VT.Hidden or false) then
+			VT.Hidden = hide
+			if VT.On then VT.Note(hide and "put away" or "shown again") end
+		end
+		if hide then
+			for _, o in ipairs(ups) do VT.Hold(o) end
+		else
+			for o in pairs(table.clone(VT.Held)) do VT.Release(o) end
+		end
+		VT.Clear(hide)
+		VT.Bar(hide and VT.Left(ups) or nil)
+	end)
+	VT.Busy = false
+	if not ok then
+		if VT.Err ~= tostring(err) then VT.Err = tostring(err) Con.Log("WARN", "voting screen: " .. VT.Err) end
+	end
+end
+-- the small bar: says it's away, how long is left, and brings it back
+function VT.Bar(left)
+	local W = App.Planner.W
+	local show = VT.On and (VT.Hidden or Cfg.HideVote and not VT.Map) or false
+	if not show then
+		if VT.F then VT.F.Visible = false end
+		return
+	end
+	if not VT.Gui then
+		VT.Gui = U.New("ScreenGui", { Name = "WsprVote", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 58, Enabled = not App.RbxMenu })
+		table.insert(App.Guis, VT.Gui)
+		local f = U.Frame({ Parent = VT.Gui, Name = "Vote", Active = true, AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(200, 46), Visible = false })
+		local _, fill = U.Skin(f, "cut", 9)
+		local _, line = U.Skin(f, "line", 9, { Name = "Line", ZIndex = 1 })
+		Theme.Paint(f, function() fill(T.Card, 0.05) line(T.AccentHi, 0.45) end)
+		VT.F = f
+		VT.Say = U.Text({ Parent = f, Name = "Say", Text = "", Font = T.Font, TextSize = 13, Position = UDim2.fromOffset(16, 0), Size = UDim2.new(0, 10, 1, 0), ZIndex = 2 })
+		VT.Time = U.Text({ Parent = f, Name = "Time", Text = "", Font = T.Font, TextSize = 13, TextColor3 = T.Sub, Size = UDim2.new(0, 10, 1, 0), ZIndex = 2 })
+		VT.DrawB = U.Button(f, "Draw on the map", nil, function() VT.Draw() end)
+		VT.ShowB = U.Button(f, "Show voting", "primary", function() VT.Toggle() end)
+		for _, b in ipairs({ VT.DrawB, VT.ShowB }) do b.AnchorPoint, b.ZIndex = Vector2.new(0, 0.5), 2 end
+		VT.Gui.Parent = App.Host
+	end
+	local f, drawing = VT.F, W.Up() and W.Edit and W.BarF ~= nil
+	local say = VT.Hidden and "The voting screen is hidden" or ""
+	local time = VT.Hidden and left and (left >= 60 and string.format("%d:%02d", left // 60, left % 60) or left .. "s") .. " left" or ""
+	local x = 16
+	VT.Say.Text, VT.Say.Visible = say, say ~= ""
+	if say ~= "" then
+		local w = math.ceil(U.TextWidth(say, 13, T.Font)) + 2
+		VT.Say.Size = UDim2.new(0, w, 1, 0)
+		x += w + 10
+	end
+	VT.Time.Text, VT.Time.Visible = time, time ~= ""
+	if time ~= "" then
+		VT.Time.Position, VT.Time.Size = UDim2.fromOffset(x, 0), UDim2.new(0, 64, 1, 0)   -- (as wide for 9s as for 1:20: the bar stands still)
+		x += 64 + 6
+	end
+	VT.DrawB.Visible = VT.Hidden and not drawing and not VT.Map or false
+	if VT.DrawB.Visible then
+		VT.DrawB.Position = UDim2.new(0, x, 0.5, 0)
+		x += VT.DrawB.Size.X.Offset + 8
+	end
+	VT.ShowB.Text = VT.Hidden and "Show voting" or "Hide voting"
+	if say == "" then x = 8 end
+	VT.ShowB.Position = UDim2.new(0, x, 0.5, 0)
+	x += VT.ShowB.Size.X.Offset + 8
+	f.Size = UDim2.fromOffset(x, 46)
+	-- at the top in the middle; under the drawing tools when they're there (over them when there's no room). While the vote shows: small, at the side
+	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+	local px, py = vp.X / 2, 84
+	if not VT.Hidden then px, py = vp.X - x / 2 - 16, 84
+	elseif drawing then
+		local b = W.BarF
+		px, py = b.Position.X.Offset + b.Size.X.Offset / 2, b.Position.Y.Offset + b.Size.Y.Offset + 8
+		if py + 46 > vp.Y - 8 then py = b.Position.Y.Offset - 54 end
+	end
+	px = math.clamp(px, x / 2 + 8, math.max(x / 2 + 8, vp.X - x / 2 - 8))
+	f.Position = UDim2.fromOffset(math.floor(px), math.floor(math.max(8, py)))
+	f.Visible = true
+end
+-- the button and the shortcut: away, or back
+function VT.Toggle()
+	if not VT.On then VT.At = -math.huge VT.Step() end
+	if not VT.On then App.Flash("There's no voting screen up right now", T.Sub) return end
+	VT.Mine = not VT.Hidden
+	VT.Step()
+end
+function VT.Draw()
+	local W = App.Planner.W
+	App.Planner.Load()
+	if not W.Up() and not (App.Maps.Canon(SR.MapName()) or App.Planner.PickMap) then
+		W.Window()
+		App.Flash("Couldn't read which map this is: pick it here, then press Start drawing", T.Warn)
+		return
+	end
+	if not (W.Up() and W.Edit) then W.KeyDraw() end
+	VT.Step()
+end
+function VT.Quit()
+	for o in pairs(table.clone(VT.Held)) do VT.Release(o) end
+	VT.Clear(false)
+	if VT.Gui then VT.Gui:Destroy() end
+end
+function VT.Report(out)
+	local l = {}
+	for _, o in ipairs(VT.List) do if o.Parent then table.insert(l, VT.Path(o) .. (VT.Up(o) and " (up)" or "")) end end
+	table.insert(out, string.format("VOTING SCREEN  hide=%s  game says=%s  screens: %s", tostring(Cfg.HideVote), tostring(VT.State()), #l > 0 and table.concat(l, ", ") or "none found"))
+	for _, x in ipairs(VT.Log) do table.insert(out, "  " .. x) end
+	if VT.Lost then table.insert(out, "  on the screen then: " .. table.concat(VT.Lost, ", ")) end
+end
+end
 function App.UpdateHud()
 	App.RbxMenuLook()   -- (twice a second, in case Roblox didn't say so)
 	if App.Minimized then pcall(App.UpdateMiniHud) end
@@ -19235,6 +19596,7 @@ function App.ReportLines(out, rest)
 		blr and string.format("  now: %s, mode %s, wave %s, %d steps, %d speed changes", tostring(blr.Map), tostring(blr.Mode), tostring(blr.Waves), #blr.Steps, #blr.SpeedLog) or ""))
 	local MW = App.Planner.W
 	table.insert(out, string.format("MAP DRAWING  clicks: %d direct, %d backup, %d without ground  last=%s  pieces=%d  problem=%s", MW.Dbg.Direct, MW.Dbg.Backup, MW.Dbg.None, tostring(MW.Dbg.Last), #MW.Prims, tostring(MW.Broke or "none")))
+	pcall(App.VT.Report, out)
 	table.insert(out, string.format("PLANNER  plans=%d  map pictures: %d loaded, %d failed  can-load=%s  on the map=%s", #App.Planner.Plans, App.Planner.Pic.Got, App.Planner.Pic.Failed, tostring(App.AssetFn() ~= nil), App.Planner.W.Up() and (#(App.Planner.W.Plan.World or {}) .. " drawings") or "off"))
 	local _, vsFrom = VS.Call()
 	local vsMode, vsWaves, vsMap = VS.Rule()
@@ -19680,6 +20042,7 @@ function App.Tick()
 	local d = App.Data
 	local okH, errH = pcall(App.UpdateHud)
 	if not okH then Con.Log("WARN", "status card: " .. tostring(errH)) end
+	App.VT.Step()
 	-- status bar
 	local sep = '<font color="' .. T.Hex(T.Muted) .. '">  ·  </font>'
 	local bits = {}
@@ -26852,6 +27215,7 @@ G.Wspr = {
 		pcall(GD.Flush)
 		pcall(App.Maker.Quit)
 		pcall(AB.PickStop)
+		pcall(App.VT.Quit)   -- the game's voting screen goes back to its place
 		pcall(App.Planner.W.Close, true)
 		pcall(App.Planner.Close, true)
 		pcall(App.Planner.Flush)

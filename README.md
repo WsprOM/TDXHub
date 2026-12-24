@@ -25,7 +25,7 @@ The sidebar has five entries. The pages that belong together are **tabs** of one
   - **Queue**: towers waiting to be replaced and why, the upgrades Wspr will buy next, and this match's numbers. To upgrade just one tower, open it on **My towers** and add it from there.
 - **Strategy**
   - **Strategies** (beta): record a match (every place, upgrade, targeting change, ability, sell, skip vote and game speed change, with its wave and cash), make one from a plan with **Add strategy** (type the steps, click where the towers go), follow a saved strategy step by step with **Guide**, add your own notes and map drawings to its steps, and share strategies with friends as a code. Every move is yours, unless you switch on **Auto upgrade** on the guide card: then you place the towers, and Wspr buys their levels and sets their targeting.
-  - **Planner** (beta): plan a strategy on a picture of the map from above, alone or for a team of 2 to 4. Draw areas, place tower pictures, add arrows, text and icons, write the strategy as text wave by wave, and share the plan as a code or a screenshot. In a match you can also draw on the real map. It only draws: nothing is sent to the game.
+  - **Planner** (beta): plan a strategy on a picture of the map from above, alone or for a team of 2 to 4. Draw areas, place tower pictures, add arrows, text and icons, write the strategy as text wave by wave, and share the plan as a code or a screenshot. In a match you can also draw on the real map, and **Hide the voting screen** keeps the vote for the difficulty out of your way while you do. It only draws: nothing is sent to the game.
   - **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to follow it again with Guide.
 - **Match**
   - **This match**: the match right now, **Wave skip** (click the waves to skip or to keep), your cash goals, and **Back to the lobby**.
@@ -59,6 +59,15 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.36.0
+Look at the map and draw on it while the game still asks for the difficulty.
+
+**New**
+- **Hide the voting screen** (Strategy → Planner, and Settings → General → In the world). When a match starts with a vote for the difficulty, Wspr puts that screen away, so the map is free to look at and draw on. It's off until you switch it on.
+- **A small bar while it's away:** the seconds left to vote, **Draw on the map**, and **Show voting** to bring it back. Press **Hide voting** to put it away again. Wspr never votes for you.
+- **A key for it**, if you want one: Settings → General → Keyboard, "Show / hide the voting screen". It works with the switch off too.
+- When the vote is over, everything is back where the game had it. The votes in a match (skipping a wave, game speed) and the map vote stay as they are.
 
 ### 1.35.1
 The buttons glow, not a box behind them.
