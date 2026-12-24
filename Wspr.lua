@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.27.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.28.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -603,6 +603,11 @@ U.ICONS = {
 	eye = { { "o", 1.6, 4.2, 12.8, 7.6, 9, 1.4 }, { "r", 6, 6, 4, 4, 9 } },
 	eyeoff = { { "o", 1.6, 4.2, 12.8, 7.6, 9, 1.4 }, { "l", 3, 3, 10, 10, "/", 1.8 } },
 	target = { { "o", 2.8, 2.8, 10.4, 10.4, 9, 1.4 }, { "r", 6, 6, 4, 4, 9 } },
+	-- the guide's steps: place, upgrade, ability, skip
+	drop = { { "r", 7.1, 1.4, 1.8, 7.6, 1 }, { "l", 3.4, 4.4, 5.1, 5.1, "\\", 1.9 }, { "l", 7.5, 4.4, 5.1, 5.1, "/", 1.9 }, { "r", 2.8, 12, 10.4, 1.9, 1 } },
+	rise = { { "l", 2.7, 2.2, 5.8, 5.8, "/", 2 }, { "l", 7.5, 2.2, 5.8, 5.8, "\\", 2 }, { "l", 2.7, 7.4, 5.8, 5.8, "/", 2 }, { "l", 7.5, 7.4, 5.8, 5.8, "\\", 2 } },
+	bolt = { { "l", 3.6, 0.8, 7.4, 7.4, "/", 2.3 }, { "r", 3.4, 7, 9.2, 2, 0 }, { "l", 5, 7.8, 7.4, 7.4, "/", 2.3 } },
+	jump = { { "l", 2.4, 2.6, 5.6, 5.6, "\\", 1.9 }, { "l", 2.4, 7.8, 5.6, 5.6, "/", 1.9 }, { "l", 7.8, 2.6, 5.6, 5.6, "\\", 1.9 }, { "l", 7.8, 7.8, 5.6, 5.6, "/", 1.9 } },
 	search = { { "o", 2.6, 2.6, 7.6, 7.6, 9, 1.5 }, { "l", 9.6, 9.6, 4.2, 4.2, "\\", 1.9 } },
 	alert = { { "r", 7, 2.8, 2, 6.8, 1 }, { "r", 7, 11.2, 2, 2, 1 } },
 	info = { { "r", 7, 2.8, 2, 2, 1 }, { "r", 7, 6.4, 2, 6.8, 1 } },
@@ -19207,7 +19212,14 @@ function GD.Build(rec)
 		end
 		if #out > n then out[#out].From, out[#out].To = i, i end   -- which recorded steps it is: notes and drawings are kept on those
 	end
-	for _, st in ipairs(out) do st.Wave = tonumber(st.Wave) end
+	-- the levels a tower ends up with: its place step says them too ("Place Behemoth Factory 2-5")
+	local goal = {}
+	for i = #out, 1, -1 do
+		local st = out[i]
+		st.Wave = tonumber(st.Wave)
+		if st.K == "upgrade" and not goal[st.Ref] then goal[st.Ref] = GD.Target(st) end
+		if st.K == "place" then st.Goal = goal[st.Ref] end
+	end
 	return out
 end
 -- the levels an upgrade goal means, as a full list ({ 2, 4 }), for this many paths
@@ -19960,29 +19972,164 @@ function GD.Oval(cam, pos, r)
 	local h = math.clamp(2 * math.sqrt(a.Y * a.Y + b.Y * b.Y), 8, 700)
 	return Vector2.new(w, h), c, v.Z
 end
--- one marker: oval + ripple + beam + label, or an arrow at the screen's edge when it's off screen
+-- the guide's own look: a diamond with the step's sign in it, its words, the levels in a badge and as little bars
+GD.SIGN = { place = "drop", upgrade = "rise", act = "bolt", aim = "target", skip = "jump" }
+function GD.Diamond(parent, st, col, side)
+	local mid, box = Vector2.new(0.5, 0.5), nil
+	box = U.Frame({ Parent = parent, AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(side, side) })
+	local gem = U.Frame({ Parent = box, BackgroundColor3 = T.White, BackgroundTransparency = 0, Rotation = 45, Size = UDim2.fromScale(1, 1) })
+	U.Corner(math.floor(side * 0.26)).Parent = gem
+	U.New("UIGradient", { Parent = gem, Rotation = 20, Color = ColorSequence.new(col:Lerp(T.White, 0.12), col:Lerp(T.Ink, 0.5)) })
+	U.New("UIStroke", { Parent = gem, Color = col:Lerp(T.White, 0.45), Thickness = 1.4, Transparency = 0.15 })
+	local kind = GD.SIGN[st.Aim ~= nil and "aim" or st.K]
+	if kind then
+		local _, set = U.Icon(box, kind, math.floor(side * 0.68), { AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2 })
+		set(T.White)
+	else
+		local txt = st.N or (st.K == "sell" and "$") or tostring(st.Speed or "?")
+		U.Text({ Parent = box, Text = txt, Font = T.Black, TextSize = math.floor(side * (#txt > 2 and 0.42 or 0.56)), TextColor3 = T.White, TextXAlignment = Enum.TextXAlignment.Center,
+			AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(side * 2, side), ZIndex = 2, TextTruncate = Enum.TextTruncate.None })
+	end
+	return box
+end
+-- a colour's own text colour: dark on a light one
+function GD.Ink(col) return (col.R * 0.3 + col.G * 0.59 + col.B * 0.11) > 0.52 and T.Ink or T.White end
+function GD.NewBadge(parent, z)
+	local b = U.Text({ Parent = parent, Text = "", Font = T.Black, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = T.Good, BackgroundTransparency = 0, Visible = false, ZIndex = z, TextTruncate = Enum.TextTruncate.None })
+	U.Corner(6).Parent = b
+	return b
+end
+-- the two upgrade paths as little bars: full up to where the tower is, half up to where the step takes it
+function GD.NewMeter(parent, z) return { F = U.Frame({ Parent = parent, Visible = false, ZIndex = z }), Pips = {} } end
+function GD.SetMeter(m, name, goal, now, col)
+	m.F.Visible = goal ~= nil
+	if not goal then return 0 end
+	local max = (GD.Rules(name) or {}).Max or { 5, 5 }
+	local n, wide, row = 0, 0, 0
+	for p = 1, math.max(#goal, #max) do
+		local len = math.min(8, math.max(max[p] or 0, goal[p] or 0))
+		if len > 0 then
+			for i = 1, len do
+				n += 1
+				local pip = m.Pips[n]
+				if not pip then
+					pip = U.Frame({ Parent = m.F, BackgroundTransparency = 0, Size = UDim2.fromOffset(7, 5) })
+					U.Corner(2).Parent = pip
+					m.Pips[n] = pip
+				end
+				pip.Position, pip.Visible = UDim2.fromOffset((i - 1) * 9, row * 7), true
+				local has, gets = i <= (now and now[p] or 0), i <= (goal[p] or 0)
+				pip.BackgroundColor3 = has and T.White or gets and col or T.White
+				pip.BackgroundTransparency = has and 0 or gets and 0.1 or 0.86
+			end
+			row += 1
+			wide = math.max(wide, len * 9 - 2)
+		end
+	end
+	for i = n + 1, #m.Pips do m.Pips[i].Visible = false end
+	m.F.Size = UDim2.fromOffset(wide, math.max(0, row * 7 - 2))
+	return wide, math.max(0, row * 7 - 2)
+end
+-- the sign over the spot. It grows with its words, so nothing is cut off
+function GD.NewSign(parent)
+	local f = U.Frame({ Parent = parent, Name = "Sign", AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Card, BackgroundTransparency = 0.03, Size = UDim2.fromOffset(200, 58), ZIndex = 5 })
+	U.Corner(14).Parent = f
+	local N = { F = f, W = 200, H = 58 }
+	N.Scale = U.New("UIScale", { Parent = f, Scale = 1 })
+	N.Stroke = U.New("UIStroke", { Parent = f, Thickness = 1.6, Color = T.Good })
+	U.New("UIGradient", { Parent = N.Stroke, Rotation = 12, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.45, 0.2), NumberSequenceKeypoint.new(1, 0.7) }) })
+	-- the step's colour, running out to the right
+	N.Wash = U.Frame({ Parent = f, BackgroundTransparency = 0, Size = UDim2.fromScale(1, 1), ZIndex = 5 })
+	U.Corner(14).Parent = N.Wash
+	U.New("UIGradient", { Parent = N.Wash, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.62), NumberSequenceKeypoint.new(0.5, 0.94), NumberSequenceKeypoint.new(1, 1) }) })
+	-- the point it stands on
+	N.Tip = U.Frame({ Parent = f, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 0, Position = UDim2.fromScale(0.5, 1), Rotation = 45, Size = UDim2.fromOffset(9, 9), ZIndex = 7 })
+	U.Corner(2).Parent = N.Tip
+	N.Gem = U.Frame({ Parent = f, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 29, 0.5, 0), Size = UDim2.fromOffset(28, 28), ZIndex = 6 })
+	N.GemS = U.New("UIScale", { Parent = N.Gem, Scale = 1 })
+	N.Kick = U.Text({ Parent = f, Text = "", RichText = true, Font = T.Black, TextSize = 10, Position = UDim2.fromOffset(56, 8), Size = UDim2.new(1, -70, 0, 12), ZIndex = 6, TextTruncate = Enum.TextTruncate.None })
+	N.Cost = U.Text({ Parent = f, Text = "", Font = T.Bold, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 43), Size = UDim2.fromOffset(40, 12), ZIndex = 6, TextTruncate = Enum.TextTruncate.None })
+	N.Title = U.Text({ Parent = f, Text = "", Font = T.Black, TextSize = 15, TextColor3 = T.Text, Position = UDim2.fromOffset(56, 21), Size = UDim2.fromOffset(100, 20), ZIndex = 6, TextTruncate = Enum.TextTruncate.None })
+	N.Badge, N.Meter = GD.NewBadge(f, 6), GD.NewMeter(f, 6)
+	-- how close you are to paying for it
+	N.Track = U.Frame({ Parent = f, BackgroundColor3 = T.White, BackgroundTransparency = 0.88, Position = UDim2.fromOffset(56, 47), Size = UDim2.new(1, -70, 0, 4), ZIndex = 6 })
+	U.Corner(UDim.new(1, 0)).Parent = N.Track
+	N.Fill = U.Frame({ Parent = N.Track, BackgroundTransparency = 0, Size = UDim2.fromScale(0, 1), ZIndex = 6 })
+	U.Corner(UDim.new(1, 0)).Parent = N.Fill
+	return N
+end
+-- d: the step, its number, words, badge, levels (Goal, Now), colour, and whether its wave, cash and Wspr itself are ready
+function GD.SetSign(N, d)
+	local st, col = d.St, d.Col
+	if d.Cost then U.Tween(N.Fill, 0.3, { Size = UDim2.fromScale(d.Frac, 1), BackgroundColor3 = d.Frac >= 1 and T.Good or T.Warn }, Enum.EasingStyle.Quad) end
+	local cost = d.Cost and "$" .. U.Short(math.ceil(d.Cost)) or ""
+	local sig = table.concat({ d.I, d.Words, d.Badge or "", d.Now and GD.LvText(d.Now) or "", tostring(d.WaveOk), tostring(d.Auto), cost, tostring(d.Frac >= 1) }, "|")
+	if N.Sig == sig then return end
+	N.Sig = sig
+	if N.GemOf ~= st then
+		N.GemOf = st
+		for _, c in ipairs(N.Gem:GetChildren()) do if c ~= N.GemS then c:Destroy() end end
+		GD.Diamond(N.Gem, st, col, 28)
+	end
+	N.Stroke.Color, N.Wash.BackgroundColor3, N.Tip.BackgroundColor3 = col, col, col:Lerp(T.White, 0.25)
+	local kick, plain = "STEP " .. d.I, "STEP " .. d.I
+	if st.Wave and not st.Start then
+		plain ..= "  ·  WAVE " .. st.Wave
+		kick ..= "  ·  " .. (d.WaveOk and "" or '<font color="' .. T.Hex(T.Warn) .. '">') .. "WAVE " .. st.Wave .. (d.WaveOk and "" or "</font>")
+	end
+	if d.Auto then plain ..= "  ·  AUTO" kick ..= '  ·  <font color="' .. T.Hex(T.White) .. '">AUTO</font>' end
+	N.Kick.Text, N.Kick.TextColor3 = kick, col:Lerp(T.White, 0.2)
+	N.Cost.Text, N.Cost.TextColor3 = cost, d.Frac >= 1 and T.Good or T.Warn
+	N.Title.Text = d.Words
+	local x = 56 + math.ceil(U.TextWidth(d.Words, 15, T.Black)) + 2
+	N.Title.Size = UDim2.fromOffset(x - 56, 20)
+	N.Badge.Visible = d.Badge ~= nil
+	if d.Badge then
+		local w = math.ceil(U.TextWidth(d.Badge, 13, T.Black)) + 14
+		N.Badge.Text, N.Badge.BackgroundColor3, N.Badge.TextColor3 = d.Badge, col, GD.Ink(col)
+		N.Badge.Position, N.Badge.Size = UDim2.fromOffset(x + 6, 22), UDim2.fromOffset(w, 19)
+		x += 6 + w
+	end
+	local mw, mh = GD.SetMeter(N.Meter, st.Tower, d.Goal, d.Now, col)
+	N.W = math.ceil(math.max(x, 56 + U.TextWidth(plain, 10, T.Black) + (mw > 0 and mw + 14 or 0)) + 14)
+	N.H = d.Cost and 60 or 49
+	if mw > 0 then N.Meter.F.Position = UDim2.fromOffset(N.W - 14 - mw, 12 - math.floor(mh / 2)) end
+	local cw = math.ceil(U.TextWidth(cost, 10, T.Bold)) + 2
+	N.Track.Visible, N.Track.Size, N.Cost.Size = d.Cost ~= nil, UDim2.new(1, -70 - cw - 8, 0, 4), UDim2.fromOffset(cw, 12)
+	N.F.Size = UDim2.fromOffset(N.W, N.H)
+end
+-- one marker: a ring on the ground with light coming out of it, and the sign on top. Off screen (or under the guide's
+-- card): an arrow that way, with the sign beside it
 function GD.NewMarker(parent)
 	local M = {}
+	local mid = Vector2.new(0.5, 0.5)
 	M.Root = U.Frame({ Parent = parent, Size = UDim2.fromScale(1, 1), ZIndex = 2 })
-	M.Fill = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = T.Good, BackgroundTransparency = 0.82, ZIndex = 2 })
+	M.Fill = U.Frame({ Parent = M.Root, AnchorPoint = mid, BackgroundColor3 = T.Good, BackgroundTransparency = 0.8, ZIndex = 2 })
 	U.Corner(UDim.new(1, 0)).Parent = M.Fill
-	M.Ring = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 3 })
+	M.Ring = U.Frame({ Parent = M.Root, AnchorPoint = mid, ZIndex = 3 })
 	U.Corner(UDim.new(1, 0)).Parent = M.Ring
 	M.RingS = U.New("UIStroke", { Parent = M.Ring, Thickness = 3, Color = T.Good })
-	M.Ripple = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 2 })
+	-- two bright arcs going round it
+	M.RingG = U.New("UIGradient", { Parent = M.RingS, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.5, 0.75), NumberSequenceKeypoint.new(1, 0) }) })
+	M.Ripple = U.Frame({ Parent = M.Root, AnchorPoint = mid, ZIndex = 2 })
 	U.Corner(UDim.new(1, 0)).Parent = M.Ripple
 	M.RipS = U.New("UIStroke", { Parent = M.Ripple, Thickness = 2, Color = T.Good })
-	M.Beam = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Good, BackgroundTransparency = 0, Size = UDim2.fromOffset(3, 70), ZIndex = 3 })
-	U.New("UIGradient", { Parent = M.Beam, Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.6, 0.35), NumberSequenceKeypoint.new(1, 0.1) }) })
-	M.Tag = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Card, BackgroundTransparency = 0.05, Size = UDim2.fromOffset(170, 34), ZIndex = 5 })
-	U.Corner(UDim.new(1, 0)).Parent = M.Tag
-	M.TagS = U.New("UIStroke", { Parent = M.Tag, Thickness = 1.5, Color = T.Good, Transparency = 0.1 })
-	M.TagIcon = U.Frame({ Parent = M.Tag, Position = UDim2.fromOffset(4, 4), Size = UDim2.fromOffset(26, 26), ZIndex = 6 })
-	M.TagText = U.Text({ Parent = M.Tag, Text = "", Font = T.Bold, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(36, 0), Size = UDim2.new(1, -46, 1, 0), ZIndex = 6 })
-	M.Arrow = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = T.Good, BackgroundTransparency = 0.1, Size = UDim2.fromOffset(38, 38), Visible = false, ZIndex = 6 })
+	local up = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.55, 0.92), NumberSequenceKeypoint.new(1, 0.68) })
+	M.Light = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Good, BackgroundTransparency = 0, ZIndex = 2 })
+	U.New("UIGradient", { Parent = M.Light, Rotation = 90, Transparency = up })
+	M.Beam = U.Frame({ Parent = M.Root, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Good, BackgroundTransparency = 0, Size = UDim2.fromOffset(2, 70), ZIndex = 3 })
+	U.New("UIGradient", { Parent = M.Beam, Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(0.6, 0.35), NumberSequenceKeypoint.new(1, 0.1) }) })
+	M.Dots = {}
+	for i = 1, 3 do
+		M.Dots[i] = U.Frame({ Parent = M.Root, AnchorPoint = mid, BackgroundColor3 = T.White, BackgroundTransparency = 0, Size = UDim2.fromOffset(6, 6), ZIndex = 4 })
+		U.Corner(UDim.new(1, 0)).Parent = M.Dots[i]
+	end
+	M.Sign = GD.NewSign(M.Root)
+	M.Ground = { M.Fill, M.Ring, M.Ripple, M.Light, M.Beam, M.Sign.Tip, M.Dots[1], M.Dots[2], M.Dots[3] }   -- what only shows with the spot on screen
+	M.Arrow = U.Frame({ Parent = M.Root, AnchorPoint = mid, BackgroundColor3 = T.Good, BackgroundTransparency = 0.1, Size = UDim2.fromOffset(38, 38), Visible = false, ZIndex = 6 })
 	U.Corner(UDim.new(1, 0)).Parent = M.Arrow
 	U.New("UIStroke", { Parent = M.Arrow, Thickness = 2, Color = T.White, Transparency = 0.5 })
-	M.Chev = U.Frame({ Parent = M.Arrow, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(14, 14), ZIndex = 7 })
+	M.Chev = U.Frame({ Parent = M.Arrow, AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(14, 14), ZIndex = 7 })
 	for _, rot in ipairs({ 45, -45 }) do
 		U.Frame({ Parent = M.Chev, AnchorPoint = Vector2.new(1, 0.5), BackgroundColor3 = T.White, BackgroundTransparency = 0, Position = UDim2.new(1, -1, 0.5, rot > 0 and -3 or 3),
 			Size = UDim2.fromOffset(10, 3), Rotation = rot, ZIndex = 7 })
@@ -19993,48 +20140,115 @@ function GD.PaintMarker(M, col)
 	if M.Col == col then return end
 	M.Col = col
 	M.Fill.BackgroundColor3, M.RingS.Color, M.RipS.Color = col, col, col
-	if M.Beam then M.Beam.BackgroundColor3, M.TagS.Color, M.Arrow.BackgroundColor3 = col, col, col end
+	M.Light.BackgroundColor3, M.Beam.BackgroundColor3, M.Arrow.BackgroundColor3 = col, col, col
+	for _, d in ipairs(M.Dots) do d.BackgroundColor3 = col:Lerp(T.White, 0.45) end
 end
--- per frame: place it (pos = the ground point; up = how high the label floats above it)
-function GD.PlaceMarker(M, cam, pos, r, t, up)
+-- per frame: place it (pos = the ground point; up = how high the sign floats above it; boxes = what covers the map: the
+-- guide's card and the plan's picture beside it, each { left, top, right, bottom })
+function GD.PlaceMarker(M, cam, pos, r, t, up, boxes)
 	if not pos then M.Root.Visible = false return end
 	M.Root.Visible = true
 	local size, c, z = GD.Oval(cam, pos, r)
-	local vp = cam.ViewportSize
+	local vp, N = cam.ViewportSize, M.Sign
+	local k = (vp.X < 900 or vp.Y < 500) and 0.8 or 1
+	if N.Scale.Scale ~= k then N.Scale.Scale = k end
+	local w, h = N.W * k, N.H * k
 	local onScreen = size and c.X > -40 and c.X < vp.X + 40 and c.Y > -40 and c.Y < vp.Y + 40
-	for _, k in ipairs({ "Fill", "Ring", "Ripple", "Beam", "Tag" }) do if M[k] then M[k].Visible = onScreen and true or false end end
-	if M.Arrow then M.Arrow.Visible = not onScreen end
+	local under
+	for _, b in ipairs(boxes) do if onScreen and c.X > b[1] - 4 and c.X < b[3] + 4 and c.Y > b[2] - 4 and c.Y < b[4] + 4 then under = b end end
+	onScreen = onScreen and not under and true or false
+	if M.On ~= onScreen then
+		M.On = onScreen
+		for _, f in ipairs(M.Ground) do f.Visible = onScreen end
+		M.Arrow.Visible = not onScreen
+	end
 	if not onScreen then
-		if M.Arrow then
-			local mid = vp / 2
-			local d = c - mid
-			if z and z <= 0 then d = -d end
+		local mid = vp / 2
+		local d, at = c - mid, nil
+		if under then at = Vector2.new(c.X, math.clamp(c.Y, 34, vp.Y - 34))
+		else
+			if z and z <= 0 then d = d * -1 end
 			if d.Magnitude < 1 then d = Vector2.new(0, 1) end
-			local k = math.min((mid.X - 34) / math.max(math.abs(d.X), 1e-3), (mid.Y - 34) / math.max(math.abs(d.Y), 1e-3))
-			local at = mid + d * k
-			M.Arrow.Position = UDim2.fromOffset(at.X, at.Y)
-			M.Arrow.Rotation = math.deg(math.atan2(d.Y, d.X))
-			M.Arrow.Size = UDim2.fromOffset(38 + math.sin(t * 5) * 3, 38 + math.sin(t * 5) * 3)
+			at = mid + d * math.min((mid.X - 34) / math.max(math.abs(d.X), 1e-3), (mid.Y - 34) / math.max(math.abs(d.Y), 1e-3))
 		end
+		-- never under the card either: beside it, on the side with more room
+		local x1, x2
+		for _, b in ipairs(boxes) do x1, x2 = math.min(x1 or b[1], b[1]), math.max(x2 or b[3], b[3]) end
+		local side = math.abs(at.X - mid.X) / mid.X >= math.abs(at.Y - mid.Y) / mid.Y
+		for _, b in ipairs(boxes) do
+			if at.X > b[1] - 24 and at.X < b[3] + 24 and at.Y > b[2] - 24 and at.Y < b[4] + 24 then
+				at, side = Vector2.new(x1 > vp.X - x2 and x1 - 28 or x2 + 28, at.Y), true
+				if under then d = c - at end
+				break
+			end
+		end
+		M.Arrow.Position = UDim2.fromOffset(at.X, at.Y)
+		M.Arrow.Rotation = math.deg(math.atan2(d.Y, d.X))
+		M.Arrow.Size = UDim2.fromOffset(38 + math.sin(t * 5) * 3, 38 + math.sin(t * 5) * 3)
+		-- the sign, on the inside of the arrow
+		local x, y = at.X, at.Y + h / 2
+		if side then x = at.X > mid.X and at.X - 30 - w / 2 or at.X + 30 + w / 2
+		else y = at.Y > mid.Y and at.Y - 30 or at.Y + 30 + h end
+		N.F.Position = UDim2.fromOffset(math.floor(math.clamp(x, w / 2 + 8, math.max(w / 2 + 8, vp.X - w / 2 - 8))), math.floor(math.clamp(y, h + 8, vp.Y - 8)))
 		return
 	end
-	local pulse = 1 + math.sin(t * 4) * 0.06
+	local pulse = 1 + math.sin(t * 4) * 0.05
 	local at = UDim2.fromOffset(c.X, c.Y)
-	M.Fill.Position, M.Ring.Position, M.Ripple.Position = at, at, at
-	M.Fill.Size = UDim2.fromOffset(size.X * pulse, size.Y * pulse)
-	M.Ring.Size = UDim2.fromOffset(size.X * pulse, size.Y * pulse)
-	M.RingS.Transparency = 0.1 + (math.sin(t * 4) + 1) * 0.12
-	local ph = (t % 1.4) / 1.4
-	M.Ripple.Size = UDim2.fromOffset(size.X * (1 + ph * 0.9), size.Y * (1 + ph * 0.9))
-	M.RipS.Transparency = 0.15 + ph * 0.85
-	if M.Beam then
-		local top = cam:WorldToViewportPoint(pos + Vector3.new(0, up or 6, 0))
-		local tipY = math.min(top.Y, c.Y - 40)
-		local bob = math.sin(t * 2.6) * 4
-		M.Beam.Position = UDim2.fromOffset(c.X, c.Y)
-		M.Beam.Size = UDim2.fromOffset(3, math.max(0, c.Y - tipY + bob))
-		M.Tag.Position = UDim2.fromOffset(c.X, tipY - bob)
+	M.Fill.Position, M.Ring.Position, M.Ripple.Position, M.Light.Position, M.Beam.Position = at, at, at, at, at
+	local rx, ry = size.X * pulse, size.Y * pulse
+	M.Fill.Size = UDim2.fromOffset(rx, ry)
+	M.Ring.Size = UDim2.fromOffset(rx, ry)
+	M.RingG.Rotation = (t * 120) % 360
+	local ph = (t % 1.6) / 1.6
+	M.Ripple.Size = UDim2.fromOffset(size.X * (1 + ph * 0.8), size.Y * (1 + ph * 0.8))
+	M.RipS.Transparency = 0.25 + ph * 0.75
+	for i, f in ipairs(M.Dots) do
+		local a = t * 1.7 + i * math.pi * 2 / 3
+		f.Position = UDim2.fromOffset(c.X + math.cos(a) * rx / 2, c.Y + math.sin(a) * ry / 2)
+		f.BackgroundTransparency = 0.35 - math.sin(a) * 0.35   -- the ones behind are fainter
 	end
+	-- the sign: on the light, inside the screen and beside the card
+	local top = cam:WorldToViewportPoint(pos + Vector3.new(0, up or 6, 0))
+	local y = math.floor(math.max(math.min(top.Y, c.Y - 44), h + 8))
+	local x = math.clamp(c.X, w / 2 + 8, math.max(w / 2 + 8, vp.X - w / 2 - 8))
+	for _, b in ipairs(boxes) do
+		if x + w / 2 > b[1] - 8 and x - w / 2 < b[3] + 8 and y > b[2] - 4 and y - h < b[4] + 4 then
+			x = c.X < (b[1] + b[3]) / 2 and math.min(x, b[1] - 10 - w / 2) or math.max(x, b[3] + 10 + w / 2)
+		end
+	end
+	x = math.floor(x)
+	N.F.Position = UDim2.fromOffset(x, y)
+	N.Tip.Position = UDim2.new(0.5, math.clamp((c.X - x) / k, 20 - N.W / 2, N.W / 2 - 20), 1, 0)
+	local tall = math.max(0, c.Y - y)
+	M.Beam.Size = UDim2.fromOffset(2, tall)
+	M.Light.Size = UDim2.fromOffset(rx * 0.86, tall * 0.9)
+end
+-- the step's words on the guide's card, with the levels beside them (or under them, when the words need the room)
+function GD.CardStep(C, st, d)
+	local sig = table.concat({ d.I, d.Words, d.Badge or "", d.Now and GD.LvText(d.Now) or "" }, "|")
+	if C.StepSig == sig then return end
+	C.StepSig = sig
+	local col, room = d.Col, 248
+	local bw = d.Badge and math.ceil(U.TextWidth(d.Badge, 13, T.Black)) + 12 or 0
+	local function wide(z) return math.ceil(U.TextWidth(d.Words, z, T.Black)) + 2 end
+	local z, beside = 18, true
+	while z > 13 and wide(z) + (bw > 0 and bw + 5 or 0) > room do z -= 1 end
+	if wide(z) + (bw > 0 and bw + 5 or 0) > room then
+		z, beside = 18, false
+		while z > 12 and wide(z) > room do z -= 1 end
+	end
+	local two = wide(z) > room   -- a very long name: two lines
+	C.Title.Text, C.Title.TextSize, C.Title.TextWrapped = d.Words, z, two
+	C.Title.Position, C.Title.Size = UDim2.fromOffset(88, two and 24 or 27), UDim2.fromOffset(beside and wide(z) or room, two and 28 or 22)
+	local under = d.Badge ~= nil and not beside
+	C.Badge.Visible = d.Badge ~= nil
+	if d.Badge then
+		C.Badge.Text, C.Badge.BackgroundColor3, C.Badge.TextColor3 = d.Badge, col, GD.Ink(col)
+		C.Badge.Position, C.Badge.Size = under and UDim2.fromOffset(88, 54) or UDim2.fromOffset(88 + wide(z) + 3, 28), UDim2.fromOffset(bw, 20)
+	end
+	C.Detail.Position, C.Detail.Size = UDim2.fromOffset(under and 88 + bw + 8 or 88, 51), UDim2.new(1, under and -108 - bw or -100, 0, 26)
+	local mw, mh = GD.SetMeter(C.Meter, st.Tower, d.Goal, d.Now, col)
+	C.Meter.F.Position = UDim2.fromOffset(330 - mw, 15 - math.floor((mh or 0) / 2))
 end
 
 function GD.BuildUI()
@@ -20083,13 +20297,14 @@ function GD.BuildUI()
 	-- the step (a CanvasGroup, so it can slide and fade as one piece)
 	local main = U.New("CanvasGroup", { Parent = card, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 58), Size = UDim2.new(1, 0, 0, 80), ZIndex = 11 })
 	C.MainG = main
-	C.Halo = U.Frame({ Parent = main, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(46, 40), Size = UDim2.fromOffset(66, 66), BackgroundColor3 = T.Good, BackgroundTransparency = 0.85, ZIndex = 11 })
-	U.Corner(UDim.new(1, 0)).Parent = C.Halo
+	C.Halo = U.Frame({ Parent = main, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(45, 40), Size = UDim2.fromOffset(48, 48), Rotation = 45, BackgroundColor3 = T.Good, BackgroundTransparency = 0.85, ZIndex = 11 })
+	U.Corner(13).Parent = C.Halo
 	C.HaloS = U.New("UIStroke", { Parent = C.Halo, Thickness = 2, Color = T.Good, Transparency = 0.2 })
-	C.IconBox = U.Frame({ Parent = main, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(46, 40), Size = UDim2.fromOffset(52, 52), ZIndex = 12 })
+	C.IconBox = U.Frame({ Parent = main, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(45, 40), Size = UDim2.fromOffset(38, 38), ZIndex = 12 })
 	C.Chip = U.Text({ Parent = main, Text = "", Font = T.Black, TextSize = 10, TextColor3 = T.Good, BackgroundColor3 = T.Good, BackgroundTransparency = 0.82,
 		TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(88, 6), Size = UDim2.fromOffset(70, 18), ZIndex = 12 })
 	U.Corner(UDim.new(1, 0)).Parent = C.Chip
+	C.Badge, C.Meter = GD.NewBadge(main, 12), GD.NewMeter(main, 12)
 	C.Title = U.Text({ Parent = main, Text = "", Font = T.Black, TextSize = 18, TextColor3 = T.Text, Position = UDim2.fromOffset(88, 27), Size = UDim2.new(1, -100, 0, 22), ZIndex = 12 })
 	C.Detail = U.Text({ Parent = main, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(88, 51), Size = UDim2.new(1, -100, 0, 26), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 12 })
 	-- when / cash
@@ -20193,7 +20408,11 @@ function GD.BuildUI()
 	GD.Conn = S.RunService.RenderStepped:Connect(function(dt)
 		if not GD.On or GD.C ~= C or not Live.Alive then return end
 		local t = os.clock() - t0
-		pcall(GD.Frame, C, t, dt)
+		local okF, errF = pcall(GD.Frame, C, t, dt)
+		if not okF and GD.Err ~= errF then
+			GD.Err = errF
+			Con.Log("WARN", "guide marker: " .. tostring(errF))
+		end
 		if os.clock() >= (GD.NextCheck or 0) then
 			GD.NextCheck = os.clock() + 0.25
 			local ok, err = pcall(GD.Check)
@@ -20227,9 +20446,21 @@ function GD.Upcoming(n)
 	end
 	return out
 end
+-- what a step says: its words, and what stands out next to them. "Place Behemoth Factory" + "2-5"
+function GD.Words(st, paths)
+	local n = tostring(st.Tower)
+	if st.K == "place" then return "Place " .. n, st.Goal and GD.LvText(st.Goal) or nil end
+	if st.K == "upgrade" then return "Upgrade " .. n, GD.LvText(GD.Target(st, paths)) end
+	if st.K == "sell" then return "Sell " .. n end
+	if st.Aim ~= nil then return "Set " .. n .. " to", SR.AimText(st.Aim, st.Tower) end
+	if st.K == "act" then return "Use " .. n, tostring(st.Label or "ability") end
+	if st.K == "skip" then return "Vote to skip", st.Wave and "wave " .. st.Wave or nil end
+	if st.K == "speed" then return "Set the speed to", tostring(st.Speed) end
+	return "?"
+end
 function GD.StepText(st)
 	local wave = (st.Wave and not st.Start) and ("  ·  wave " .. st.Wave) or ""
-	if st.K == "place" then return "Place " .. tostring(st.Tower) .. wave end
+	if st.K == "place" then return "Place " .. tostring(st.Tower) .. (st.Goal and " " .. GD.LvText(st.Goal) or "") .. wave end
 	if st.K == "upgrade" then return "Upgrade " .. tostring(st.Tower) .. " to " .. GD.LvText(GD.Target(st)) .. wave end
 	if st.K == "sell" then return "Sell " .. tostring(st.Tower) .. wave end
 	if st.Aim ~= nil then return tostring(st.Tower) .. ": targeting " .. SR.AimText(st.Aim, st.Tower) .. wave end
@@ -20246,13 +20477,13 @@ function GD.Detail(st)
 	if st.K == "place" then
 		if not st.Limit and st.Pin and not st.Pos then return App.Maker.OnPicture(GD.Rec, st.Pin) and "Place it where your plan shows it. Wspr remembers the spot." or "Place it where you want it. Wspr remembers the spot." end
 		if not st.Limit and st.About then return "Place it near the glowing ring, where your plan shows it." end
-		if not st.Limit then return "Place it on the glowing ring." end
+		if not st.Limit then return "Place it on the glowing ring." .. (st.Goal and " Later it goes to " .. GD.LvText(st.Goal) .. "." or "") end
 		return "Can't place: " .. st.Limit .. ". Skipping it in " .. math.max(0, math.ceil(GD.LIMIT_WAIT - (os.clock() - (st.LimitAt or os.clock())))) .. "s."
 	elseif st.K == "upgrade" then
 		local e = GD.Tower(st)
 		local lv = e and AR.ParseLevel(e.Level)
 		local np, left = GD.NextPath(st, lv)
-		return (auto and "Wspr upgrades it to " or "Upgrade to ") .. GD.LvText(GD.Target(st, lv and #lv)) .. (lv and ("  (now " .. GD.LvText(lv) .. ")") or "")
+		return (auto and "Wspr upgrades it" or lv and "Click the outlined tower" or "Upgrade it to " .. GD.LvText(GD.Target(st))) .. (lv and (". It's at " .. GD.LvText(lv) .. " now.") or ".")
 			.. (np and ("\nNext: path " .. np .. (left > 1 and (", " .. left .. " levels") or "")) or "")
 	elseif st.K == "sell" then return "Sell the outlined tower."
 	elseif st.Aim ~= nil then
@@ -20278,12 +20509,14 @@ function GD.Show(animate, how)
 		U.Tween(C.Prog, 0.45, { Size = UDim2.fromScale(math.clamp(GD.SettledN / math.max(1, #GD.Steps), 0, 1), 1) })
 		for _, c in ipairs(C.IconBox:GetChildren()) do c:Destroy() end
 		if GD.Finished or not st then
-			C.Chip.Text, C.Chip.TextColor3, C.Chip.BackgroundColor3 = "DONE", T.Good, T.Good
-			C.Title.Text = "Strategy complete!"
+			C.Chip.Text, C.Chip.TextColor3, C.Chip.BackgroundColor3, C.Chip.Size = "DONE", T.Good, T.Good, UDim2.fromOffset(U.TextWidth("DONE", 10, T.Black) + 20, 18)
+			C.Title.Text, C.Title.TextSize, C.Title.TextWrapped, C.Title.Position, C.Title.Size = "Strategy complete!", 18, false, UDim2.fromOffset(88, 27), UDim2.new(1, -100, 0, 22)
+			C.Badge.Visible, C.Meter.F.Visible, C.StepI = false, false, nil
+			C.Detail.Position, C.Detail.Size = UDim2.fromOffset(88, 51), UDim2.new(1, -100, 0, 26)
 			C.Detail.Text = U.Plural(GD.DoneN, "step") .. " done out of " .. #GD.Steps .. ". GG!"
 				.. ((GD.LimitN or 0) > 0 and ("  " .. U.Plural(GD.LimitN, "tower") .. " skipped (game limit).") or "")
 				.. ((GD.Unequipped or 0) > 0 and ("  " .. U.Plural(GD.Unequipped, "tower") .. " skipped (not equipped).") or "")
-			U.Logo(C.IconBox, 52, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
+			U.Logo(C.IconBox, 42, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
 			C.Kind = T.Good
 			C.NextB.Text = "Close"
 			GD.Buttons()
@@ -20291,20 +20524,13 @@ function GD.Show(animate, how)
 			GD.Refresh()
 			return
 		end
-		local name, col = GD.Kind(st.Aim ~= nil and "aim" or st.K)
+		local _, col = GD.Kind(st.Aim ~= nil and "aim" or st.K)
 		C.Kind = col
+		local name = "STEP " .. GD.I
 		C.Chip.Text, C.Chip.TextColor3, C.Chip.BackgroundColor3 = name, col, col
-		C.Chip.Size = UDim2.fromOffset(U.TextWidth(name, 10, T.Black) + 20, 18)
-		if st.Tower then
-			App.TowerIcon(C.IconBox, st.Tower, 52, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
-		else
-			local tile = U.Frame({ Parent = C.IconBox, BackgroundColor3 = col, BackgroundTransparency = 0.8, Size = UDim2.fromScale(1, 1) })
-			U.Corner(14).Parent = tile
-			U.Stroke(0.5, col, 1).Parent = tile
-			U.Text({ Parent = tile, Text = st.K == "skip" and "»" or tostring(st.Speed or "x"), Font = T.Black, TextSize = st.K == "skip" and 26 or 16, TextColor3 = col:Lerp(T.White, 0.3),
-				TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), TextTruncate = Enum.TextTruncate.None })
-		end
-		C.Title.Text = st.K == "skip" and "Vote to skip" or (st.K == "speed" and "Speed " .. tostring(st.Speed)) or tostring(st.Tower)
+		C.Chip.Size = UDim2.fromOffset(math.ceil(U.TextWidth(name, 10, T.Black)) + 20, 18)
+		GD.Diamond(C.IconBox, st, col, 38)
+		C.StepI, C.StepSig = GD.I, nil   -- its words come with GD.Refresh, a few lines down
 		C.Detail.Text = GD.Detail(st)
 		C.NextB.Text = (GD.Hold or GD.Edit) and "Next" or "Skip"
 		GD.Buttons()
@@ -20316,9 +20542,11 @@ function GD.Show(animate, how)
 				local _, c2 = GD.Kind(s.Aim ~= nil and "aim" or s.K)
 				row.Dot.BackgroundColor3 = c2
 				row.Text.Text = GD.StepText(s) .. ((s.K == "place" and not App.IsEquipped(s.Tower)) and "  (not equipped, skipped)" or "")
+				row.Text.TextSize = 12
+				while row.Text.TextSize > 9 and U.TextWidth(row.Text.Text, row.Text.TextSize, T.Regular) > 296 do row.Text.TextSize -= 1 end
 			end
 		end
-		if #up == 0 then C.Next[1].Text.Visible = true C.Next[1].Text.Text = "That's the last one!" end
+		if #up == 0 then C.Next[1].Text.Visible, C.Next[1].Text.TextSize = true, 12 C.Next[1].Text.Text = "That's the last one!" end
 		GD.Refresh()
 	end
 	if not animate then
@@ -20381,40 +20609,29 @@ function GD.Refresh()
 	end
 	U.Tween(C.CashFill, 0.3, { Size = UDim2.fromScale(frac, 1), BackgroundColor3 = (frac >= 1) and T.Good or (C.Kind or T.Accent) }, Enum.EasingStyle.Quad)
 	C.Ready = ready and st ~= nil and not GD.Paused and not GD.Hold
-	-- what the markers point at
-	C.Target, C.TargetUp, C.TargetR, C.TargetText, C.TargetTower = nil, nil, nil, nil, nil
+	-- what the marker points at, and its words
+	C.Target, C.TargetUp, C.TargetR = nil, nil, nil
 	local glowModel
-	if st and not GD.Paused then
-		if st.K == "place" then
-			C.Target, C.TargetUp, C.TargetR = st.Pos, 7, 2.6
-			C.TargetText = "Place " .. tostring(st.Tower)
-			C.TargetTower = st.Tower
-		elseif st.Ref then
-			local e = GD.Tower(st)
-			if e and e.M then
+	if st then
+		local e = st.Ref and st.K ~= "place" and GD.Tower(st) or nil
+		local lv = e and AR.ParseLevel(e.Level) or nil
+		local words, badge = GD.Words(st, lv and #lv)
+		local d = { St = st, I = GD.I, Words = words, Badge = badge, Col = select(2, GD.Kind(st.Aim ~= nil and "aim" or st.K)), Now = st.K == "upgrade" and lv or nil,
+			Goal = st.K == "place" and st.Goal or st.K == "upgrade" and GD.Target(st, lv and #lv) or nil,
+			WaveOk = waveOk, Auto = GD.AutoOn() and not GD.Edit and (st.K == "upgrade" or st.Aim ~= nil), Cost = cost and cost > 0 and cost or nil, Frac = frac }
+		if C.StepI == GD.I then GD.CardStep(C, st, d) end
+		if not GD.Paused then
+			if st.K == "place" then C.Target, C.TargetUp, C.TargetR = st.Pos, 7, 2.6
+			elseif e and e.M then
 				local p = D.Pivot(e.M)
-				if p then
-					C.Target, C.TargetUp, C.TargetR = p, 7, 3
-					C.TargetText = (st.K == "upgrade" and ("Upgrade to " .. GD.LvText(GD.Target(st, #(AR.ParseLevel(e.Level) or {})))))
-						or (st.K == "sell" and "Sell this") or (st.Aim ~= nil and ("Targeting: " .. SR.AimText(st.Aim, st.Tower))) or tostring(st.Label or "Use ability")
-					C.TargetTower = st.Tower
-					glowModel = e.M
-				end
+				if p then C.Target, C.TargetUp, C.TargetR, glowModel = p, 7, 3, e.M end
 			end
 		end
+		if C.Target then GD.SetSign(C.Main.Sign, d) end
 	end
 	GD.SetGlow(glowModel, C.Kind or T.Accent)
 	GD.PaintMarks()
 	App.Planner.W.Face(GD.MarkL or {})
-	-- the label on the marker
-	if C.TargetText ~= C.MarkText or C.TargetTower ~= C.MarkTower then
-		C.MarkText, C.MarkTower = C.TargetText, C.TargetTower
-		local M = C.Main
-		M.TagText.Text = C.TargetText or ""
-		for _, c in ipairs(M.TagIcon:GetChildren()) do c:Destroy() end
-		if C.TargetTower then App.TowerIcon(M.TagIcon, C.TargetTower, 26, {}) end
-		M.Tag.Size = UDim2.fromOffset(math.min(260, U.TextWidth(C.TargetText or "", 12, T.Bold) + 52), 34)
-	end
 end
 -- every frame
 function GD.Frame(C, t, dt)
@@ -20424,7 +20641,7 @@ function GD.Frame(C, t, dt)
 	-- the card: the border's colours go round, faster when you can do the step
 	C.StrokeG.Rotation = (C.StrokeG.Rotation + dt * (C.Ready and 140 or 45)) % 360
 	local p = (math.sin(t * (C.Ready and 6 or 3)) + 1) / 2
-	local hs = 62 + p * (C.Ready and 10 or 4)
+	local hs = 45 + p * (C.Ready and 7 or 3)
 	C.Halo.Size = UDim2.fromOffset(hs, hs)
 	C.Halo.BackgroundColor3, C.HaloS.Color = col, col
 	C.HaloS.Transparency = C.Ready and (0.05 + p * 0.3) or 0.45
@@ -20433,7 +20650,20 @@ function GD.Frame(C, t, dt)
 	C.Shine.Enabled = C.Ready and true or false
 	-- markers
 	GD.PaintMarker(C.Main, col)
-	GD.PlaceMarker(C.Main, cam, C.Target, C.TargetR or 2.6, t, C.TargetUp)
+	-- what's in the way: the card, and the plan's picture beside it
+	local B, at, sz = C.Boxes or { {} }, C.Card.Position, C.Card.Size
+	C.Boxes = B
+	B[1][1], B[1][2], B[1][3], B[1][4] = at.X.Offset, at.Y.Offset, at.X.Offset + sz.X.Offset, at.Y.Offset + sz.Y.Offset
+	local mini = App.Maker.MiniF
+	if mini and mini.Parent then
+		local w, x = mini.Size.X.Offset, mini.AnchorPoint.X == 1 and at.X.Offset - 10 or B[1][3] + 10 + mini.Size.X.Offset
+		B[2] = B[2] or {}
+		B[2][1], B[2][2], B[2][3], B[2][4] = x - w, at.Y.Offset, x, at.Y.Offset + mini.Size.Y.Offset
+	else B[2] = nil end
+	GD.PlaceMarker(C.Main, cam, C.Target, C.TargetR or 2.6, t, C.TargetUp, B)
+	GD.LiftSpots(C.Main, dt)
+	C.Main.Sign.GemS.Scale = 1 + (C.Ready and p * 0.12 or 0)
+	C.Main.Sign.Stroke.Transparency = C.Ready and p * 0.35 or 0.15
 	if GD.Glow and GD.Glow.Enabled then
 		GD.Glow.FillTransparency = 0.6 + p * 0.25
 		GD.Glow.OutlineTransparency = p * 0.3
@@ -20657,18 +20887,124 @@ end
 function GD.ClearMarks()
 	if GD.MarkF then pcall(function() GD.MarkF:Destroy() end) App.Planner.W.Gone, App.Planner.W.Stale = true, true end
 	GD.MarkF, GD.MarkL, GD.MarkSig = nil, nil, nil
+	for _, part in pairs(GD.Spots or {}) do GD.DropSpot(part) end
+	for _, f in ipairs({ GD.SpotF or false, GD.SignF or false }) do if f then pcall(function() f:Destroy() end) end end
+	GD.Spots, GD.SpotF, GD.SignF = nil, nil, nil
 end
--- the drawings of this step and of the whole guide, and the towers still to come as pictures on their spots (the
+function GD.DropSpot(part)
+	App.Planner.W.Drop(part)
+	if part.S then part.S.G:Destroy() end
+end
+-- a spot that comes later: a ring on the ground and a small sign with the step's number, the tower, the levels it goes
+-- to and its wave. Rings and poles are on a layer of their own (parent), behind all the signs (signs). The lower half of
+-- the boards is empty, that's how they stand on the spot whatever way you look
+function GD.Spot(parent, signs, s, i, first)
+	local W, a, col = App.Planner.W, s.Pos + Vector3.new(0, 0.25, 0), first and T.AccentHi or T.Accent
+	local f = W.Group("Spot", parent, first and 4 or 3)
+	W.Disc(f, a, 1.2, 0.95, col, 0.05)
+	local name, goal = tostring(s.Tower), s.Goal and GD.LvText(s.Goal) or ""
+	local wave = s.Wave and not s.Start and "Wave " .. s.Wave or "Any time"
+	local sub = first and "Next  ·  " .. wave or wave
+	local nw, gw = math.ceil(U.TextWidth(name, 12, T.Bold)) + 2, goal ~= "" and math.ceil(U.TextWidth(goal, 12, T.Black)) + 2 or 0
+	local w, h, stem = 36 + math.ceil(math.max(nw + (gw > 0 and 5 + gw or 0), U.TextWidth(sub, 10, T.Font) + 2)) + 11, 35, 14
+	local g, piece = W.Board(signs, a, w, 2 * (h + stem))
+	local foot = W.Board(f, a, 2, 2)
+	U.Corner(4).Parent = U.Frame({ Parent = foot, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = col, BackgroundTransparency = 0.1, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(8, 6), ZIndex = 1 })
+	local pole = U.Frame({ Parent = foot, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = col, BackgroundTransparency = 0.25, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(2, stem), ZIndex = 1 })
+	U.Corner(1).Parent = pole
+	local p = U.Frame({ Parent = g, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Card, BackgroundTransparency = 0.08, Position = UDim2.new(0.5, 0, 0.5, -stem), Size = UDim2.fromOffset(w, h), ZIndex = 2 })
+	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
+	local k = vp and (vp.X < 900 or vp.Y < 500) and 0.8 or 1
+	if k < 1 then U.New("UIScale", { Parent = p, Scale = k }) end
+	U.Corner(10).Parent = p
+	U.New("UIStroke", { Parent = p, Color = col, Thickness = first and 1.6 or 1.2, Transparency = first and 0.1 or 0.45 })
+	local gem = U.Frame({ Parent = p, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 18, 0.5, 0), Size = UDim2.fromOffset(19, 19), ZIndex = 3 })
+	GD.Diamond(gem, { N = tostring(i) }, col, 19)
+	local words = {}
+	local function word(t, font, size, c, x, y, tw)
+		table.insert(words, U.Text({ Parent = p, Text = t, Font = font, TextSize = size, TextColor3 = c, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(tw, size + 3), ZIndex = 3, TextTruncate = Enum.TextTruncate.None }))
+	end
+	word(name, T.Bold, 12, T.Text, 36, 4, nw)
+	if gw > 0 then word(goal, T.Black, 12, T.AccentHi, 41 + nw, 4, gw) end
+	word(sub, T.Font, 10, T.Sub, 36, 19, w - 40)
+	return f, { G = g, Piece = piece, P = p, Pole = pole, Words = words, K = k, Full = w, W = w * k, H = h * k, Stem = stem, Lift = 0, To = 0 }
+end
+-- signs that would cover each other stand higher, like flags: the one nearest to you stays low. Worked out again only
+-- when the camera or the step changed (while the camera turns: 15 times a second); in between they glide there
+function GD.LiftSpots(M, dt)
+	local W, N = App.Planner.W, M.Sign
+	if not GD.Spots then return end
+	local sig = tostring(GD.MarkSig) .. tostring(N.Sig) .. tostring(M.On)
+	GD.LiftT = (GD.LiftT or 0) + dt
+	if GD.LiftSig ~= sig or GD.LiftT > 0.066 and (GD.LiftCF ~= W.LastCF or W.Stale) then
+		GD.LiftCF, GD.LiftSig, GD.LiftT = W.LastCF, sig, 0
+		local list, taken = {}, {}
+		if M.Root.Visible then
+			local k, x, y = N.Scale.Scale, N.F.Position.X.Offset, N.F.Position.Y.Offset
+			table.insert(taken, { x - N.W * k / 2, y - N.H * k, x + N.W * k / 2, y + 4 })
+			if M.On then
+				local c, r = M.Ring.Position, M.Ring.Size
+				table.insert(taken, { c.X.Offset - r.X.Offset / 2, c.Y.Offset - r.Y.Offset / 2, c.X.Offset + r.X.Offset / 2, c.Y.Offset + r.Y.Offset / 2 })
+			end
+		end
+		for _, part in pairs(GD.Spots) do
+			local s = part.S
+			if s and s.Piece.New then GD.LiftCF = nil end   -- not in its place yet: again next time
+			if s and s.G.Visible then
+				s.X, s.Y = s.G.Position.X.Offset, s.G.Position.Y.Offset
+				table.insert(list, s)
+			end
+		end
+		table.sort(list, function(a, b) if a.Y ~= b.Y then return a.Y > b.Y end return a.X < b.X end)
+		local most = workspace.CurrentCamera.ViewportSize.Y * 0.3
+		for i, s in ipairs(list) do
+			-- up until it's free. No room with its words: only its number then
+			local low, small, hit
+			for try = 1, 2 do
+				small = try == 2
+				s.W = (small and 36 or s.Full) * s.K
+				low, hit = s.Y - s.Stem, true
+				local x1, x2 = s.X - s.W / 2 - 3, s.X + s.W / 2 + 3
+				while hit and s.Y - low < most and low - s.H > 0 do
+					hit = false
+					for _, b in ipairs(taken) do
+						if x1 < b[3] and x2 > b[1] and low > b[2] - 3 and low - s.H < b[4] + 3 then low, hit = b[2] - 4, true end
+					end
+				end
+				if not hit then break end
+				low = s.Y - s.Stem
+			end
+			table.insert(taken, { s.X - s.W / 2, low - s.H, s.X + s.W / 2, low })
+			s.To = s.Y - s.Stem - low
+			if s.Small ~= small then
+				s.Small = small
+				s.P.Size = UDim2.fromOffset(small and 36 or s.Full, 35)
+				for _, t in ipairs(s.Words) do t.Visible = not small end
+			end
+			if s.G.ZIndex ~= 200 - i then s.G.ZIndex = 200 - i end
+		end
+	end
+	for _, part in pairs(GD.Spots) do
+		local s = part.S
+		if s and s.Lift ~= s.To then
+			s.Lift += (s.To - s.Lift) * math.min(1, dt * 12)
+			if math.abs(s.To - s.Lift) < 0.6 then s.Lift = s.To end
+			local up = math.floor(s.Lift + 0.5)
+			s.P.Position, s.Pole.Size = UDim2.new(0.5, 0, 0.5, -s.Stem - up), UDim2.fromOffset(2, s.Stem + up)
+		end
+	end
+end
+-- the drawings of this step and of the whole guide, and the towers still to come as small signs on their spots (the
 -- next two, or all of them). While you're drawing, the toolbar shows the drawings itself
 function GD.PaintMarks()
 	if not GD.On then return end
 	local st = not GD.Finished and GD.Steps[GD.I] or nil
 	local sig = table.concat({ GD.I, GD.SettledN, tostring(GD.Edit), tostring(Cfg.GuideSpots), tostring(st ~= nil), #AR.Loadout }, "|")
 	if sig == GD.MarkSig then return end
-	GD.ClearMarks()
-	GD.MarkSig = sig
-	if not st then return end
 	local W = App.Planner.W
+	if not st then GD.ClearMarks() GD.MarkSig = sig return end
+	if GD.MarkF then pcall(function() GD.MarkF:Destroy() end) W.Gone, W.Stale = true, true end
+	GD.MarkSig = sig
 	GD.MarkF = W.Group("Guide")
 	GD.MarkL = {}
 	W.ToFaces = GD.MarkL
@@ -20678,18 +21014,33 @@ function GD.PaintMarks()
 				if not it.S or it.S >= st.From and it.S <= st.To then W.Draw(GD.MarkF, {}, it) end
 			end
 		end
-		local left = Cfg.GuideSpots and GD.MAX_SPOTS or (GD.Edit and 0 or 2)
-		for i, s in ipairs(GD.Steps) do
-			if left <= 0 then break end
-			if s.K == "place" and s.Pos and i ~= GD.I and GD.Settled[i] == nil and App.IsEquipped(s.Tower) then
-				left -= 1
-				W.Draw(GD.MarkF, {}, { K = "tower", P = { s.Pos.X, s.Pos.Y, s.Pos.Z }, C = 7, N = s.Tower, L = s.Wave and not s.Start and ("Wave " .. s.Wave) or nil })
-			end
-		end
 	end)
 	W.ToFaces = nil
 	W.Face(GD.MarkL)
 	if not ok then Con.Log("WARN", "guide drawings: " .. tostring(err)) end
+	-- the spots: only the ones that changed are made again (there can be 80)
+	if not (GD.SpotF and GD.SpotF.Parent) then GD.SpotF, GD.SignF, GD.Spots = W.Group("GuideSpots", nil, 2), W.Group("GuideSigns", nil, 3), {} end
+	local want, first, left = {}, true, Cfg.GuideSpots and GD.MAX_SPOTS or (GD.Edit and 0 or 2)
+	for i, s in ipairs(GD.Steps) do
+		if left <= 0 then break end
+		if s.K == "place" and s.Pos and i ~= GD.I and GD.Settled[i] == nil and App.IsEquipped(s.Tower) then
+			left -= 1
+			want[table.concat({ i, s.Pos.X, s.Pos.Y, s.Pos.Z, tostring(first) }, "|")] = { s, i, first }
+			first = false
+		end
+	end
+	for key, part in pairs(GD.Spots) do
+		if not want[key] then GD.DropSpot(part) GD.Spots[key] = nil end
+	end
+	for key, x in pairs(want) do
+		if not GD.Spots[key] then
+			local part = { Prims = {}, Faces = {} }
+			GD.Spots[key], W.Making = part, part
+			ok, err = pcall(function() part.F, part.S = GD.Spot(GD.SpotF, GD.SignF, x[1], x[2], x[3]) end)
+			W.Making = nil
+			if not ok then Con.Log("WARN", "guide spots: " .. tostring(err)) end
+		end
+	end
 end
 --// ==========================================================
 --// ABILITY KEYS: one key per ability ("EDJ · Encore" on F). The key uses it straight away, no tower to click

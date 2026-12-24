@@ -60,6 +60,20 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.28.0
+The guide shows each step as a sign on the map, like "Place Behemoth Factory 2-5".
+
+**New**
+- **A sign on the spot of your step**, with a line down to a glowing ring. It says what to do, how far the tower goes later, the wave and the cost. The bar fills up while you save.
+- **A color and symbol for every kind of step:** green to place, purple to upgrade, blue for targeting, red to sell, yellow for a wave skip.
+- **Small bars show the levels of both upgrade paths:** white for what the tower has, colored for what this step adds.
+- **An arrow with the sign** when the spot is off screen or behind the guide card.
+
+**Changed**
+- **No tower pictures on the map or the guide card any more.** Towers still to come have a small sign with the step number, name, levels and wave. Your own notes and drawings look the same as before, and so does the picture of your plan.
+- **Signs don't cover each other** with Show all spots: they stand higher where it's crowded. When there's no room at all, a sign shows only its number.
+- The guide card says the same words as the sign, and "up next" names the levels too.
+
 ### 1.27.0
 Wave skip sees when the game asks, checks that its vote worked, and lets you click the waves.
 
