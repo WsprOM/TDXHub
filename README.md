@@ -60,6 +60,21 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.37.0
+A new loading screen, over the whole screen.
+
+**New**
+- **The loading screen covers everything:** a big ring of runes with the Wspr emblem in the middle. The ring fills with light as Wspr loads. Inside it a star of lines and three arcs turn, each at its own speed.
+- **Loading lines:** two lines run from the ring to both edges of the screen, and a rune lights up at every step. More lines come in from the edges, with small lights running along them to the ring.
+- **It opens like a gate:** when Wspr is ready the ring flashes, the screen parts along the line, and the window is behind it.
+- It takes your theme's color, and fits every screen size.
+- **Hide this screen** (at the bottom) takes it away early. Wspr goes on loading. Clicks don't reach the game while the screen is up.
+- **See it any time:** Settings → General → Starting up → **Play it**. You can switch it off there too.
+
+**Changed**
+- The window is built in smaller pieces, so the loading screen keeps moving meanwhile. The 5 seconds right after you join are still there.
+- With Animations off the loading screen stands still and goes at once.
+
 ### 1.36.1
 The guide leaves abilities to you.
 
