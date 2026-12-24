@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.28.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.28.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -19073,7 +19073,9 @@ end)
 GD.On, GD.Rev = false, 0
 GD.LIMIT_WAIT = 4   -- seconds a place step waits at the game's limit before it's skipped
 GD.GONE_WAIT = 3    -- seconds a tower has to be missing before its steps are skipped
-GD.NEAR = 6         -- studs: a tower this close to a step's spot is on it
+GD.NEAR = 6         -- studs: a tower this close to a step's spot belongs to it
+GD.ON = 2.5         -- studs: a tower this close is right on it
+GD.PULL = 4         -- studs: that much nearer counts the step you're asked for, when a tower lands between two spots
 GD.NICE = { "Nice!", "Done!", "Clean!", "Perfect!", "Smooth!", "Got it!", "Easy!" }
 function GD.Kind(k)
 	if k == "place" then return "PLACE", T.Good end
@@ -19272,15 +19274,34 @@ function GD.Cost(st)
 	end
 	return nil
 end
+function GD.Dist(a, b) return Vector2.new(a.X - b.X, a.Z - b.Z).Magnitude end
+function GD.PlaceOf(ref)
+	for i, st in ipairs(GD.Steps) do if st.K == "place" and st.Ref == ref then return st, i end end
+end
+-- this tower is that place step's (ref) from here on. Loose: it isn't on the spot, so one that lands there takes over.
+-- Off: how far it is from the spot, when that's too far to be right on it
 function GD.LinkTower(ref, e, loose)
 	local h = tostring(e.Hash)
 	local old = GD.Link[ref]
-	if old then GD.Linked[old] = nil end
+	if old then
+		GD.Linked[old] = nil
+		if GD.ByHash[old] then GD.Known[old] = nil end   -- it made room for this one: it counts for the next step of its kind
+	end
 	GD.Link[ref] = h
 	GD.Linked[h] = ref
-	GD.Loose[ref] = loose or nil
-	GD.PosOf[ref] = D.Pivot(e.M) or GD.PosOf[ref]
-	if GD.Rec.Made then U.Safe("learn a spot", App.Maker.Placed, ref, e) end
+	local p = D.Pivot(e.M)
+	local st, i = GD.PlaceOf(ref)
+	local d = p and st and st.Pos and GD.Dist(p, st.Pos)
+	local off = d and d > GD.ON and d or nil
+	GD.Off[ref] = off
+	GD.Loose[ref] = (loose or off and not st.About) and true or nil
+	GD.PosOf[ref] = p or GD.PosOf[ref]
+	if off and off >= GD.NEAR and not st.About and not GD.Known[h] and not GD.Told[h] then
+		GD.Told[h] = true
+		App.Flash(tostring(st.Tower) .. " isn't on its spot, but it counts as step " .. i .. ". To move it, sell it and place it again.", T.Warn)
+	end
+	-- (a spot that was worked out can be a bit wrong, but not by this much: then it's the tower that's in the wrong place)
+	if GD.Rec.Made and not (st and st.About and off and off > GD.NEAR * 4) then U.Safe("learn a spot", App.Maker.Placed, ref, e) end
 end
 -- mark a step: "done" (you did it, whenever that was) or "skipped"
 function GD.Settle(i, how)
@@ -19335,14 +19356,59 @@ function GD.Look()
 	end
 end
 function GD.IsGone(h) return GD.GoneAt[h] ~= nil and os.clock() - GD.GoneAt[h] >= GD.GONE_WAIT end
--- this tower's sell step is done, or you've just sold it for that
+-- this tower's sell step is done, or you've just sold it for that. Sold long before that step: not the strategy's doing
 function GD.SoldAt(ref, h)
-	for i, st in ipairs(GD.Steps) do if st.K == "sell" and st.Ref == ref then return GD.Settled[i] ~= nil or AR.Sold[h] ~= nil end end
+	for i, st in ipairs(GD.Steps) do
+		if st.K == "sell" and st.Ref == ref then return GD.Settled[i] ~= nil or AR.Sold[h] ~= nil and GD.InTime(st, tonumber((App.Data or {}).Wave)) end
+	end
 	return false
 end
+-- true: this tower of the strategy is gone and can be put back; false: it's there, being replaced, or sold for good;
+-- nil: missing, but not for long enough to be sure
+function GD.Missing(ref, h)
+	if GD.ByHash[h] or SR.BeingReplaced(h) or GD.SoldAt(ref, h) then return false end
+	return AR.Sold[h] ~= nil or GD.IsGone(h) or nil
+end
+-- you put a tower back that was gone: its steps count again, for the new one
+function GD.PutBack(ref, e)
+	local old = GD.Link[ref]
+	if old then GD.GoneAt[old], GD.AimNow[old] = nil, nil end
+	GD.LinkTower(ref, e, GD.Loose[ref])
+	GD.Known[tostring(e.Hash)] = true
+	GD.Redo(ref)
+	Con.Log("INFO", "guide: " .. tostring(e.Name) .. " was put back, its steps count again")
+end
+-- a tower you sold to put it somewhere else: its place step is yours again. That's one you sold right after you placed
+-- it, or one that stood in the wrong place. Not when there's nothing left to do with that one and it has been there for a
+-- while: then you just wanted the cash
+function GD.Undo()
+	for ref, h in pairs(GD.Link) do
+		local age = AR.Sold[h] and not GD.ByHash[h] and AR.Sold[h] - (GD.SeenAt[h] or 0)
+		local quick = age and age < 20 and not GD.Known[h]
+		if age and (quick or GD.Off[ref] or GD.Taught[ref]) and GD.Missing(ref, h) then
+			local again = quick or age < 60
+			for i, st in ipairs(GD.Steps) do
+				if st.Ref == ref and st.K ~= "place" and st.K ~= "sell" and (GD.Settled[i] == nil or GD.GoneDrop[i]) then again = true break end
+			end
+			local st, i = GD.PlaceOf(ref)
+			if again and st then
+				GD.Link[ref], GD.Linked[h], GD.GoneAt[h], GD.AimNow[h] = nil, nil, nil, nil
+				GD.Loose[ref], GD.PosOf[ref], GD.Off[ref] = nil, nil, nil
+				GD.Unsettle(i)
+				GD.Redo(ref)
+				if GD.Taught[ref] then U.Safe("forget a spot", App.Maker.Forget, ref) end
+				Con.Log("INFO", "guide: " .. tostring(st.Tower) .. " was sold to put it right, step " .. i .. " again")
+			else
+				GD.Off[ref], GD.Taught[ref] = nil, nil
+			end
+		end
+	end
+end
 -- tie your towers to the strategy's place steps, in any order: a tower on a step's spot is that step's, however
--- far ahead it is. One you put somewhere else counts as the next step of its kind, until one lands on that spot
+-- far ahead it is. Between two spots, the one you're asked for goes first. One you put somewhere else counts as the
+-- next step of its kind, until one lands on that spot, or as one that's gone, when it's nearer to where that was
 function GD.LinkTowers()
+	GD.Undo()
 	local free, any = {}, false
 	-- the strategy's towers that are missing right now, and where they stood
 	local missing
@@ -19357,15 +19423,12 @@ function GD.LinkTowers()
 			-- (when auto-replace is doing it, it says so itself: GD.OnRemap)
 			for ref, h in pairs(p and missing or {}) do
 				local at = GD.PosOf[ref]
-				if AR.Key((GD.Rec.Steps[ref] or {}).Tower) == k and Vector2.new(at.X - p.X, at.Z - p.Z).Magnitude < 2 then
+				if AR.Key((GD.Rec.Steps[ref] or {}).Tower) == k and GD.Dist(at, p) < 2 then
 					if SR.BeingReplaced(h) then
 						p = nil
 					elseif not GD.SoldAt(ref, h) then
-						missing[ref], GD.GoneAt[h], GD.AimNow[h] = nil, nil, nil
-						GD.LinkTower(ref, e, GD.Loose[ref])
-						GD.Known[tostring(e.Hash)] = true
-						GD.Redo(ref)
-						Con.Log("INFO", "guide: " .. tostring(e.Name) .. " was put back, its steps count again")
+						missing[ref] = nil
+						GD.PutBack(ref, e)
 						p = nil
 					end
 					break
@@ -19379,21 +19442,29 @@ function GD.LinkTowers()
 		end
 	end
 	if not any then return end
-	local found, waiting = {}, {}
+	local found, waiting, asked = {}, {}, {}
 	for i, st in ipairs(GD.Steps) do
-		if st.K == "place" and free[st.Key] and st.Pos then
+		if st.K == "place" and free[st.Key] then
 			local h = GD.Link[st.Ref]
-			if not h or (GD.Loose[st.Ref] and GD.ByHash[h]) then
+			local gone = h and GD.Missing(st.Ref, h)
+			local first = not h and GD.Settled[i] == nil and not asked[st.Key]   -- the one of its kind you're asked for
+			if first then asked[st.Key] = true end
+			if st.Pos and (not h or gone or (GD.Loose[st.Ref] and GD.ByHash[h])) then
 				-- the same spot used twice (placed, sold, placed again): the earlier one comes first
 				local blocked = false
 				waiting[st.Key] = waiting[st.Key] or {}
 				for _, o in ipairs(waiting[st.Key]) do
-					if Vector2.new(o.Pos.X - st.Pos.X, o.Pos.Z - st.Pos.Z).Magnitude < 1.5 then blocked = true break end
+					if GD.Dist(o.Pos, st.Pos) < 1.5 then blocked = true break end
 				end
 				if not blocked then
 					for _, f in ipairs(free[st.Key]) do
-						local d = Vector2.new(f.P.X - st.Pos.X, f.P.Z - st.Pos.Z).Magnitude
-						if d < (st.About and GD.NEAR * 2 or GD.NEAR) then table.insert(found, { I = i, St = st, F = f, D = d, Skipped = GD.Settled[i] == "skipped" }) end
+						local d, near = GD.Dist(f.P, st.Pos), st.About and GD.NEAR * 2 or GD.NEAR
+						local by = d
+						if first and not GD.Known[f.H] then near, by = near + GD.PULL, d <= GD.ON and d or math.max(GD.ON, d - GD.PULL) end
+						-- (a tower that's a bit off keeps its step, unless this one is really nearer)
+						if d < near and (not h or gone or d < (GD.Off[st.Ref] or 1e6) - 1) then
+							table.insert(found, { I = i, St = st, F = f, D = by, Gone = gone, Skipped = GD.Settled[i] == "skipped" })
+						end
 					end
 				end
 				if GD.Settled[i] ~= "skipped" then table.insert(waiting[st.Key], st) end
@@ -19411,7 +19482,7 @@ function GD.LinkTowers()
 	for _, c in ipairs(found) do
 		if not taken[c.I] and not GD.Linked[c.F.H] then
 			taken[c.I] = true
-			GD.LinkTower(c.St.Ref, c.F.E)
+			if c.Gone then GD.PutBack(c.St.Ref, c.F.E) else GD.LinkTower(c.St.Ref, c.F.E) end
 		end
 	end
 	-- the rest: only towers you placed since the guide started, once they've stood there for a moment
@@ -19419,11 +19490,29 @@ function GD.LinkTowers()
 	for k, list in pairs(free) do
 		for _, f in ipairs(list) do
 			if not GD.Linked[f.H] and not GD.Known[f.H] and now - (GD.SeenAt[f.H] or now) >= 0.6 then
+				local new, back, bd, wait
 				for i, st in ipairs(GD.Steps) do
-					if st.K == "place" and st.Key == k and GD.Settled[i] == nil and not GD.Link[st.Ref] then
-						GD.LinkTower(st.Ref, f.E, true)
-						break
+					if st.K == "place" and st.Key == k then
+						local h = GD.Link[st.Ref]
+						if not h then
+							if not new and GD.Settled[i] == nil then new = st end
+						else
+							local m = GD.Missing(st.Ref, h)
+							if m == nil then
+								wait = true
+							elseif m then
+								local at = GD.PosOf[st.Ref]
+								local d = math.min(at and GD.Dist(at, f.P) or 1e6, st.Pos and GD.Dist(st.Pos, f.P) or 1e6)
+								if not bd or d < bd then back, bd = st.Ref, d end
+							end
+						end
 					end
+				end
+				if wait then break end   -- one of its kind just disappeared: a moment later it's clear whether this is that one
+				if back and (not new or bd <= (new.Pos and GD.Dist(new.Pos, f.P) or GD.NEAR * 2)) then
+					GD.PutBack(back, f.E)
+				elseif new then
+					GD.LinkTower(new.Ref, f.E, true)
 				end
 			end
 		end
@@ -19482,7 +19571,8 @@ function GD.IsDone(st, front)
 	end
 	local e = GD.ByHash[h]
 	if st.K == "sell" then
-		if e or SR.BeingReplaced(h) then return false end
+		-- (gone long before that wave: it died, or you're placing it again. You may still put it back)
+		if e or SR.BeingReplaced(h) or not (front or GD.InTime(st, w)) then return false end
 		return AR.Sold[h] ~= nil or GD.IsGone(h)
 	end
 	if st.K == "act" and st.Aim ~= nil then
@@ -19533,7 +19623,7 @@ function GD.OnRemap(old, new)
 	-- the guide may have taken the new tower for another step's already: it belongs to this one
 	local other = GD.Linked[new]
 	if other and other ~= ref then
-		GD.Link[other], GD.Loose[other], GD.PosOf[other] = nil, nil, nil
+		GD.Link[other], GD.Loose[other], GD.PosOf[other], GD.Off[other] = nil, nil, nil, nil
 		for i, st in ipairs(GD.Steps) do if st.K == "place" and st.Ref == other then GD.Unsettle(i) end end
 	end
 	GD.Link[ref], GD.Linked[old], GD.Linked[new] = new, nil, ref
@@ -19553,6 +19643,7 @@ function GD.Start(rec, title)
 	GD.Link, GD.Linked, GD.Loose, GD.Known, GD.ActSeen, GD.SpeedSeen = {}, {}, {}, {}, {}, {}
 	GD.ByHash, GD.SeenAt, GD.GoneAt, GD.AimNow, GD.PosOf = {}, {}, {}, {}, {}
 	GD.GoneDrop, GD.AutoTry, GD.AutoN, GD.AimN, GD.AutoWhy = {}, {}, 0, 0, nil
+	GD.Off, GD.Told, GD.Taught = {}, {}, {}
 	GD.LimitHit, GD.LimitN, GD.Unequipped, GD.UnequippedNames = {}, 0, 0, {}
 	GD.NextCheck = 0
 	pcall(Reg.Rebuild)
@@ -19708,12 +19799,13 @@ function GD.Back()
 		GD.Show(true, "back")
 	end
 end
--- all steps done, and then a tower dies and you put it back: with auto upgrade on, its levels are steps again
+-- all steps done, and then a tower dies and you put it back: with auto upgrade on, its levels are steps again. And one
+-- that stands in the wrong place can still be sold and placed right
 function GD.Again()
-	if not Cfg.GuideAuto then return false end
+	if not Cfg.GuideAuto and next(GD.Off) == nil then return false end
 	if os.clock() - (Reg.Last or 0) > 1 then pcall(Reg.Rebuild) end
 	GD.Look()
-	GD.LinkTowers()
+	if Cfg.GuideAuto then GD.LinkTowers() else GD.Undo() end
 	if GD.SettledN >= #GD.Steps then return false end
 	GD.Finished = false
 	return true
@@ -19761,7 +19853,7 @@ function GD.Check(quiet, force)
 	if GD.Finished then
 		GD.Show(true, "finish")
 	elseif GD.I ~= was then
-		GD.Show(true, GD.Settled[was] == "done" and "done" or "skip")
+		GD.Show(true, GD.Settled[was] == "done" and "done" or GD.I < was and "back" or "skip")
 	elseif GD.SettledN > had then
 		GD.Show(false)   -- done ahead of the card: the count and "up next" change, the card stays
 		if GD.C and not GD.AutoOn() then GD.Float(GD.C.Card, Vector2.new(46, 78), "+" .. (GD.SettledN - had) .. " ahead!", T.Good) end
@@ -25718,12 +25810,23 @@ function SM.Placed(ref, e)
 	local k = AR.Known[e.M]
 	local v = k and (typeof(k.Raw) == "CFrame" and k.Raw.Position or typeof(k.Raw) == "Vector3" and k.Raw or k.PlacePos) or AR.Ground(e.M) or D.Pivot(e.M)
 	if typeof(v) ~= "Vector3" then return end
+	local more, pin, was = nil, s.Pin, nil
+	for _, p in ipairs(rec.Made.Pins) do if p.I == pin then was = { P = p.P, Set = p.Set } end end
 	local n = #rec.Steps
-	local more = SM.Learn(rec, s.Pin, v)
+	more = SM.Learn(rec, pin, v)
 	if not more then return end
-	GD.Loose[ref] = nil
+	GD.Loose[ref], GD.Taught[ref] = nil, was
+	if not SM.Moved(rec, n) then return end
+	if not GD.LearnTold then
+		GD.LearnTold = true
+		App.Flash("Saved where you placed it. Next time the guide shows the exact spot.", T.Good)
+	end
+	if more > 0 then App.Flash("Wspr worked out where the other " .. (more == 1 and "tower goes" or more .. " towers go") .. " from your plan. They're marked on the map.", T.Good) end
+end
+-- the strategy's spots changed: the guide's steps too
+function SM.Moved(rec, n)
 	-- (its steps came out differently now, like a targeting choice the game only just told: start over with those)
-	if #rec.Steps ~= n then task.defer(function() if GD.On and GD.Rec == rec then GD.Start(rec, GD.Title) end end) return end
+	if #rec.Steps ~= n then task.defer(function() if GD.On and GD.Rec == rec then GD.Start(rec, GD.Title) end end) return false end
 	for _, st in ipairs(GD.Steps) do
 		if st.K == "place" then
 			local x = rec.Steps[st.Ref]
@@ -25733,11 +25836,18 @@ function SM.Placed(ref, e)
 	end
 	GD.MarkSig = nil
 	GD.Save()
-	if not GD.LearnTold then
-		GD.LearnTold = true
-		App.Flash("Saved where you placed it. Next time the guide shows the exact spot.", T.Good)
-	end
-	if more > 0 then App.Flash("Wspr worked out where the other " .. (more == 1 and "tower goes" or more .. " towers go") .. " from your plan. They're marked on the map.", T.Good) end
+	return true
+end
+-- you sold the tower that spot was learned from, to place it somewhere else: as it was before
+function SM.Forget(ref)
+	local rec, was = GD.Rec, GD.Taught[ref]
+	GD.Taught[ref] = nil
+	local s = rec and rec.Made and rec.Steps[ref]
+	if not (s and s.Pin and was) then return end
+	for _, p in ipairs(rec.Made.Pins) do if p.I == s.Pin then p.P, p.Set = was.P, was.Set end end
+	local n = #rec.Steps
+	SM.Compile(rec)
+	SM.Moved(rec, n)
 end
 end
 

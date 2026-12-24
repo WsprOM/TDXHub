@@ -60,6 +60,19 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.28.1
+The guide keeps following when a tower stands in the wrong place.
+
+**Fixed**
+- **Selling a misplaced tower and placing it right** counted the new one for a later step and skipped the first one's upgrades. Now the guide asks for the same step again, and its upgrades come back too.
+- **A tower that died and was put back a few studs away** wasn't recognised, or not at all when the strategy sells it later. It's the same tower for the guide now, and its levels are steps again.
+- **A tower that lands between two spots of its kind** counts for the step you're asked for, not for the later one it happens to be nearer to.
+- A sell step no longer counts as done when its tower dies many waves before.
+- In a strategy made from a plan, a tower placed far from its ring doesn't move the plan's other spots any more. If you sell a tower to place it somewhere else, the first spot is forgotten.
+
+**New**
+- The guide tells you when a tower isn't on its spot and which step it counts as.
+
 ### 1.28.0
 The guide shows each step as a sign on the map, like "Place Behemoth Factory 2-5".
 
