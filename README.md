@@ -60,6 +60,20 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.30.0
+A new design for the guide's spots on the map, with parts that turn.
+
+**New**
+- **A real circle on the ground** where the step is. Three bright arcs chase each other around it, small marks turn the other way, and in the middle two squares turn against each other like a star that keeps changing.
+- **The inner ring fills up with your cash:** when it's all the way round, you can pay for the step. Then everything turns faster.
+- **Every kind of step has its own wave:** it closes in on the spot when you place or sell a tower, climbs up the tower when you upgrade it, and spreads out for abilities and targeting. Around a tower that's already there, the middle stays free.
+- A new step lands on its spot with a quick spin. A spark runs up the line to the sign, and a light runs around the sign's edge.
+- The tower that comes next has a small turning circle of its own. The ones after it have a quiet square.
+
+**Changed**
+- From far away the circle stays big enough to see.
+- With **Animations** off in Settings, the circle lies still.
+
 ### 1.29.0
 Every step in the guide shows the picture of its tower.
 
