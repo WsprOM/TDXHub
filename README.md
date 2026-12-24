@@ -60,6 +60,18 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.26.1
+A tower that dies is replaced right away, whatever else Wspr is doing.
+
+**Fixed**
+- **Dead towers could go unnoticed while Wspr was buying upgrades.** With many upgrades in a row (the queue, a goal on a tower's card or the guide's Auto upgrade), a tower that died was only seen once they were done. Replacing now has its own turn, so upgrades, abilities, targeting and the guide can't hold it up.
+- The same could happen when the game ran at only a few frames a second.
+
+**Changed**
+- **Several towers are replaced at the same time**, up to 5. One the game answers late doesn't hold up the others any more.
+- **The money for a dead tower is kept back from the moment it dies.** Upgrades and abilities that cost money leave that much, and carry on with the rest. Before, they could spend it first, and the tower had to wait.
+- Upgrades no longer stop completely while a tower is replaced or gets its old levels back: if there's enough money for both, both go on.
+
 ### 1.26.0
 Set up a tower in one place: click it once and everything Wspr does with it is there.
 

@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.26.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.26.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -2145,7 +2145,8 @@ AR.Limbo = {}                                    -- [Model] = towers that left t
 AR.Gone = setmetatable({}, { __mode = "k" })     -- [Model] = towers already judged gone (a fading model is never "your tower" again)
 AR.Targets = {}   -- [tostring(hash)] = { Target, THist } of replacements: an upgrade swaps the model, the hash stays
 AR.Ours = setmetatable({}, { __mode = "k" })     -- [Model] = towers Wspr placed as replacements (claimed by exactly one dead tower)
-AR.Placing = nil                                 -- the queue entry being placed right now (one at a time)
+AR.Air = {}                                      -- the queue entries being placed right now
+AR.Dying = {}                                    -- [info] = towers that are dead or gone and not judged yet
 AR.Pending = {}                                  -- placements seen, waiting for their model
 AR.Queue = {}                                    -- towers waiting to be re-placed
 AR.Sold = {}                                     -- [tostring(hash)] = time of a sell call
@@ -2197,28 +2198,39 @@ function AR.Upgrade(h, path, who)
 	Perf.Sent()
 	AR.MarkOwn(t.Remote, args, who)
 	local res = table.pack(pcall(fn, t.Remote, table.unpack(args, 1, args.n)))
-	AR.Own = nil
+	AR.OwnDone(args)
 	return table.unpack(res, 1, res.n)
 end
 -- Wspr's own remote calls. Whether the remote hook sees them depends on the executor (they aren't namecalls),
 -- so bookkeeping for them is done where they're sent, and the hook skips a call that matches the one being sent:
 -- otherwise an upgrade would be counted twice, and auto-replace's work would land in a strategy recording
+AR.Own = {}   -- the calls being sent right now (several can be: a placement waits for its answer while an upgrade goes out)
 function AR.MarkOwn(remote, args, who)
-	AR.Own = { R = remote, A = args, For = who }
+	table.insert(AR.Own, { R = remote, A = args, For = who })
+end
+function AR.OwnDone(args)
+	for i = #AR.Own, 1, -1 do if AR.Own[i].A == args then table.remove(AR.Own, i) end end
 end
 function AR.IsOwn(remote, args)
-	local own = AR.Own
-	if not own or own.R ~= remote then return false end
-	local n = math.min(tonumber(own.A.n) or 4, 4)
-	for i = 1, n do if own.A[i] ~= args[i] then return false end end
-	AR.Own = nil
-	return true
+	for k, own in ipairs(AR.Own) do
+		if own.R == remote then
+			local same = true
+			for i = 1, math.min(tonumber(own.A.n) or 4, 4) do same = same and own.A[i] == args[i] end
+			if same then table.remove(AR.Own, k) return true end
+		end
+	end
+	return false
 end
 -- the checks TDX runs before it sends an upgrade (UpgradePathClass:UpgradePressed): rebuilding, reviving,
 -- an ability in use, and the exact cost of one level with discounts. true, false + why, or nil if the game can't be asked
-function AR.UpCheck(obj, name, path)
+-- Third: what the level costs. job: it's one of auto-replace's own re-upgrades
+function AR.UpCheck(obj, name, path, job)
 	if type(obj) ~= "table" then return nil end
 	local g, w = AR.Game(), AR.Wrapper()
+	local held, dead = AR.Held()
+	local need, up = 0, nil
+	if not job then need, up = AR.JobsNeed() end
+	local price
 	local ok, res, why = Hash.Game(function()
 		if obj:IsRebuilding() then return false, "tower is rebuilding" end
 		if type(obj.IsReviving) == "function" and obj:IsReviving() then return false, "tower is reviving" end
@@ -2226,12 +2238,20 @@ function AR.UpCheck(obj, name, path)
 		local mult = (g and g.GC and type(g.GC.GetTowerCostMultiplier) == "function") and g.GC.GetTowerCostMultiplier(name) or 1
 		local cost = obj.LevelHandler:GetLevelUpgradeCost(path, 1, obj.BuffHandler:GetDiscount(), mult, obj:GetDynamicPriceScalingData())
 		if w and type(cost) == "number" and not w.Stats:HasCash(cost) then
+			price = cost
 			return false, "waiting for cash ($" .. U.Short(math.ceil(cost - w.Stats:GetCash())) .. " more)"
+		end
+		if type(cost) == "number" then
+			price = cost
+			if dead and (held <= 0 or not w or not w.Stats:HasCash(cost + held)) then
+				return false, (held > 0 and ("keeping $" .. U.Short(held) .. " to put ") or "waiting to put ") .. tostring(dead) .. " back first"
+			end
+			if up and (need == math.huge or (w and not w.Stats:HasCash(cost + held + need))) then return false, "waiting - " .. tostring(up) .. " gets its levels back first" end
 		end
 		return true
 	end)
 	if not ok then return nil end
-	return res, why
+	return res, why, price
 end
 -- TDX's own modules, for the same checks the game runs before you place a tower:
 -- cost = ResourceManager.GetTowerConfig(name).UpgradePathData.BaseLevelData.Cost * GameClass.GetTowerCostMultiplier(name)
@@ -2294,25 +2314,64 @@ function AR.Cash()
 	local ok, _, cash = pcall(Tele.Read)
 	return ok and tonumber(cash) or nil
 end
--- replacements come before re-upgrades: while a tower is being placed or waits for cash, upgrades hold
-function AR.PlacingFirst()
-	if AR.Placing then return true end
-	for _, q in ipairs(AR.Queue) do
-		if q.Why and string.find(q.Why, "cash", 1, true) then return true end
+-- what a tower costs to place, asked at most once a second per kind
+function AR.CostOf(name)
+	AR.Costs = AR.Costs or {}
+	local c = AR.Costs[name]
+	if not c or os.clock() - c.At > 1 then
+		c = { At = os.clock(), N = AR.TowerCost(name) }
+		AR.Costs[name] = c
 	end
-	return false
+	return c.N
 end
--- a re-upgrade is running (one only waiting for your minimum money doesn't count)
-function AR.UpBusy()
-	for job in pairs(AR.UpJobs) do if not job.Min then return true end end
-	return false
+-- a tower that's dead or gone, and hasn't been judged yet: will it be put back?
+function AR.WillReplace(k)
+	if not AR.Tpl or k.Rebuilds or not AR.Allowed(k.PlaceName) or not AR.Allowed(k.Name) or not AR.TowerAllowed(k.Hash) then return false end
+	local now = os.clock()
+	local sold = k.Hash ~= nil and AR.Sold[tostring(k.Hash)]
+	if not Cfg.ReplaceSold and ((sold and now - sold < 10) or (k.DeadAt == nil and now - AR.LastSell < 6)) then return false end
+	-- not seen dying: an upgrade can swap its model, then its number is still on the list
+	if k.DeadAt == nil and (k.Hash == nil or now - (k.Left or now) > 5 or AR.FindByHash(k.Hash) ~= nil) then return false end
+	return (AR.MinCashOk(k.PlaceName, k.Name))
+end
+-- the money kept back for towers that died, and one of them (nil: none). Upgrades and abilities leave that much, from
+-- the moment a tower dies: so its replacement never waits because something else spent the money first, and as long as
+-- there's enough for both, everything goes on at the same time
+function AR.Held()
+	local sum, who = 0, nil
+	if not Cfg.AutoReplace or Live.Lobby then return sum, who end
+	local function add(name)
+		sum += AR.CostOf(name) or 0
+		who = who or name
+	end
+	for _, q in ipairs(AR.Queue) do if q.Hold ~= false and not q.Paid then add(q.PlaceName) end end
+	for k in pairs(AR.Dying) do if AR.WillReplace(k) then add(k.PlaceName or k.Name) end end
+	return sum, who
+end
+-- the same for towers getting their old levels back: what the next level of each costs. Without a price (or a level that
+-- can be read) nothing else is bought meanwhile. One only waiting for your minimum money doesn't count
+function AR.JobsNeed()
+	local sum, who = 0, nil
+	for job in pairs(AR.UpJobs) do
+		if not job.Min then
+			who = who or job.Name
+			sum += job.Need or math.huge
+		end
+	end
+	return sum, who
+end
+-- the game can't be asked what an upgrade costs: then replacing goes first altogether
+function AR.GoesFirst(job)
+	return select(2, AR.Held()) ~= nil or (job == nil and select(2, AR.JobsNeed()) ~= nil)
 end
 -- the checks TDX runs before it lets you place a tower. ok, or false + the real reason
-function AR.CanPlace(name)
+-- extra: money that's already on its way out, for other towers being placed right now
+function AR.CanPlace(name, extra)
 	local w = AR.Wrapper()
 	local stats = w and type(w.Stats) == "table" and w.Stats or nil
 	local cost = AR.TowerCost(name)
 	if cost then
+		cost += extra or 0
 		local enough
 		if stats then
 			local ok, has = Hash.Game(function() return stats:HasCash(cost) end)
@@ -2381,10 +2440,7 @@ function AR.Reupgrade(q, e)
 				Con.Log("WARN", q.Name .. " disappeared while re-upgrading")
 				break
 			end
-			if AR.PlacingFirst() then
-				job.Why = "waiting - replacing towers first"
-				task.wait(1)
-			else
+			do
 				local lv = AR.ParseLevel(cur.Level)
 				local path
 				if target and lv and #lv == #target then
@@ -2403,7 +2459,12 @@ function AR.Reupgrade(q, e)
 				end
 				local can, cantWhy = AR.MinCashOk(q.PlaceName, q.Name)
 				job.Min = not can   -- waiting for your minimum: other spending carries on meanwhile
-				if can then can, cantWhy = AR.UpCheck(cur.Obj, cur.Name, path) end
+				local price
+				if can then can, cantWhy, price = AR.UpCheck(cur.Obj, cur.Name, path, job) end
+				if can == nil and AR.GoesFirst(job) then can, cantWhy = false, "waiting - replacing towers first" end
+				-- what others leave for it (nothing while the game wouldn't take it anyway; everything when there's no telling)
+				job.Need = price or (can == false and 0) or nil
+				if cur.Level == nil then job.Need = nil end
 				if can == false then
 					-- below your minimum, or the game would refuse it right now: don't send anything, look again in a second
 					job.Why = cantWhy
@@ -2806,7 +2867,6 @@ function UQ.Step(q)
 		UQ.Drop(q, "is gone, so it was taken off the upgrade queue", T.Warn, "warn")
 		return 0.2
 	end
-	if AR.PlacingFirst() or AR.UpBusy() then q.Why = "waiting - auto-replace goes first" return 1 end
 	local lv = AR.ParseLevel(cur.Level)
 	if not lv then q.Why = "can't read its level" return 2 end
 	local path
@@ -2816,7 +2876,8 @@ function UQ.Step(q)
 		return 0.2
 	end
 	local can, why = AR.UpCheck(cur.Obj, cur.Name, path)
-	if can == false then q.Why = why return 0.5 end   -- the game would refuse it: nothing is sent
+	if can == nil and AR.GoesFirst() then can, why = false, "waiting - auto-replace goes first" end
+	if can == false then q.Why = why return 0.5 end   -- the game would refuse it (or the money is kept for a dead tower): nothing is sent
 	q.Why = "buying path " .. path .. " level " .. (lv[path] + 1)
 	if UQ.Buy(cur, path, "queue") then
 		q.Refused, q.Misses = 0, 0
@@ -3377,7 +3438,7 @@ end
 -- towers of yours the recording missed: Wspr started mid-match before the game's tower list was there, or their
 -- placing wasn't seen. From now on they're in it, with the levels and targeting they have
 function SR.TakeLate(R)
-	if #R.Pending > 0 or AR.Placing or #(AR.Queue or {}) > 0 then return end   -- one that's still finding its tower goes first
+	if #R.Pending > 0 or #AR.Air > 0 or #AR.Queue > 0 then return end   -- one that's still finding its tower goes first
 	R.New = R.New or {}
 	local now = os.clock()
 	for _, e in ipairs(Reg.List) do
@@ -3897,7 +3958,7 @@ function SR.SendAct(s, e, h, who)
 		Perf.Sent()
 		AR.MarkOwn(inst, args, who)
 		local ok, err = pcall(inst[method], inst, table.unpack(args, 1, n))
-		AR.Own = nil
+		AR.OwnDone(args)
 		if not ok then Con.Log("WARN", who .. ": " .. tostring(s.Label or inst.Name) .. ": " .. tostring(err)) end
 	end)
 	return true
@@ -3921,7 +3982,7 @@ end
 
 -- auto-replace is putting this tower back right now
 function SR.BeingReplaced(h)
-	if AR.Placing and Hash.Same(AR.Placing.OldHash, h) then return true end
+	for _, q in ipairs(AR.Air) do if Hash.Same(q.OldHash, h) then return true end end
 	for _, q in ipairs(AR.Queue) do if Hash.Same(q.OldHash, h) then return true end end
 	return false
 end
@@ -4614,7 +4675,7 @@ function VS.Send(w)
 		Perf.Sent()
 		AR.MarkOwn(t.Remote, args, "skip")
 		local ok, err = pcall(fn, t.Remote, table.unpack(args, 1, args.n or 0))
-		AR.Own = nil
+		AR.OwnDone(args)
 		if not ok then Con.Log("WARN", "auto skip: " .. tostring(err)) end
 	end)
 	return true
@@ -5541,7 +5602,7 @@ function AJ.RunGuided(entry, label, run)
 					Perf.Sent()
 					AR.MarkOwn(c.Remote, args, "join")
 					local out = table.pack(pcall(fn, c.Remote, table.unpack(args, 1, args.n)))
-					AR.Own = nil
+					AR.OwnDone(args)
 					if out[1] then ctx[c.I] = out[2] else Con.Log("WARN", "auto join: " .. c.Remote.Name .. ": " .. tostring(out[2])) end
 				end
 			end
@@ -5660,7 +5721,7 @@ function AJ.Join(label)
 			Perf.Sent()
 			AR.MarkOwn(s.Remote, args, "join")
 			local out = table.pack(pcall(fn, s.Remote, table.unpack(args, 1, args.n)))
-			AR.Own = nil
+			AR.OwnDone(args)
 			if out[1] then res[i] = out[2] else Con.Log("WARN", "auto join: call " .. i .. " (" .. s.Remote.Name .. "): " .. tostring(out[2])) end
 		end
 	end)
@@ -6067,6 +6128,7 @@ function AR.Track()
 				-- it dropped out of the list for a moment but it's back: not dead
 				k = AR.Limbo[e.M]
 				AR.Limbo[e.M] = nil
+				AR.Dying[k] = nil
 				k.Left, k.Before = nil, nil
 				AR.Known[e.M] = k
 			end
@@ -6111,8 +6173,10 @@ function AR.Track()
 					k.DeadAt = k.DeadAt or now
 					local okR, rb = pcall(rawget, e.Obj, "CanRebuild")
 					k.Rebuilds = okR and rb == true
+					AR.Dying[k] = true
 				elseif okA and alive == true then
 					k.DeadAt, k.Rebuilds = nil, nil
+					AR.Dying[k] = nil
 				end
 			end
 		end
@@ -6121,6 +6185,7 @@ function AR.Track()
 	for m, k in pairs(AR.Known) do
 		if not current[m] then
 			AR.Known[m] = nil
+			AR.Dying[k] = true
 			k.Left = now
 			k.Before = current   -- your towers that already existed when this one left
 			-- TDX takes a tower off its list first and lets the model play its death / fade out for a while,
@@ -6136,6 +6201,7 @@ function AR.Track()
 			-- still standing 30s after leaving the list and the game never said it died: not a death.
 			-- If the game's list still doesn't have it, it's a leftover model: stop tracking it (it comes back if listed)
 			AR.Limbo[m] = nil
+			AR.Dying[k] = nil
 			if listOk then AR.Gone[m] = true end
 		end
 	end
@@ -6147,10 +6213,12 @@ function AR.Track()
 		for _, k in ipairs(gone) do if k.DeadAt then table.insert(died, k) end end
 		if #died == 0 then
 			table.clear(AR.Limbo)
+			table.clear(AR.Dying)
 			AR.Queue = {}
 			Con.Log("INFO", "all " .. #gone .. " of your towers vanished at once without dying (match end?) - not replacing")
 			return
 		end
+		for _, k in ipairs(gone) do if not k.DeadAt then AR.Dying[k] = nil end end
 		gone = died
 	end
 	for _, k in ipairs(gone) do
@@ -6182,6 +6250,7 @@ function AR.IsGone(m, k)
 	return k.DeadAt ~= nil and not k.Rebuilds
 end
 function AR.Judge(k)
+	AR.Dying[k] = nil   -- from here on it's in the queue, or it isn't coming back
 	if not Live.Alive or not k.Pos then return end
 	-- 1) sold by you? (replaced anyway only when "Replace towers I sell" is on)
 	local sold = k.Hash ~= nil and AR.Sold[tostring(k.Hash)]
@@ -6272,8 +6341,20 @@ function AR.NewNear(pos, before, radius, name)
 	end
 	return best
 end
+-- how far from its spot a queue entry looks for its tower: never past halfway to another one of the same kind that's
+-- waiting or being placed. So several can be placed at the same time and never take each other's tower
+function AR.Reach(q)
+	local r = 2.5
+	for _, list in ipairs({ AR.Queue, AR.Air }) do
+		for _, o in ipairs(list) do
+			if o ~= q and (AR.Key(o.Name) == AR.Key(q.Name) or AR.Key(o.PlaceName) == AR.Key(q.PlaceName)) then r = math.min(r, AR.Flat(o.Pos, q.Pos) / 2) end
+		end
+	end
+	return r
+end
 -- the tower a queue entry produced: a new tower of yours of the same type, nearest to the spot
 function AR.FindPlaced(q, before, radius)
+	radius = radius or AR.Reach(q)
 	return AR.NewNear(q.Pos, before, radius, q.Name) or (AR.Key(q.PlaceName) ~= AR.Key(q.Name) and AR.NewNear(q.Pos, before, radius, q.PlaceName)) or nil
 end
 -- a replacement starts on the game's default targeting: set what the old tower was on, a moment after it's placed.
@@ -6427,11 +6508,19 @@ function AR.Place(q)
 	Perf.Sent()
 	AR.MarkOwn(r, args, "replace")
 	local res = table.pack(pcall(fn, r, table.unpack(args, 1, args.n)))
-	AR.Own = nil
+	AR.OwnDone(args)
 	return table.unpack(res, 1, res.n)
 end
--- runs once a second. Replacements go one at a time, oldest first, so two placements can never
--- be mixed up, and each one waits for the game's own checks (cash, tower limits) before it is sent.
+-- money on its way out for the ones being placed right now
+function AR.AirCost()
+	local sum = 0
+	for _, q in ipairs(AR.Air) do if not q.Paid then sum += AR.CostOf(q.PlaceName) or 0 end end
+	return sum
+end
+AR.MAX_AIR = 5
+-- runs four times a second while something waits. Oldest first, one sent per look, up to 5 waiting for the game's answer at
+-- the same time: one the game answers late doesn't hold up the others. Each one waits for the game's own checks
+-- (cash, tower limits) before it is sent.
 -- Nothing is ever dropped for taking too long: an entry only leaves the queue when its tower is back,
 -- when you put a different tower on that spot, when you switch it off, or when auto-replace is turned off.
 function AR.Step()
@@ -6439,17 +6528,15 @@ function AR.Step()
 		if #AR.Queue > 0 then AR.Queue = {} end
 		return
 	end
-	-- while a placement is in flight its new tower isn't claimed yet: don't let another entry take it
-	if AR.Placing then return end
 	for i = #AR.Queue, 1, -1 do
 		local q = AR.Queue[i]
-		do
+		if q and not q.Air then   -- (one that's being placed looks for its own tower)
 			if not AR.Allowed(q.PlaceName) or not AR.Allowed(q.Name) or not AR.TowerAllowed(q.OldHash) then
 				table.remove(AR.Queue, i)
 				Con.Log("INFO", "dropped " .. q.Name .. " from the replace queue (switched off)")
 			else
 				-- the same tower is back on its spot (a slow answer from an earlier try, or you placed it): done
-				local back = AR.FindPlaced(q, q.Before, 2.5)
+				local back = AR.FindPlaced(q, q.Before)
 				if back then
 					AR.Adopt(q, back, "it showed up")
 				else
@@ -6465,30 +6552,41 @@ function AR.Step()
 		end
 	end
 	local now = os.clock()
-	for _, q in ipairs(AR.Queue) do
-		if now >= q.Next then
+	for _, q in ipairs(table.clone(AR.Queue)) do
+		if not q.Air and now >= q.Next then
 			-- the dead tower's model still stands there playing its death (the game won't let anything be
 			-- placed on it): wait until it's gone, up to 10s
 			local old = q.Old
 			if old and old.Parent and old:IsDescendantOf(workspace) and now - q.Since < 10 then
-				q.Why = "waiting for its death animation"
+				q.Why, q.Hold = "waiting for its death animation", true
 			elseif AR.SpotOk(q, AR.Spot(q)) == false then
 				-- the game's own check says no (another tower overlaps it, or its model hasn't cleared):
-				-- don't send anything, look again next second
-				q.Why = "spot taken - waiting for it to clear"
+				-- don't send anything, look again soon. Its money isn't kept back for ever
+				q.Why, q.Hold = "spot taken - waiting for it to clear", now - q.Since < 20
 			else
 				-- your minimum money for this tower type first, then the game's own checks
 				local ok, why = AR.MinCashOk(q.PlaceName, q.Name)
-				if ok then ok, why = AR.CanPlace(q.PlaceName) end
+				local min = not ok
+				if ok then ok, why = AR.CanPlace(q.PlaceName, AR.AirCost()) end
 				if ok then
-					AR.Placing = q
-					task.spawn(AR.PlaceOne, q)
+					q.Hold = true
+					-- (asking the game can take a moment: it may have been sent, or taken off the list, meanwhile)
+					if #AR.Air < AR.MAX_AIR and not q.Air and table.find(AR.Queue, q) then
+						q.Air, q.Paid = true, nil
+						table.insert(AR.Air, q)
+						task.spawn(AR.PlaceOne, q)
+					end
 					return
 				end
-				q.Why = why
+				q.Why, q.Hold = why, not min and string.find(tostring(why), "cash", 1, true) ~= nil
 			end
 		end
 	end
+end
+function AR.Landed(q)
+	q.Air = nil
+	local i = table.find(AR.Air, q)
+	if i then table.remove(AR.Air, i) end
 end
 function AR.PlaceOne(q)
 	local ok, err = pcall(function()
@@ -6502,13 +6600,14 @@ function AR.PlaceOne(q)
 			-- a RemoteEvent never answers: count a call that went out as accepted and wait for the tower to show up
 			if okP and isEvent then res = true end
 			answered = true
+			if okP and res and not isEvent then q.Paid = true end   -- the game took the money for it
 		end)
 		-- wait for the game's answer (up to 10s) and for the new tower to show up
 		local t0, placed = os.clock(), nil
 		while true do
 			task.wait(0.25)
 			pcall(Reg.Fresh)
-			placed = AR.FindPlaced(q, before, 2.5)
+			placed = AR.FindPlaced(q, before)
 			if placed then break end
 			local waited = os.clock() - t0
 			if answered and not (okP and res) then break end
@@ -6516,7 +6615,7 @@ function AR.PlaceOne(q)
 			if waited > 10 then break end
 		end
 		if placed then
-			AR.Placing = nil   -- done placing: its re-upgrade can start straight away
+			AR.Landed(q)
 			AR.Adopt(q, placed)
 			return
 		end
@@ -6528,7 +6627,7 @@ function AR.PlaceOne(q)
 		elseif res then
 			why = "placed, waiting for it to show up"
 		else
-			local can, reason = AR.CanPlace(q.PlaceName)
+			local can, reason = AR.CanPlace(q.PlaceName, AR.AirCost() - (AR.CostOf(q.PlaceName) or 0))
 			why = can and "the game refused it (spot blocked?)" or reason
 			if can then
 				-- the game's own checks pass and it still says no: usually the old tower's model is still
@@ -6550,7 +6649,7 @@ function AR.PlaceOne(q)
 		q.Next = os.clock() + ((answered and okP and res) and 20 or (q.Refused and math.min(2 + q.Refused, 8)) or (q.Tries <= 2 and 1.5 or 3))
 		if q.Tries == 1 then Con.Log("INFO", "couldn't replace " .. q.Name .. " yet (" .. why .. ") - will keep trying") end
 	end)
-	AR.Placing = nil
+	AR.Landed(q)
 	if not ok then
 		q.Why = "error: " .. tostring(err)
 		q.Next = os.clock() + 3
@@ -8012,6 +8111,14 @@ function AB.ChainGap(g)
 	if cd > 0 then return cd / #g.Items end
 	return 3   -- cooldown not known yet: one at a time until it shows (right after the first use)
 end
+-- the money for it is kept for a tower that died (abilities that cost nothing never wait)
+function AB.KeepBack(ab)
+	local cost = AB.NumOf(ab, AB.COST_KEYS, 1, 1e12)
+	if not cost then return nil end
+	local held, who = AR.Held()
+	local cash = who and AR.Cash()
+	return cash and cash - cost < held and ("keeping $" .. U.Short(held) .. " to put " .. tostring(who) .. " back first") or nil
+end
 -- runs twice a second: fire every ready, affordable, allowed ability that needs no aiming
 function AB.Step()
 	if not Cfg.AutoAbility then return end
@@ -8028,7 +8135,7 @@ function AB.Step()
 						AB.AffordErr = true
 						Con.Log("WARN", "auto-ability can't check ability cost: " .. tostring(afford))
 					end
-					if okA and afford then
+					if okA and afford and not AB.KeepBack(ab) then
 						AB.Busy[ab] = true
 						if g.Hashes[ai] ~= nil then AB.AutoFired[tostring(g.Hashes[ai])] = os.clock() end
 						if gap then
@@ -10240,7 +10347,7 @@ App.RenderActivity()
 function App.ARWork()
 	local work = {}
 	for _, q in ipairs(AR.Queue) do
-		table.insert(work, { Name = q.Name, Why = q == AR.Placing and "placing" or (q.Why or "waiting"), Busy = q == AR.Placing })
+		table.insert(work, { Name = q.Name, Why = q.Air and "placing" or (q.Why or "waiting"), Busy = q.Air == true })
 	end
 	for job in pairs(AR.UpJobs) do table.insert(work, { Name = job.Name, Why = job.Why == "upgrading" and "upgrading" or job.Why, Busy = job.Why == "upgrading", Up = true }) end
 	return work
@@ -18167,7 +18274,7 @@ function App.Report()
 	table.insert(out, string.format("  %d replaced  %d upgrades  %d died  %d sold  ·  tracking %d  ·  limbo %d  ·  cash %s",
 		AR.Stats.Replaced, AR.Stats.Upgrades, AR.Stats.Died, AR.Stats.Sold, AR.Count(AR.Known), AR.Count(AR.Limbo), tostring(AR.Cash())))
 	for _, q in ipairs(AR.Queue) do
-		table.insert(out, string.format("  waiting: %s (%s)  tries=%d  %s", q.Name, tostring(q.PlaceName), q.Tries, q == AR.Placing and "placing now" or tostring(q.Why)))
+		table.insert(out, string.format("  waiting: %s (%s)  tries=%d  %s", q.Name, tostring(q.PlaceName), q.Tries, q.Air and "placing now" or tostring(q.Why)))
 	end
 	for job in pairs(AR.UpJobs) do table.insert(out, "  upgrading: " .. job.Name .. " (" .. job.Why .. ")") end
 	do
@@ -18409,7 +18516,26 @@ end)
 --// ==========================================================
 -- (no workspace-wide DescendantAdded here: a match adds ~170 parts a second - enemies, shots, effects - and each
 -- one used to force a full rebuild. The list refreshes twice a second instead, sooner when Wspr changes something)
-App.T = { Stats = 0, Scan = 0, Sweep = 0, AR = 0, Prune = os.clock() }
+App.T = { Stats = 0, Scan = 0, Sweep = 0, List = 0, Dead = 0, Step = 0, Prune = os.clock() }
+-- replacing has a turn of its own every frame, with its own clocks: nothing else Wspr does (buying upgrades, aiming abilities,
+-- the guide, the window) can hold it up. (It used to look for dead towers only when the main loop had just read the
+-- tower list. Upgrades read that list too, after every level: with a lot of them the main loop never had to, and a tower
+-- that died wasn't noticed until they were done)
+function AR.Beat()
+	if Live.Lobby then return end
+	local now = os.clock()
+	local look = now - App.T.Dead >= 0.5
+	if look then
+		App.T.Dead = now
+		U.Safe("tower list", Reg.Fresh, 0.3)   -- one that was just read is fine
+		U.Safe("auto-replace", AR.Track)
+	end
+	local late = now - App.T.Step
+	if late >= 0.25 and (not look or late >= 0.6) and (#AR.Queue > 0 or late >= 1) then
+		App.T.Step = now
+		U.Safe("auto-replace step", AR.Step)
+	end
+end
 function App.Tick()
 	local now = os.clock()
 	local okT, wave, cash, hp, max = pcall(Tele.Read)
@@ -18531,26 +18657,20 @@ function App.Beat()
 	end
 	-- one heavy job per frame: they used to all land on the same frame every second (and every 5s with the scan).
 	-- The tower list first, so the tick after it reads fresh towers; the rest wait a frame or two at most
-	if (Reg.Dirty and now - Reg.Last > 0.25) or now - Reg.Last > 0.5 then
-		local ok, err = pcall(Reg.Rebuild)
-		if not ok then Con.Log("WARN", "rebuild: " .. tostring(err)) end
-		ok, err = pcall(App.Sync)
-		if not ok then Con.Log("WARN", "sync: " .. tostring(err)) end
-		ok, err = pcall(AR.Track)
-		if not ok then Con.Log("WARN", "auto-replace: " .. tostring(err)) end
+	-- (when the game runs very slowly both are due every frame: then they take turns)
+	local tick = now - App.T.Stats > 0.5
+	if ((Reg.Dirty and now - Reg.Last > 0.25) or now - App.T.List > 0.5) and not (tick and App.T.Listed) then
+		App.T.List, App.T.Listed = now, true
+		if Reg.Dirty or now - Reg.Last >= 0.3 then U.Safe("rebuild", Reg.Rebuild) end   -- else it was just read
+		U.Safe("sync", App.Sync)
 		pcall(SR.Track)
 		return
 	end
+	App.T.Listed = nil
 	if now - App.T.Stats > 0.5 then
 		App.T.Stats = now
 		local ok, err = pcall(App.Tick)
 		if not ok then Con.Log("WARN", "tick: " .. tostring(err)) end
-		return
-	end
-	if now - App.T.AR > 1 then
-		App.T.AR = now
-		local ok, err = pcall(AR.Step)
-		if not ok then Con.Log("WARN", "auto-replace step: " .. tostring(err)) end
 		return
 	end
 	if now - App.T.Scan > 5 then
@@ -18567,6 +18687,7 @@ end
 On(S.RunService.Heartbeat, function()
 	if not Live.Alive then return end
 	local t0 = os.clock()
+	AR.Beat()
 	local ok, err = pcall(App.Beat)
 	if not ok then Con.Log("WARN", "frame: " .. tostring(err)) end
 	Perf.Add((os.clock() - t0) * 1000, true)
@@ -19331,12 +19452,12 @@ function GD.AutoStep()
 	if GD.Paused then GD.Say("Paused") return 0.3 end
 	local e, i, path, lv = GD.AutoPick()
 	if not e then GD.Say(path) return 0.25 end
-	if AR.PlacingFirst() or AR.UpBusy() then GD.Say("Auto-replace goes first") return 0.5 end
 	if os.clock() - (UQ.HandAt or -99) < 1 then return 0.2 end   -- you're upgrading one yourself: that comes first
 	local st = GD.Steps[i]
 	local fits, no = GD.CanLevel(GD.Rules(e.Name), lv, path)
 	if not fits then GD.AutoDrop(i, st, no) return 0.1 end
 	local can, why = AR.UpCheck(e.Obj, e.Name, path)
+	if can == nil and AR.GoesFirst() then GD.Say("Auto-replace goes first") return 0.5 end
 	if can == false then
 		GD.Say(tostring(st.Tower) .. ": " .. tostring(why))
 		return 0.25
@@ -20536,7 +20657,7 @@ function AB.SendAim(call, selfE, selfHash, target)
 		Perf.Sent()
 		AR.MarkOwn(inst, args, "aim")
 		local ok, err = pcall(inst[method], inst, table.unpack(args, 1, n))
-		AR.Own = nil
+		AR.OwnDone(args)
 		if not ok then Con.Log("WARN", "ability rule: " .. tostring(err)) end
 	end)
 	return true
@@ -21396,7 +21517,7 @@ function AB.SendSpot(c, e, s, done)
 		Perf.Sent()
 		AR.MarkOwn(inst, args, "spot")
 		local res = table.pack(pcall(inst[method], inst, table.unpack(args, 1, n)))
-		AR.Own = nil
+		AR.OwnDone(args)
 		local said = nil
 		if method == "InvokeServer" then said = res[2] end   -- (false is an answer too)
 		done(res[1], said)
@@ -21494,8 +21615,11 @@ function AB.SpotTry(g, rule)
 		end
 		if e and not AB.Busy[ab] and os.clock() >= (AB.SpotNext[ab] or 0) and AB.Ready(ab) then
 			local okA, can = Hash.Game(function() return ab:CanAfford() end)
+			local keep = okA and can and AB.KeepBack(ab)
 			if okA and not can then
 				state = state or "not enough cash"
+			elseif keep then
+				state = state or keep
 			else
 				local s, w = AB.PickSpot(g, e, ab, rule)
 				local stay, sw = nil, nil
