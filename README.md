@@ -60,6 +60,16 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.35.1
+The buttons glow, not a box behind them.
+
+**Fixed**
+- **Buttons and switches:** the glow was a square box behind them. Now it follows their cut corners and fades out softly.
+- The same for the light round the window and the small dots in the sidebar.
+
+**Changed**
+- Two more small pictures download once, for the glow.
+
 ### 1.35.0
 The Runic look, part 1: the window, the logo, the icons and the buttons.
 

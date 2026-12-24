@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.35.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.35.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -939,7 +939,7 @@ end
 -- the pictures Wspr's look is made of (brand/r1_*.png): white art that gets the theme's colours here. kit holds many small
 -- ones: where each is in there (x, y, w, h). Until they're there, and where pictures can't load, the same things are
 -- drawn with plain shapes
-App.Art = { Wait = {}, Names = { "cut", "line", "edge", "body", "win", "kit", "circle" }, KIT = {
+App.Art = { Wait = {}, Names = { "cut", "line", "edge", "body", "win", "kit", "circle", "glow", "glowhex" }, KIT = {
 	ringS = { 0, 0, 256, 256 }, ringC = { 260, 0, 256, 256 }, coreC = { 520, 0, 256, 256 }, coreS = { 780, 0, 232, 256 }, tinyC = { 0, 260, 96, 96 }, tinyS = { 100, 260, 96, 96 },
 	knob = { 200, 260, 48, 48 }, dia = { 252, 260, 40, 40 }, diabox = { 296, 260, 84, 84 }, star = { 384, 260, 64, 64 }, spike = { 452, 260, 32, 104 }, crown = { 488, 260, 304, 44 },
 	ticks = { 796, 260, 84, 84 }, blade = { 884, 260, 124, 16 }, bar = { 884, 280, 60, 24 }, i_overview = { 0, 372, 52, 52 }, i_towers = { 56, 372, 52, 52 }, i_strategy = { 112, 372, 52, 52 },
@@ -984,7 +984,7 @@ function App.Art.Need(f)
 end
 App.Art.Load()
 -- the ones that stretch: the part that does (from, to), and how big their cut corners are in the picture
-U.CUTS = { cut = { 24, 40, 20 }, line = { 24, 40, 20 }, hex = { 20, 44, 20, "cut" }, hexline = { 20, 44, 20, "line" }, edge = { 54, 74, 20 }, body = { 48, 64, 44 }, win = { 172, 192, 44 } }
+U.CUTS = { cut = { 24, 40, 20 }, line = { 24, 40, 20 }, hex = { 20, 44, 20, "cut" }, hexline = { 20, 44, 20, "line" }, edge = { 54, 74, 20 }, body = { 48, 64, 44 }, win = { 172, 192, 44 }, glow = { 50, 66, 20 }, glowhex = { 36, 52, 20 } }
 function U.Slice(o, art, c)
 	local k = U.CUTS[art]
 	o.Image, o.ScaleType, o.SliceCenter, o.SliceScale = App.Art[k[4] or art], Enum.ScaleType.Slice, Rect.new(k[1], k[1], k[2], k[2]), c / k[3]
@@ -8671,9 +8671,11 @@ function U.HoverBorder(o, rest)
 end
 -- a soft glow behind a control: an image drawn under it (in a Folder next to it, so list layouts leave it
 -- alone) and kept centred on it as it moves. color: a function for its colour. lit: a function saying
--- whether it glows now (nil: always). Returns a refresh function: call it when lit may have changed
+-- whether it glows now (nil: always). Returns a refresh function: call it when lit may have changed.
+-- The light has the control's own shape: which picture, how big its cut corners are, how much bigger than the control it is
+-- all round. (Roblox's picture is a box with a soft rim: it's only there while Wspr's pictures aren't.)
 U.GLOW_IMG = "rbxassetid://6014261993"
-function U.Glow(target, color, spread, tr, lit)
+function U.Glow(target, color, spread, tr, lit, art, cut, grow)
 	local holder = target.Parent
 	if not holder then return function() end end
 	spread, tr = spread or 12, tr or 0.7
@@ -8709,6 +8711,12 @@ function U.Glow(target, color, spread, tr, lit)
 		if animate == false then g.ImageTransparency = want and tr or 1
 		else U.Tween(g, 0.16, { ImageTransparency = want and tr or 1 }) end
 	end
+	App.Art.Need(function()
+		art, cut = art or "glow", cut or 7
+		U.Slice(g, art, cut)
+		spread = (U.CUTS[art][1] - U.CUTS[art][3]) * g.SliceScale + (grow or 0)
+		fit()
+	end)
 	target:GetPropertyChangedSignal("AbsolutePosition"):Connect(fit)
 	target:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 	target:GetPropertyChangedSignal("Visible"):Connect(fit)
@@ -9155,7 +9163,7 @@ function U.Button(parent, text, kind, cb, width, order, only)
 	Theme.Paint(b, paint)
 	b.MouseEnter:Connect(function()
 		hover = true
-		if kind == "primary" and not glow then glow = U.Glow(b, function() return T.Accent end, 9, 0.5, function() return hover end) end
+		if kind == "primary" and not glow then glow = U.Glow(b, function() return T.Accent end, 9, 0.45, function() return hover end) end
 		paint(true)
 		fit()
 		run()
@@ -9300,7 +9308,7 @@ function U.Switch(parent, on, cb, small)
 	end
 	Theme.Paint(sw, function() anim = false paint() anim = true end)
 	-- a soft accent glow under the track while it's on
-	glow = U.Glow(sw, function() return T.Accent end, small and 6 or 8, 0.62, function() return state end)
+	glow = U.Glow(sw, function() return T.Accent end, small and 6 or 8, 0.35, function() return state end, "glowhex", H / 2)
 	anim = true
 	sw.MouseButton1Down:Connect(function() held = true paint() end)
 	sw.MouseLeave:Connect(function() if held then held = false paint() end end)
@@ -9768,6 +9776,10 @@ do
 		SliceCenter = Rect.new(49, 49, 450, 450), SliceScale = 0.9, Position = UDim2.fromOffset(-26, -26), Size = UDim2.new(1, 52, 1, 52), ZIndex = 0,
 	})
 	Theme.Bind(aura, "ImageColor3", function() return T.Accent end)
+	App.Art.Need(function()
+		U.Slice(aura, "glow", 22)
+		aura.Position, aura.Size, aura.ImageTransparency = UDim2.fromOffset(-33, -33), UDim2.new(1, 66, 1, 66), 0.5
+	end)
 	local _, paint = U.Skin(App.Win, "win", 22, { Name = "Edge", ZIndex = 50 })
 	Theme.Paint(App.WinSkin, function() paint(T.White:Lerp(T.AccentHi, 0.35), App.Art.On and 0 or 0.7) end)
 	App.Art.Need(function() paint(nil, 0) end)
@@ -10302,7 +10314,7 @@ function App.SideRow(order, title)
 	U.Corner(UDim.new(1, 0)).Parent = dot
 	U.Gem(dot)
 	-- live (green / amber / red) dots glow softly in their own colour; grey ones don't
-	local glow = U.Glow(dot, function() return dot.BackgroundColor3 end, 6, 0.4, function() return dot.BackgroundColor3 ~= T.Muted end)
+	local glow = U.Glow(dot, function() return dot.BackgroundColor3 end, 6, 0.4, function() return dot.BackgroundColor3 ~= T.Muted end, "glow", 4, 1)
 	dot:GetPropertyChangedSignal("BackgroundColor3"):Connect(function() glow() end)
 	U.Text({ Parent = r, Text = title, Font = T.Font, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(13, 0), Size = UDim2.fromOffset(U.TextWidth(title, 12, T.Font) + 4, 16) })
 	local v = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(1, -13 - U.TextWidth(title, 12, T.Font) - 12, 1, 0) })
@@ -12711,7 +12723,7 @@ do
 		pcall(App.PageUpdate.Strategy)
 	end, 90, 3)
 	App.SRStop.Visible = false
-	U.Glow(App.SRRec, function() return T.Accent end, 12, 0.68)
+	U.Glow(App.SRRec, function() return T.Accent end, 12, 0.5)
 	local _, mk = U.OptionRow(hero, "Make one from a plan", "Type the steps and click where each tower goes on your plan. You don't need to be in a match.", 2, 130)
 	U.Button(mk, "Add strategy", "primary", function() App.Maker.Choose() end, 124, 1)
 	local cur = U.Panel(sc, 2, 4)
@@ -12785,7 +12797,7 @@ do
 		pcall(App.PageUpdate.Strategy)
 	end
 	local ib = U.Button(imp, "Import", "primary", doImport, 90)
-	U.Glow(ib, function() return T.Accent end, 12, 0.68)
+	U.Glow(ib, function() return T.Accent end, 12, 0.5)
 	ib.AnchorPoint = Vector2.new(1, 0)
 	ib.Position = UDim2.fromScale(1, 0)
 	App.SRStepsRev, App.SRSavedSig = nil, nil
@@ -16311,7 +16323,7 @@ do
 		local plan = PL.New(PL.PickMap, table.find(PL.TEAMS, PL.PickTeam) or 1, name.Text)
 		name.Text = ""
 		PL.Open(plan)
-	end, 110, 2), function() return T.Accent end, 12, 0.68)
+	end, 110, 2), function() return T.Accent end, 12, 0.5)
 
 	local mine = U.Panel(sc, 2, 6)
 	local _, ptools = U.Section(mine, "Your plans", 0, true, "Open a plan to change it. Share copies a code: a friend pastes it in the box below, on their Planner tab, and gets their own copy to change. The star keeps one on top; ••• renames or copies it.")
@@ -16646,7 +16658,7 @@ if Live.Lobby then
 		pcall(App.PageUpdate["Auto join"])
 	end, 100, 2)
 	local _, wslot = U.OptionRow(hero, "Play", "Play Group (Matchmaking or Party), or Play Solo.", 2, 300)
-	U.Glow(App.AJJoin, function() return T.Accent end, 12, 0.68)
+	U.Glow(App.AJJoin, function() return T.Accent end, 12, 0.5)
 	App.AJWaySet = U.Segmented(wslot, AJ.WAYS, AJ.WayOf(Cfg.JoinPick), function(way) App.AJWay(way) end, 300)
 	App.OptionSwitch(hero, "Join automatically", "In the lobby, Wspr joins what you picked below after the countdown. Switching it off stops a join under way (the game's Cancel too).", "AutoJoin", 3,
 		function()
@@ -17884,7 +17896,7 @@ do
 		App.PPSig = nil
 		App.Flash("Imported " .. res .. ". Press Use to switch to it.", T.Good)
 	end, 90)
-	U.Glow(ib, function() return T.Accent end, 12, 0.68)
+	U.Glow(ib, function() return T.Accent end, 12, 0.5)
 	ib.AnchorPoint = Vector2.new(1, 0)
 	ib.Position = UDim2.fromScale(1, 0)
 	App.PPRows, App.PPSig = {}, nil
