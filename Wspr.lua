@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.33.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.34.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -87,7 +87,7 @@ function Perf.Summary()
 		if b.Worst > worst then worst = b.Worst end
 	end
 	local secs = #Perf.Buckets
-	return { PerFrame = frames > 0 and t / frames or 0, PerSec = secs > 0 and t / secs or 0, Worst = worst, Sent = sent, Secs = secs }
+	return { Fps = secs > 0 and frames / secs or 0, PerFrame = frames > 0 and t / frames or 0, PerSec = secs > 0 and t / secs or 0, Worst = worst, Sent = sent, Secs = secs }
 end
 
 --// ==========================================================
@@ -102,6 +102,7 @@ local Cfg = {
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideAuto = false, PlanPos = false, GuideKey = "RightBracket",
 	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyGuideAuto = false, KeyDraw = false, KeyHide = false, HudHide = {}, HudScale = 1, HudClear = "Off",
 	Dust = "Calm", Motion = true, Intro = true, GuideSmall = false,
+	TestReport = type(G.WsprBranch) == "string",   -- (on by itself in a test version)
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, SpotCalls = {}, SpotRules = {}, MySpots = {}, AbilitySeen = {}, AimAuto = true, AimPicks = {}, Profile = "Default", Profiles = {},
 	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, AutoLobby = false, EquipCall = false, UnequipCall = false, InvOpen = false,
 }
@@ -2144,6 +2145,7 @@ function Con.Log(kind, text)
 	table.insert(Con.Lines, { kind, text, os.date("%H:%M:%S") })
 	if #Con.Lines > 140 then table.remove(Con.Lines, 1) end
 	if Con.Push then pcall(Con.Push, kind, text) end
+	if App.TR then App.TR.Note(kind, text) end
 end
 -- the things worth showing you on the Overview page: replacements, deaths, sells, upgrades, abilities, problems
 Con.Activity, Con.Rev = {}, 0
@@ -2151,6 +2153,7 @@ function Con.Event(kind, text)
 	table.insert(Con.Activity, 1, { Kind = kind, Text = tostring(text), T = os.clock(), Clock = os.date("%H:%M") })
 	if #Con.Activity > 40 then table.remove(Con.Activity) end
 	Con.Rev += 1
+	if App.TR then App.TR.Note(kind, text) end
 end
 
 --// ==========================================================
@@ -17840,10 +17843,14 @@ do
 
 	local help = U.Panel(sc, 3, 10)
 	U.Section(help, "Something not working?", 0)
-	U.Text({ Parent = help, Text = "Copy a report of everything Wspr sees and send it in. It has no account details.", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
+	U.Text({ Parent = help, Text = "Copy a report of everything Wspr sees and send it in. It has the names of the players in your match, but no account details.", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 	local row = U.Frame({ Parent = help, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Horizontal, 8).Parent = row
 	U.Button(row, "Copy report", "primary", function() App.Report() end, nil, 1)
+	U.Divider(help, 3)
+	App.OptionSwitch(help, "Save a test report by itself", "One text file for every match, with everything Copy report has, every problem and every step of the guide. It stays on your PC, in your executor's workspace folder under Wspr/reports, and the last 10 are kept.", "TestReport", 4,
+		function() App.AboutTR.Text = App.TR.Say() end)
+	App.AboutTR = U.Text({ Parent = help, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 5 })
 
 	local perf = U.Panel(sc, 4, 2)
 	U.Section(perf, "Performance  ·  last minute", 0)
@@ -17865,6 +17872,7 @@ do
 	U.KV(keys, "Cancel / close", "Esc", 3)
 end
 App.PageUpdate.About = function()
+	App.AboutTR.Text = App.TR.Say()
 	local p = Perf.Summary()
 	if p.Secs < 2 then return end
 	local share = p.PerFrame / (1000 / 60) * 100
@@ -18670,8 +18678,9 @@ end
 --// ==========================================================
 --// REPORT / LAYOUT / VISIBILITY
 --// ==========================================================
-function App.Report()
-	local out = { "Wspr " .. VERSION .. " report  " .. os.date("%Y-%m-%d %H:%M:%S") .. "  place " .. game.PlaceId }
+-- adds the lines to out. rest: called between the parts (the test report waits a frame there)
+function App.ReportLines(out, rest)
+	table.insert(out, "Wspr " .. VERSION .. " report  " .. os.date("%Y-%m-%d %H:%M:%S") .. "  place " .. game.PlaceId)
 	local pf = Perf.Summary()
 	table.insert(out, string.format("performance (last %ds): %.2f ms per frame, %.1f ms per second, slowest %.1f ms, %d requests sent",
 		pf.Secs, pf.PerFrame, pf.PerSec, pf.Worst, pf.Sent))
@@ -18685,11 +18694,13 @@ function App.Report()
 		if c.Parent then table.insert(out, "  " .. c:GetFullName() .. "  [" .. why .. "]  children=" .. #c:GetChildren()) end
 	end
 	table.insert(out, "")
+	rest()
 	table.insert(out, "TOWERS")
 	for _, e in ipairs(Reg.List) do
 		table.insert(out, string.format("  #%s  %s  lv=%s  src=%s  mine=%s  blocked=%s  %s", tostring(e.Hash), e.Name, tostring(e.Level), e.Src, tostring(e.Mine), tostring(e.Blocked), e.M:GetFullName()))
 	end
 	table.insert(out, "")
+	rest()
 	table.insert(out, "WORKSPACE (top level)")
 	for _, c in ipairs(workspace:GetChildren()) do
 		if not c:IsA("BasePart") then
@@ -18715,6 +18726,7 @@ function App.Report()
 		table.insert(out, "REMOTES: " .. table.concat(names, ", "))
 	end
 	table.insert(out, "")
+	rest()
 	table.insert(out, "PLAYERS")
 	for _, p in ipairs(S.Players:GetPlayers()) do
 		local names, from, first = AR.LoadoutOf(p)
@@ -18742,6 +18754,7 @@ function App.Report()
 		if #offs > 0 then table.insert(out, "  switched off this match: " .. table.concat(offs, ", ")) end
 	end
 	table.insert(out, "")
+	rest()
 	table.insert(out, string.format("ABILITIES  on=%s  used=%d", tostring(Cfg.AutoAbility), AB.Used))
 	table.insert(out, "")
 	for key, cd in pairs(AB.FullCd) do
@@ -18759,6 +18772,7 @@ function App.Report()
 		end
 	end
 	table.insert(out, "")
+	rest()
 	table.insert(out, "CASH GOALS")
 	for _, g in ipairs(App.Goals) do table.insert(out, "  " .. g.Label .. "  $" .. tostring(App.GoalCost(g))) end
 	table.insert(out, "")
@@ -18773,6 +18787,7 @@ function App.Report()
 		table.insert(out, string.format("  %d. %s #%s  %s -> %s  (%s)%s", i, q.Name, tostring(q.Hash), cur and tostring(cur.Level) or "?", UQ.Text(q.Target), tostring(q.Why), q.Group and "  [by type]" or ""))
 	end
 	table.insert(out, "")
+	rest()
 	table.insert(out, string.format("PICTURES  on=%s  can=%s  downloaded=%d  failed=%d", tostring(Cfg.TowerPics), tostring(App.ImgCan()), App.Img.Got, App.Img.Failed))
 	do
 		local ok, miss, total = pcall(App.ImgMissing)
@@ -18833,6 +18848,7 @@ function App.Report()
 		end
 	end
 	table.insert(out, "")
+	rest()
 	table.insert(out, "WAVE SOURCES" .. (Cfg.WaveSource and ("  (pinned: " .. Cfg.WaveSource .. ")") or ""))
 	for _, c in ipairs(Tele.WaveCands) do
 		local ok, v = pcall(c.Get)
@@ -18840,14 +18856,258 @@ function App.Report()
 			(c.Kind == "screen" and not Tele.Visible(c.Inst)) and "  (hidden)" or ""))
 	end
 	table.insert(out, "")
+	rest()
 	table.insert(out, "ACTIVITY")
 	for i = #Con.Activity, 1, -1 do local a = Con.Activity[i] table.insert(out, "  " .. a.Clock .. " " .. a.Kind .. " " .. a.Text) end
 	table.insert(out, "")
 	table.insert(out, "CONSOLE")
 	for _, l in ipairs(Con.Lines) do table.insert(out, "  " .. l[3] .. " " .. l[1] .. " " .. l[2]) end
+end
+function App.Report()
+	local out = {}
+	App.ReportLines(out, function() end)
 	local s = table.concat(out, "\n")
 	print(s)
 	U.Copy(s)
+end
+
+--// ==========================================================
+--// TEST REPORT: one text file per match in the executor's workspace folder (Wspr/reports), saved by itself while
+--// you play. It's Copy report with what that can't show: what happened from start to end, every problem with its wave,
+--// and every step of the guide. It only writes that file: nothing is sent anywhere.
+--// ==========================================================
+do
+local TR = { Dir = "Wspr/reports", KEEP = 10, EVERY = 45, MAX = 1500, Lines = {}, Gone = 0, Errs = {}, ErrBy = {}, Mins = {}, Said = {}, Rev = 0, Run = 0 }
+App.TR = TR
+function TR.On() return Cfg.TestReport and Store.Can and not Live.Lobby and true or false end
+function TR.Wave() return tostring((App.Data or {}).Wave or "-") end
+-- one thing that happened. The same thing again and again is one line with a count
+function TR.Note(kind, text)
+	if not TR.On() then return end
+	text = string.sub((string.gsub(tostring(text), "%s*\n%s*", " | ")), 1, 400)
+	local at, wave, L = os.date("%H:%M:%S"), TR.Wave(), TR.Lines
+	local last = L[#L]
+	TR.Rev += 1
+	if last and last.K == kind and last.T == text then
+		last.N += 1
+		last.To = at
+	else
+		table.insert(L, { K = kind, T = text, At = at, W = wave, N = 1 })
+		if #L > TR.MAX then table.remove(L, 1) TR.Gone += 1 end
+	end
+	if kind ~= "WARN" then return end
+	-- the same problem with other numbers in it is one problem
+	local key = string.gsub(text, "%d+", "#")
+	local e = TR.ErrBy[key]
+	if e then
+		e.N += 1
+		e.To, e.ToW = at, wave
+	elseif #TR.Errs < 80 then
+		e = { T = text, N = 1, At = at, W = wave }
+		TR.ErrBy[key] = e
+		table.insert(TR.Errs, e)
+		TR.Now = true   -- a new one: saved soon
+	end
+end
+-- what the guide counted: every step, and how far each tower stands from its spot
+function TR.Guide()
+	if not GD.On then return end
+	local out, n = {}, { done = 0, skipped = 0, open = 0 }
+	for i, st in ipairs(GD.Steps) do
+		local how = GD.Settled[i] or "open"
+		n[how] = (n[how] or 0) + 1
+		local more = ""
+		if st.K == "place" then
+			local e, h = GD.Tower(st)
+			local p = e and D.Pivot(e.M)
+			if h then more = "  ·  tower #" .. tostring(h) .. (e and "" or " (gone)") end
+			if p and st.Pos then more ..= string.format("  ·  %.2f studs from its spot%s", GD.Dist(p, st.Pos), st.About and " (worked out)" or "") end
+			if not st.Pos then more ..= "  ·  spot not known" end
+			if st.Limit then more ..= "  ·  " .. tostring(st.Limit) end
+		end
+		table.insert(out, string.format("  %s %3d  %-7s  %s%s", i == GD.I and ">" or " ", i, how, GD.StepText(st), more))
+	end
+	TR.Steps = out
+	TR.StepsSay = string.format("%s: %d done, %d skipped, %d open, now at step %d of %d%s", tostring(GD.Title), n.done, n.skipped, n.open, GD.I, #GD.Steps, GD.Finished and "  (finished)" or "")
+end
+-- once a second: what changed
+function TR.Look(now)
+	local O, d = TR.Said, App.Data or {}
+	if d.Wave ~= nil and d.Wave ~= O.Wave then
+		O.Wave = d.Wave
+		TR.Note("WAVE", string.format("wave %s  ·  cash %s  ·  base %s of %s", tostring(d.Wave), tostring(d.Cash), tostring(d.Hp), tostring(d.Max)))
+	end
+	if GD.On and GD.Steps ~= O.Steps then
+		O.Steps, O.I, O.How, O.Why = GD.Steps, nil, {}, nil
+		TR.Note("GUIDE", "started: " .. tostring(GD.Title) .. "  ·  " .. #GD.Steps .. " steps")
+	elseif not GD.On and O.Steps then
+		O.Steps = nil
+		TR.Note("GUIDE", "stopped")
+	end
+	if GD.On then
+		for i, st in ipairs(GD.Steps) do
+			local how = GD.Settled[i]
+			if O.How[i] ~= how then
+				O.How[i] = how
+				local e = how == "done" and st.K == "place" and GD.Tower(st)
+				local p = e and D.Pivot(e.M)
+				TR.Note("GUIDE", "step " .. i .. " " .. (how or "open again") .. ": " .. GD.StepText(st) .. ((p and st.Pos) and string.format("  ·  %.2f studs from its spot", GD.Dist(p, st.Pos)) or ""))
+			end
+		end
+		if O.I ~= GD.I then
+			O.I = GD.I
+			local st = GD.Steps[GD.I]
+			TR.Note("GUIDE", st and ("now waiting for step " .. GD.I .. ": " .. GD.StepText(st)) or "all steps are done")
+		end
+		local why = GD.AutoOn() and GD.AutoWhy and tostring(GD.AutoWhy) or nil
+		local key = why and string.gsub(why, "%d+", "#")
+		if key ~= O.Why then
+			O.Why = key
+			if why then TR.Note("AUTO", why) end
+		end
+	end
+	if now - (TR.MinAt or now) >= 60 then
+		TR.MinAt = now
+		local p = Perf.Summary()
+		table.insert(TR.Mins, string.format("  %s  wave %-3s  %3.0f frames a second  ·  Wspr %.3f ms per frame, slowest %.1f ms  ·  %d requests", os.date("%H:%M"), TR.Wave(), p.Fps, p.PerFrame, p.Worst, p.Sent))
+		if #TR.Mins > 180 then table.remove(TR.Mins, 1) end
+		TR.Rev += 1
+	end
+	TR.MinAt = TR.MinAt or now
+end
+function TR.Text(rest)
+	local rec, d = BL.R and BL.R.Rec, App.Data or {}
+	local out = { "WSPR TEST REPORT  ·  version " .. VERSION .. (G.WsprBranch and ("  ·  test version " .. G.WsprBranch) or "") .. "  ·  saved " .. os.date("%Y-%m-%d %H:%M:%S") }
+	local function add(v) table.insert(out, v) end
+	pcall(TR.Guide)
+	add(string.format("match: %s  ·  %s  ·  wave %s  ·  %s  ·  %s played  ·  base %s of %s", tostring(rec and rec.Map or SR.MapName()), tostring(rec and rec.Mode or "mode not known"), TR.Wave(),
+		tostring(rec and rec.Result or "no result yet"), BL.Clock(rec and rec.Duration or 0), tostring(d.Hp), tostring(d.Max)))
+	add("problems: " .. (#TR.Errs == 0 and "none" or #TR.Errs .. " different"))
+	add("guide: " .. (TR.StepsSay and (TR.StepsSay .. (GD.On and "" or "  (closed now)")) or "not used"))
+	do
+		local on = {}
+		for k, was in pairs(DEFAULTS) do
+			local v = Cfg[k]
+			if type(v) ~= "table" and v ~= was and k ~= "PlaceFormat" and k ~= "SellFormat" then table.insert(on, k .. "=" .. tostring(v)) end
+		end
+		table.sort(on)
+		add("settings you changed: " .. (#on > 0 and table.concat(on, "  ") or "none"))
+	end
+	add("")
+	add("PROBLEMS")
+	for _, e in ipairs(TR.Errs) do
+		add("  " .. e.At .. "  wave " .. e.W .. "  " .. e.T .. (e.N > 1 and ("   (" .. e.N .. " times, last at " .. tostring(e.To) .. ", wave " .. tostring(e.ToW) .. ")") or ""))
+	end
+	if #TR.Errs == 0 then add("  none") end
+	add("")
+	add("GUIDE STEPS  (> is the one it waits for)")
+	for _, l in ipairs(TR.Steps or { "  no guide in this match" }) do add(l) end
+	add("")
+	add("EVERY MINUTE")
+	for _, l in ipairs(TR.Mins) do add(l) end
+	if #TR.Mins == 0 then add("  not a minute yet") end
+	rest()
+	add("")
+	add("WHAT HAPPENED" .. (TR.Gone > 0 and ("  (the first " .. TR.Gone .. " lines are left out)") or ""))
+	for _, l in ipairs(TR.Lines) do
+		add(string.format("  %s  w%-3s %-6s %s%s", l.At, l.W, l.K, l.T, l.N > 1 and ("   (" .. l.N .. " times, until " .. tostring(l.To) .. ")") or ""))
+	end
+	add("")
+	add("======== COPY REPORT ========")
+	rest()
+	local ok, err = pcall(App.ReportLines, out, rest)
+	if not ok then
+		if err == TR.OLD then error(TR.OLD, 0) end
+		add("(the rest of Copy report couldn't be made: " .. tostring(err) .. ")")
+	end
+	return table.concat(out, "\n")
+end
+-- this match's file. The oldest ones go, so there are never more than KEEP (only files named like these are touched)
+function TR.Open()
+	if TR.File then return end
+	if typeof(makefolder) ~= "function" then TR.File = "Wspr_report.txt" return end
+	pcall(makefolder, "Wspr")
+	pcall(makefolder, TR.Dir)
+	if typeof(listfiles) ~= "function" or typeof(delfile) ~= "function" then TR.File = TR.Dir .. "/latest.txt" return end
+	TR.File = TR.Dir .. "/" .. os.date("%Y-%m-%d_%H-%M-%S") .. ".txt"
+	pcall(function()
+		local names = {}
+		for _, p in ipairs(listfiles(TR.Dir)) do
+			local n = string.match(tostring(p), "(%d%d%d%d%-%d%d%-%d%d_%d%d%-%d%d%-%d%d%.txt)$")
+			if n then table.insert(names, n) end
+		end
+		table.sort(names)
+		for i = 1, #names - (TR.KEEP - 1) do pcall(delfile, TR.Dir .. "/" .. names[i]) end
+	end)
+end
+TR.OLD = "a newer one is being saved"
+-- at once: in one go (you're leaving the match). Else a piece per frame, so the game doesn't notice
+function TR.Save(atOnce)
+	if not TR.On() or (TR.Busy and not atOnce) then return false end
+	TR.Run += 1
+	local run, t0 = TR.Run, os.clock()
+	TR.Busy, TR.Now, TR.SavedAt, TR.SavedRev = true, nil, os.clock(), TR.Rev
+	local function rest()
+		if atOnce then return end
+		Perf.Add((os.clock() - t0) * 1000)
+		task.wait()
+		if run ~= TR.Run then error(TR.OLD, 0) end
+		t0 = os.clock()
+	end
+	local function work()
+		local ok, err = pcall(function()
+			local text = TR.Text(rest)
+			rest()
+			TR.Open()
+			writefile(TR.File, text)
+			TR.LastAt, TR.Fail = os.date("%H:%M:%S"), nil
+		end)
+		if run ~= TR.Run then return end
+		TR.Busy = false
+		Perf.Add((os.clock() - t0) * 1000)
+		if not ok and TR.Fail ~= tostring(err) then
+			TR.Fail = tostring(err)
+			Con.Log("WARN", "couldn't save the test report: " .. TR.Fail)
+		end
+	end
+	if atOnce then work() else task.spawn(work) end
+	return true
+end
+-- once a second in a match (from App.Tick)
+function TR.Tick()
+	local now = os.clock()
+	if now - (TR.At or 0) < 1 or not Live.Booted or not TR.On() then return end
+	TR.At = now
+	TR.Born = TR.Born or now
+	local ok, err = pcall(TR.Look, now)
+	if not ok then TR.Note("WARN", "test report: " .. tostring(err)) end
+	-- the match has a result, or its end screen is up
+	local over = (BL.R and BL.R.Rec.Result) or (App.End.SeenAt and "end") or nil
+	if over ~= TR.Over then
+		TR.Over = over
+		if over then TR.Now = true end
+	end
+	local since = now - (TR.SavedAt or TR.Born)
+	if TR.Now and since >= 5 or TR.Rev ~= TR.SavedRev and since >= (TR.SavedAt and TR.EVERY or 5) then TR.Save() end
+end
+function TR.Say()
+	if not Cfg.TestReport then return "Off." end
+	if not Store.Can then return "Your executor can't write files." end
+	if TR.Fail then return "Couldn't save it: " .. TR.Fail end
+	if TR.LastAt then return "Last saved at " .. TR.LastAt .. " in " .. TR.File end
+	return Live.Lobby and "The next one starts with your next match." or "The first one is saved in a moment."
+end
+if not Live.Lobby then
+	-- errors nobody caught: Roblox's console has them, with the name of the script
+	pcall(function()
+		local src = debug.info(1, "s")
+		if type(src) ~= "string" or #src < 3 then return end
+		On(S.LogService.MessageOut, function(msg, ty)
+			if ty == Enum.MessageType.MessageError and string.find(msg, src, 1, true) == 1 then TR.Note("WARN", "not caught: " .. msg) end
+		end)
+	end)
+	pcall(function() On(LP.OnTeleport, function(state) if state == Enum.TeleportState.Started then TR.Note("INFO", "leaving the match") TR.Save(true) end end) end)
+end
 end
 function App.Layout()
 	for _, t in pairs(App.Tags) do t.Gui.Enabled = Cfg.Tags and App.Visible end
@@ -19064,6 +19324,7 @@ function App.Tick()
 	App.NavDot("Battle log", BL.R and T.Bad or nil)   -- red: this match is being recorded
 	pcall(SR.Autosave)
 	pcall(BL.Tick)
+	pcall(App.TR.Tick)
 	pcall(SR.TeachTick)
 	local okE, errE = pcall(App.End.Step)
 	if not okE then Con.Log("WARN", "match end: " .. tostring(errE)) end
@@ -19824,6 +20085,7 @@ function GD.CatchUp()
 	return n
 end
 function GD.Stop(quiet)
+	pcall(App.TR.Guide)   -- how far it got stays in the test report
 	if GD.Edit then GD.SetEdit(false, true) end
 	GD.On = false
 	if GD.ClearMarks then GD.ClearMarks() end
@@ -26173,6 +26435,7 @@ G.Wspr = {
 		if not Live.Alive then return end
 		Live.Alive = false
 		for _, c in ipairs(Live.Conns) do pcall(function() c:Disconnect() end) end
+		pcall(App.TR.Save, true)
 		G.WsprSpy = nil
 		G.WsprCapture = nil
 		G.WsprSpeedTeach = nil

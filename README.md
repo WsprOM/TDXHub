@@ -60,6 +60,15 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.34.0
+Wspr can save a test report of every match by itself.
+
+**New**
+- **Save a test report by itself** (Settings > About): one text file for every match, in your executor's workspace folder under `Wspr/reports`. The last 10 are kept.
+- It has everything **Copy report** has, and also what happened from start to end, every problem with its time and wave, and every step of the guide with how far each tower stands from its spot.
+- It's saved while you play, soon after a problem, and when the match ends or you leave it. It's on by itself in a test version, and off in the normal one until you switch it on.
+- It stays on your PC. Nothing is sent anywhere.
+
 ### 1.33.2
 Wspr's snapping is gone.
 
