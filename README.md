@@ -2,7 +2,7 @@
 
 # Wspr
 
-A HUD for Tower Defense X: your towers with live stats, auto-replace for towers that die, automatic abilities, auto skip, an upgrade queue, a strategy recorder that plays your matches back, notifications, and a small status card while the window is hidden.
+A HUD for Tower Defense X: your towers with live stats, auto-replace for towers that die, automatic abilities, wave skip, an upgrade queue, a strategy recorder with a step-by-step guide, notifications, and a small status card while the window is hidden.
 
 ## Load it
 
@@ -12,30 +12,45 @@ Run this in your executor while in TDX:
 loadstring(game:HttpGet("https://raw.githubusercontent.com/WsprOM/TDXHub/main/Wspr.lua"))()
 ```
 
-Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any other game it doesn't load and only shows a notification saying why. In the lobby it opens a smaller window with auto join (see below), and it starts by itself when you join a match, and again in every match after that, even if your executor's auto-execute doesn't run after a teleport. If you'd rather it stays hidden in the lobby, switch off **Open in the lobby** in Settings → Troubleshooting and it only shows a notice there, like before 1.5.0. It always loads the newest version. Right after an update, GitHub can serve the old copy for a few minutes. Press **RightShift** to show or hide the window and **End** to unload Wspr. Your settings are saved in `Wspr.json` in your executor's workspace folder, so updates don't reset them.
+Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any other game it doesn't load and only shows a notification saying why. In the lobby it opens a smaller window with auto join (see below), and it starts by itself when you join a match, and again in every match after that, even if your executor's auto-execute doesn't run after a teleport. If you'd rather it stays hidden in the lobby, switch off **Open in the lobby** in Settings → Starting up and it only shows a notice there, like before 1.5.0. It always loads the newest version. Right after an update, GitHub can serve the old copy for a few minutes. Press **RightShift** to show or hide the window and **End** to unload Wspr. Your settings are saved in `Wspr.json` in your executor's workspace folder, so updates don't reset them.
 
 ## The window
 
-- **Overview**: wave, cash, base health and your towers at a glance, auto-replace and auto-ability with their switches, recent activity, and whether Wspr found the game's tower list and remotes.
-- **Towers**: your towers with level, health and stats. Sort by hash, name, level or stats, search by name or `#hash`, and click a row to open the inspector.
-- **Loadout**: your loadout towers, which ones auto-replace may place, and the least money to have before it replaces each type.
-- **Auto-replace** and **Abilities**: the switches, this session's numbers and what's waiting and why.
-- **Upgrades**: the upgrade queue. Line up towers and the levels you want, and Wspr buys them as soon as you can afford them. **Upgrade by tower type** sets levels for a whole type (say every Refractor to 2 · 5, all of them to 2 · 4 first), towers you place later included.
-- **Strategy** (beta): record a match (every place, upgrade, sell, skip vote and game speed change, with its wave and cash), play a saved strategy back in another match, and share strategies with friends as a code. **Replay settings** decide how a strategy plays, and **Auto** plays one by itself at the start of every match.
-- **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to play it again.
-- **Match** and **Players**: the match right now, auto skip, your cash goals, and everyone in your server with their loadout as tower pictures.
-- **Theme**: 8 colour themes (Midnight, Graphite, OLED, Abyss, Forest, Nebula, Ember, Mocha), 8 gradient themes (Aurora, Sunset, Ocean, Synthwave, Emerald, Inferno, Twilight, Glacier) and 8 accent colours. They change straight away.
-- **Settings**: **Back to the lobby**, interface size, tower pictures, tags, glow, status card, notifications, keys, troubleshooting and reset.
-- **About**: version, what your executor supports, and **Copy report**.
+The sidebar has five entries. The pages that belong together are **tabs** of one entry, in a row at the top, and an entry opens on the tab you used last.
 
-In the lobby the window only has the pages that make sense there:
+- **Overview**: wave, cash, base health and your towers at a glance, every automation with its switch (replacing, abilities, upgrades, targeting, wave skip) and what it's doing, recent activity, and whether Wspr found the game's tower list and remotes.
+- **Towers**
+  - **My towers**: your towers with level, health and stats. Sort by hash, name, level or stats, search by name or `#hash`, and click a row to open the inspector.
+  - **Setup**: one card for each of your towers, folded until you click it. The card has everything Wspr does with that tower: replace it when it dies (and the least money to have first), the levels to upgrade it to, which enemies it goes for, and its abilities, their keys and where they're aimed. The line under a folded tower says what's set up. The four main switches are at the top.
+  - **Queue**: towers waiting to be replaced and why, the upgrades Wspr will buy next, and this match's numbers. To upgrade just one tower, open it on **My towers** and add it from there.
+- **Strategy**
+  - **Strategies** (beta): record a match (every place, upgrade, targeting change, ability, sell, skip vote and game speed change, with its wave and cash), make one from a plan with **Add strategy** (type the steps, click where the towers go), follow a saved strategy step by step with **Guide**, add your own notes and map drawings to its steps, and share strategies with friends as a code. Every move is yours, unless you switch on **Auto upgrade** on the guide card: then you place the towers, and Wspr buys their levels and sets their targeting.
+  - **Planner** (beta): plan a strategy on a picture of the map from above, alone or for a team of 2 to 4. Draw areas, place tower pictures, add arrows, text and icons, write the strategy as text wave by wave, and share the plan as a code or a screenshot. In a match you can also draw on the real map, and **Hide the voting screen** keeps the vote for the difficulty out of your way while you do. It only draws: nothing is sent to the game.
+  - **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to follow it again with Guide.
+- **Match**
+  - **This match**: the match right now, **Wave skip** (click the waves to skip or to keep), **Auto repair** on maps where the base can be repaired, your cash goals, and **Back to the lobby**.
+  - **Players**: everyone in your server with their loadout as tower pictures.
+- **Settings**
+  - **General**: sections you click to open: appearance, your **shortcut keys**, the **status card** (what it shows, its size, how see-through it is), tags, glow and notifications, starting up, and troubleshooting with reset.
+  - **Theme**: 10 colour themes (Runic Violet, Runic Crimson, Midnight, Graphite, OLED, Abyss, Forest, Nebula, Ember, Mocha), 8 gradient themes (Aurora, Sunset, Ocean, Synthwave, Emerald, Inferno, Twilight, Glacier) and 9 accent colours. They change straight away.
+  - **Profiles**: a setup per strategy, switched in one click.
+  - **About**: version, what your executor supports, and **Copy report**.
+
+**Minimise** (–) folds the window into a small square with the logo. Drag it anywhere, click it to open Wspr again. A dot on it says what's going on: red while recording, amber while a tower waits to be replaced, green while something runs by itself.
+
+**Search Wspr**, at the top of the sidebar, finds any page, switch or section: type "skip" or "tags" and click the result (or press Enter), and Wspr goes there and lights it up.
+
+Saved strategies, plans and battles have their own **search** and a **map** button, and in a match the ones for the map you're on come first. The **star** keeps a strategy or plan on top, **•••** renames or copies it, and **Delete** shows an **Undo** button for 8 seconds.
+
+In the lobby the window only has what makes sense there: **Auto join**, **Strategy** and **Settings**.
 
 - **Auto join** (beta): pick Matchmaking, Party or Solo and a mode, and Wspr joins for you after a short countdown. Teach it once, step by step, or use a join someone shared as a code.
-- **Strategy** (beta): look at, share and import strategies. Recording and playing need a match.
+- **Strategy** (beta): look at, share and import strategies, and **Equip** a strategy's towers. Recording and the guide need a match.
+- **Planner** (beta): the same as in a match, except drawing on the real map.
 - **Battle log**: your last matches, to look through or save as strategies.
 - **Theme**, **Settings** and **About**.
 
-The buttons at the top right work like a Windows window: **–** folds Wspr into a small bar with live numbers (drag it anywhere, click it to open Wspr again), **⛶** makes the window bigger, and **×** closes Wspr (click it twice). Drag the window by the strip along the top, the sidebar or any page header.
+The buttons at the top right work like a Windows window: **–** folds Wspr into a small square with the logo, **⛶** makes the window bigger, and **×** closes Wspr (click it twice). Drag the window by the strip along the top, the sidebar or any page header.
 
 ## Changelog
 
@@ -44,6 +59,651 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.40.0
+The rune line between the guide's towers comes alive.
+
+**New**
+- **The symbols in the middle move:** each one sways in its own time and glows softly by itself, not only when the light passes.
+- **They change:** when the light passes, a symbol turns over and becomes another one.
+- **Sparks** wind around the line towards the next tower.
+- **More symbols:** 20 instead of 8, and more of them on a long line. Four of the plainest old ones, like a single slash, made way for new ones.
+
+**Fixed**
+- On a very small screen, like a phone, the line wasn't drawn. Now it is.
+
+### 1.39.1
+The wave buttons of wave skip do what you click.
+
+**Fixed**
+- **Picking waves works:** a click changes the wave you click, and only that one. Before, the buttons moved up a little when you picked a wave, so Wspr thought you were dragging and took other waves along. Depending on the order the game reports a click in, a pick could also undo itself.
+- Dragging over several waves starts once you really move the mouse, and it always stops when you let go, also outside the game's window.
+- On maps with something to repair, like Xenon Invasion, the wave buttons no longer jump each time something is damaged or repaired.
+- Dragging from "51 and up" to an earlier wave keeps all the waves after 51.
+
+**Changed**
+- Waves you haven't picked are easier to read, and a wave lights up when the mouse is on it.
+- When you've picked waves while wave skip is off, Wspr says so under the buttons.
+
+### 1.39.0
+A thin line of runes on the ground shows the way from tower to tower in a guide.
+
+**New**
+- **Rune line:** in a guide, a slim line of runes connects the towers. It's bright from the tower you placed last to the spot you place now, and calmer on to the next two. A light runs along it and wakes the runes, the crystals on it turn, and it has your theme's color.
+- When you place a tower, the light writes the next line, and the old one fades.
+- It starts at the tower where it really stands, also when that isn't exactly the guide's spot, and it goes up and down hills.
+- With "Show all spots" on, the towers further ahead are connected by a plain line, so you see the whole order at once.
+- To switch it off: Strategy > Strategies > "Rune line in guides". With Animations off it stands still.
+
+**Changed**
+- The guide's circles need about half the work they did while you move the camera, so with the line the guide is about as light as before.
+
+### 1.38.1
+Dates in words, and a battle log you can read by day.
+
+**Changed**
+- **Dates have the month's name:** "December 25 at 03:17" instead of "2026-12-25 03:17". The year is only there when it isn't this one. This goes for the battle log, the names of strategies (also the ones you already have), what you taught Wspr, and the reports.
+- **The Battle log is grouped by day:** Today, Yesterday, then the date, each with its number of battles. In a match the ones on your map still come first.
+- A battle's line is shorter: when it started, how long it lasted, the wave, the result and what you did. Things you didn't do aren't listed as 0.
+- Search finds dates too: type "december 24" or "yesterday".
+- A strategy whose name doesn't say when it was made has the date at the end of its line.
+- Test reports are saved as "December 25, 2026 at 03-17-43.txt". Older reports keep their name.
+
+### 1.38.0
+Repairs the base for you in the Xenon Invasion event, while you stand next to it.
+
+**New**
+- **Auto repair** (Match → This match, off until you switch it on): stand next to something damaged and Wspr holds the game's Repair button (F) until it's whole again. Walk away and it stops. It never moves you.
+- **You choose what:** the base, the shield towers and the turrets each have a switch. The base comes first.
+- **A message when the base or a shield tower takes damage** and you're not next to it, with how far away it is. It works with auto repair off too, and has its own switch.
+- While you hold F yourself, Wspr keeps off the button.
+- The status card shows what's being repaired, on maps that have something to repair.
+- The game sees it as you pressing F, but it's still a button that's pressed for you. The game checks for macros, so using it is at your own risk.
+
+**Fixed**
+- **Base health** said "not found yet" on newer maps. Wspr now reads it from the game's bar at the top.
+
+### 1.37.0
+A new loading screen, over the whole screen.
+
+**New**
+- **The loading screen covers everything:** a big ring of runes with the Wspr emblem in the middle. The ring fills with light as Wspr loads. Inside it a star of lines and three arcs turn, each at its own speed.
+- **Loading lines:** two lines run from the ring to both edges of the screen, and a rune lights up at every step. More lines come in from the edges, with small lights running along them to the ring.
+- **It opens like a gate:** when Wspr is ready the ring flashes, the screen parts along the line, and the window is behind it.
+- It takes your theme's color, and fits every screen size.
+- **Hide this screen** (at the bottom) takes it away early. Wspr goes on loading. Clicks don't reach the game while the screen is up.
+- **See it any time:** Settings → General → Starting up → **Play it**. You can switch it off there too.
+
+**Changed**
+- The window is built in smaller pieces, so the loading screen keeps moving meanwhile. The 5 seconds right after you join are still there.
+- With Animations off the loading screen stands still and goes at once.
+
+### 1.36.1
+The guide leaves abilities to you.
+
+**Changed**
+- **The guide ignores abilities.** It goes from one tower, upgrade, targeting change or sell to the next, and doesn't ask for an ability or wait for it any more. Use them whenever you like.
+- They're still recorded, and still in the strategy when you share or edit it.
+- Want them back? Switch on **Ability steps in guides**, above your saved strategies.
+
+### 1.36.0
+Look at the map and draw on it while the game still asks for the difficulty.
+
+**New**
+- **Hide the voting screen** (Strategy → Planner, and Settings → General → In the world). When a match starts with a vote for the difficulty, Wspr puts that screen away, so the map is free to look at and draw on. It's off until you switch it on.
+- **A small bar while it's away:** the seconds left to vote, **Draw on the map**, and **Show voting** to bring it back. Press **Hide voting** to put it away again. Wspr never votes for you.
+- **A key for it**, if you want one: Settings → General → Keyboard, "Show / hide the voting screen". It works with the switch off too.
+- When the vote is over, everything is back where the game had it. The votes in a match (skipping a wave, game speed) and the map vote stay as they are.
+
+### 1.35.1
+The buttons glow, not a box behind them.
+
+**Fixed**
+- **Buttons and switches:** the glow was a square box behind them. Now it follows their cut corners and fades out softly.
+- The same for the light round the window and the small dots in the sidebar.
+
+**Changed**
+- Two more small pictures download once, for the glow.
+
+### 1.35.0
+The Runic look, part 1: the window, the logo, the icons and the buttons.
+
+**New**
+- **A new window:** dark steel with cut corners, a blade and a star on every corner, and titles in a carved font.
+- **A new logo:** a steel W in a rune circle. It takes your theme's color.
+- **A rune circle behind the pages.** It turns slowly and glows softly. Switch it on or off in Settings > Appearance > Rune circle.
+- **Runes for the menu:** every page has its own sign in a diamond, and a tower's cards, tags and dots match.
+- **Two new themes:** Runic Violet (now the standard one) and Runic Crimson. There's a new accent color, Crimson.
+
+**Changed**
+- **Buttons:** a light runs round the edge when your mouse is on them, two stars light up, and they flare where you press.
+- **Switches:** a star slides over and runes light up.
+- **The round window buttons** keep their animations. A star flies the lap now, and small marks light up round them.
+- **Recent activity** is a line of time with a diamond for each thing that happened.
+- If you used the Midnight theme, you get Runic Violet once. Midnight is still on the Theme page.
+- The new look needs seven small pictures. They download once. Without them Wspr still works, with plain shapes.
+
+**Still to come:** the guide card, the signs, the status card and pop-ups (part 2), then the loading screen and the small square (part 3).
+
+### 1.34.0
+Wspr can save a test report of every match by itself.
+
+**New**
+- **Save a test report by itself** (Settings > About): one text file for every match, in your executor's workspace folder under `Wspr/reports`. The last 10 are kept.
+- It has everything **Copy report** has, and also what happened from start to end, every problem with its time and wave, and every step of the guide with how far each tower stands from its spot.
+- It's saved while you play, soon after a problem, and when the match ends or you leave it. It's on by itself in a test version, and off in the normal one until you switch it on.
+- It stays on your PC. Nothing is sent anywhere.
+
+### 1.33.2
+Wspr's snapping is gone.
+
+**Removed**
+- **Snap towers into place** is taken out completely, with its switch on the Strategies page and its line in Copy Report. It put every tower on exactly the same spot each match, and that can look like a macro to the game.
+- You place every tower yourself. Wspr no longer touches the game's own placing.
+
+**Good to know**
+- The guide still shows every spot and follows your steps, also when a tower isn't exactly on its spot.
+- When the game itself snaps a tower, like in an event's pods, that still works as always.
+
+### 1.33.1
+Guide pins that stay out of the way.
+
+**Fixed**
+- The guide's pins no longer cover Roblox's Escape menu. They're away while the menu is open and come back when you close it.
+- The same goes for everything else Wspr draws over the match: the circles, the guide's card, your drawings, the status card and the ability bar. The guide keeps following your match behind the menu.
+- The pins no longer seem to grow when you move away from them. From 60 studs on, they get smaller with the distance, like everything else on the map, and so does the circle.
+
+### 1.33.0
+Snapping in guides is made again from scratch.
+
+**New**
+- The tower in your hand jumps onto its spot in the strategy when you bring it close (5 studs), and lets go when you move further away. You see it there before you click, with its range.
+- Hold **Alt** to place a tower freely.
+- Holding a tower that isn't the step on the card? The small circle moves to that tower's spot.
+
+**Changed**
+- Wspr now uses the game's own placing, so it works for every tower, also big ones like the Hangar. The game itself says which tower you hold and whether it fits.
+- Each kind of tower fills its spots in the strategy's order. A tower also snaps while the card waits for something else, like an upgrade.
+- It works without the remote hook.
+- The GUIDE SNAP line in Copy Report says more: what you held, how often a tower snapped, where it landed, and why if it can't snap.
+
+**Removed**
+- The old snapping from 1.31.0, which changed the call the game sends and guessed which tower you hold.
+
+### 1.32.0
+A new circle on the guide's spots: a dark rune circle in your theme's color.
+
+**New**
+- **A new design:** a dark ring with thorns, bright arcs, four white stars and four long spears. Inside it are sharp blades and horns around a dark core with runes.
+- **It takes your theme's color.** Change the theme or the accent and the circle changes with it, straight away. The sign above it keeps the color of the step, and its line fades from one into the other.
+- **Every part moves:** the ring turns one way and the blades the other, the stars and spears move in and out, the runes flicker, the glow breathes and a light runs around the arcs. On a new step the ring lands first, then the blades shoot out of the core.
+
+**Changed**
+- **The bright arcs fill up with your cash.** When all four are lit, you can pay for the step.
+- When a tower is about to snap, the stars close in and the whole circle lights up.
+- The circle is a bit bigger. Around a tower that's already there, the middle stays free, as before.
+- The tower that comes next has a small version of the same circle.
+
+**Good to know**
+- The parts are one small picture (127 KB) that Wspr downloads once. If your executor can't load pictures, you get the same circle drawn with plain lines.
+
+### 1.31.0
+Towers snap to the strategy's spots while you follow a guide.
+
+**New**
+- **Place a tower near its spot and it goes exactly there.** Only to the spots of the strategy you're following, only the tower that belongs there, and only while that spot still needs one. Anywhere else, a tower stays where you put it.
+- **The circle closes** and gets brighter when your mouse is near enough. If Wspr finds the tower in your hand, that one jumps to the spot too.
+- For a spot worked out from your plan, you have to be a bit closer. That spot can be slightly off, so there's room to place the tower beside it.
+- If something is in the way, the guide card says so. If the game doesn't take the exact spot, Wspr stops snapping there and you can place the tower by hand.
+- **Snap towers into place** on the Strategies page switches it off.
+
+**Good to know**
+- Your executor has to support Wspr's remote hook. Without it, the switch says that it can't snap.
+- Copy Report has a new GUIDE SNAP line.
+
+### 1.30.0
+A new design for the guide's spots on the map, with parts that turn.
+
+**New**
+- **A real circle on the ground** where the step is. Three bright arcs chase each other around it, small marks turn the other way, and in the middle two squares turn against each other like a star that keeps changing.
+- **The inner ring fills up with your cash:** when it's all the way round, you can pay for the step. Then everything turns faster.
+- **Every kind of step has its own wave:** it closes in on the spot when you place or sell a tower, climbs up the tower when you upgrade it, and spreads out for abilities and targeting. Around a tower that's already there, the middle stays free.
+- A new step lands on its spot with a quick spin. A spark runs up the line to the sign, and a light runs around the sign's edge.
+- The tower that comes next has a small turning circle of its own. The ones after it have a quiet square.
+
+**Changed**
+- From far away the circle stays big enough to see.
+- With **Animations** off in Settings, the circle lies still.
+
+### 1.29.0
+Every step in the guide shows the picture of its tower.
+
+**Changed**
+- **The tower's picture instead of a symbol**, on the step's sign, the guide card, the small signs on the coming spots and the "up next" list. The frame has the step's color: green to place, purple to upgrade, blue for targeting, red to sell.
+- **Calmer signs:** the picture, the step and its wave, what to do, the levels and the cost. The small bars for the upgrade paths are only on the guide card now.
+- The small signs say their step number in words, next to the wave. When there's no room at all, a sign shows only its picture.
+- Steps without a tower, like a wave skip or the game speed, keep a symbol of their own.
+
+### 1.28.1
+The guide keeps following when a tower stands in the wrong place.
+
+**Fixed**
+- **Selling a misplaced tower and placing it right** counted the new one for a later step and skipped the first one's upgrades. Now the guide asks for the same step again, and its upgrades come back too.
+- **A tower that died and was put back a few studs away** wasn't recognised, or not at all when the strategy sells it later. It's the same tower for the guide now, and its levels are steps again.
+- **A tower that lands between two spots of its kind** counts for the step you're asked for, not for the later one it happens to be nearer to.
+- A sell step no longer counts as done when its tower dies many waves before.
+- In a strategy made from a plan, a tower placed far from its ring doesn't move the plan's other spots any more. If you sell a tower to place it somewhere else, the first spot is forgotten.
+
+**New**
+- The guide tells you when a tower isn't on its spot and which step it counts as.
+
+### 1.28.0
+The guide shows each step as a sign on the map, like "Place Behemoth Factory 2-5".
+
+**New**
+- **A sign on the spot of your step**, with a line down to a glowing ring. It says what to do, how far the tower goes later, the wave and the cost. The bar fills up while you save.
+- **A color and symbol for every kind of step:** green to place, purple to upgrade, blue for targeting, red to sell, yellow for a wave skip.
+- **Small bars show the levels of both upgrade paths:** white for what the tower has, colored for what this step adds.
+- **An arrow with the sign** when the spot is off screen or behind the guide card.
+
+**Changed**
+- **No tower pictures on the map or the guide card any more.** Towers still to come have a small sign with the step number, name, levels and wave. Your own notes and drawings look the same as before, and so does the picture of your plan.
+- **Signs don't cover each other** with Show all spots: they stand higher where it's crowded. When there's no room at all, a sign shows only its number.
+- The guide card says the same words as the sign, and "up next" names the levels too.
+
+### 1.27.0
+Wave skip sees when the game asks, checks that its vote worked, and lets you click the waves.
+
+**New**
+- **Click the waves** (Match → This match): every wave is a button, and green ones are skipped. Click one to change it, or hold and drag over several. Typing still works, also "5 to 10" and "30 and up".
+- **It says what it's doing:** waiting for the game to ask, voted, not skipped as you picked, or waiting for a tower. Below that: what comes next, and which waves were skipped this match. The same line is on Overview and the status card.
+- **Different waves on this map:** a map can keep its own waves, for boss waves that come at other times there.
+- **Wait while a tower is being replaced:** no vote until your dead tower is back. It's off until you switch it on.
+
+**Changed**
+- Auto skip is called **Wave skip** everywhere. Your settings stay as they were, and searching "auto skip" still finds it.
+- You don't have to press the game's skip button once first: Wspr finds the vote by itself.
+- Copy report lists the last waves: when the game asked, when Wspr voted and whether it worked.
+
+**Fixed**
+- **A vote that came too early was lost.** The game ignores a vote before it asks, and on big waves it asks after a minute or more. Wspr voted once and thought it was done. Now it votes when the question comes up, and again if the next wave doesn't start.
+- **Some waves got no vote at all**, because the question was new on screen and Wspr hadn't looked yet. The same happened with a question left over from the wave before, and in a second match in the same server.
+- **Voting no yourself taught Wspr to vote no.** Now a no only means: leave this wave alone.
+- **The wave showed 50 before the match began.** The game leaves that number on screen until wave 1. Battles in the Battle log said "50 waves" because of it, and towers placed early were saved with wave 50. New battles are right, and saved ones are repaired when you open Wspr.
+- A "wave" number somewhere else on screen could be taken for the real one.
+- The bottom bar cut off its text while a tower was being replaced.
+
+### 1.26.1
+A tower that dies is replaced right away, whatever else Wspr is doing.
+
+**Fixed**
+- **Dead towers could go unnoticed while Wspr was buying upgrades.** With many upgrades in a row (the queue, a goal on a tower's card or the guide's Auto upgrade), a tower that died was only seen once they were done. Replacing now has its own turn, so upgrades, abilities, targeting and the guide can't hold it up.
+- The same could happen when the game ran at only a few frames a second.
+
+**Changed**
+- **Several towers are replaced at the same time**, up to 5. One the game answers late doesn't hold up the others any more.
+- **The money for a dead tower is kept back from the moment it dies.** Upgrades and abilities that cost money leave that much, and carry on with the rest. Before, they could spend it first, and the tower had to wait.
+- Upgrades no longer stop completely while a tower is replaced or gets its old levels back: if there's enough money for both, both go on.
+
+### 1.26.0
+Set up a tower in one place: click it once and everything Wspr does with it is there.
+
+**New**
+- **Setup tab, one card per tower.** Replacing, min money, upgrade goals, targeting and abilities used to be spread over five tabs. Now you click a tower and set all of it on its card. Cards start folded, and the line under the name says what's set up, for example "Replaced · Upgrades to 4 · 2 · Uses Patrol [F] · Targets First".
+- **Queue tab**: the towers waiting to be replaced and the upgrades Wspr will buy next, together.
+- **Every automation has its switch on Overview**: upgrades, targeting and wave skip joined auto-replace and auto-ability, each with a line about what it's doing. Click a card to open its page.
+- **Set up every ...** on a tower you open on My towers takes you to the card for that kind of tower.
+- **Search knows your towers.** Type "sniper" or "sniper upgrades" and it opens that card at the right place.
+
+**Changed**
+- **Towers has three tabs instead of six**: My towers, Setup and Queue. The Loadout tab is gone, because it changed the same settings as Auto-replace. Everything you had set up is kept.
+- **Settings fits on one screen.** Its sections are folded, with the ones you use most at the top. The search opens the right one for you.
+- **Back to the lobby** and **Back to lobby after the match** moved from Settings to Match → This match.
+- A tower or section you open is scrolled into view.
+
+**Fixed**
+- In the lobby, the search could show a tower's ability, although the page it's on only exists in a match.
+
+### 1.25.2
+The Abilities tab is one short list.
+
+**New**
+- **Every tower on the Abilities tab folds up, and starts folded.** Click a tower to open it, click again to fold it. **Open all** and **Fold all** do them together.
+- **A folded tower still tells you what matters**: how many are placed, which of its abilities are on or off, the key you gave them, and whether one is ready, counting down, stopped or needs setting up.
+- **Search finds abilities by name.** Type "patrol" and it opens the Hangar for you.
+
+**Changed**
+- A tower you open is scrolled into view, and stays open until you fold it or Wspr starts again.
+
+### 1.25.1
+The guide shows where your plan's towers go.
+
+**Fixed**
+- **The guide's card could stay empty, with no spots on the map.** The game's own code, which Wspr asks for prices and tower limits, could take away Wspr's access to its own windows. Every call like that is kept apart now, for the guide, auto upgrade, abilities, targeting and the status card.
+- If a step can't be drawn, the guide tries again by itself and writes the reason in Copy Report.
+
+**New**
+- **Your plan is lined up with the real map.** Press **Guide** on a strategy made from a plan and click where two of its towers go. Wspr marks all the others on the map and asks if they look right. Wspr remembers it, and on maps with a picture your next strategy there knows its spots already.
+- **Not now** starts the guide with your plan's picture beside the card. **Mark it on the map** on that picture asks again.
+- The guide says so when a strategy is for another map than the one you're on.
+
+**Changed**
+- The plan's picture is bigger while you click spots, and sits at the side instead of over the map.
+- Copy Report shows how many spots are known.
+
+### 1.25.0
+Make a strategy from your plan.
+
+**New**
+- **Add strategy** (Strategy > Strategies). Pick one of your plans: its towers become spots you can click, and what you wrote in it becomes the first steps. It works in the lobby too. A plan's **•••** has it as well: "Make a strategy from it".
+- **Type the steps the way you'd say them:** "place farm 2", "upgrade it to 2-1", "wave 8: hangar, target it strongest, then skip". While you type, Wspr shows how it reads the step and where that tower is on the map. If something is unclear it asks, with buttons to answer.
+- **Or click.** Click a tower on the map to place it, then pick its level, targeting, ability or Sell. Clicking a tower while you type puts its name in.
+- **Buttons for likely next steps**, so you can make most of a strategy without typing.
+- **Play it** shows the strategy on the map, step by step, before you use it.
+- **Edit as text:** all steps as one text, to change or to paste a whole list. Lines Wspr doesn't know are kept as notes.
+- Click a step to add new ones after it, move it up or down, or delete it. Undo and Redo work, and everything saves by itself.
+- Wspr says so when a step can't work: a tower that isn't placed yet, a level that doesn't exist, both paths past 2.
+- **Set spots** (in a match on that map): click where the first towers go, and Wspr works out the others from your plan. Or just start the guide: it shows your plan next to the step, and saves each spot when you place the tower. The next time you see the exact spots.
+- **Edit the steps** of a recorded strategy, in a copy (**•••** on its row). The recording stays as it is.
+- Change the plan later and the strategy follows: moved and new towers are there when you open it again.
+
+**Changed**
+- Share codes carry the steps, so a friend can edit them too. If some spots aren't known yet, your friend needs 1.25.0 to open the code.
+- A recorded ability is called "uses its ability" instead of the name of the game's call.
+- The status card is hidden while you pick a spot on the map, so it isn't in the way.
+
+### 1.24.2
+"Your spot" works, and you pick it on the map.
+
+**New**
+- **Pick on the map.** Choose **Your spot** for Patrol and click where the jets should go: a ring follows your mouse, and one click sends them there. The spot is kept for that map, so it's there again next time.
+- **Each Hangar can have its own spot.** Use Patrol by hand on one Hangar and only that one moves.
+
+**Fixed**
+- **"Your spot" was ignored, and the jets stayed on the first enemies.** Wspr sent nothing while no enemy stood on your spot, or while it didn't know the spot yet. Patrol now goes there right away and stays, with or without enemies.
+- **Wspr could miss it when you used an ability by hand:** on a tower you placed early in the match, when the game doesn't number its abilities, or when it sends something extra along.
+- **Patrol was sent to a spot only once.** It now gets the same spot again every 10 seconds while there are enemies, in case the game lets it run out.
+- **Your spot was forgotten after every match.**
+- Abilities that go along a line, like Tan Bomber, keep the direction you drew on "Your spot".
+
+**Changed**
+- The ability's key asks you to pick a spot if it doesn't have one yet.
+- Copy Report shows your spot and the last abilities you used by hand.
+
+### 1.24.1
+Hangar's Patrol goes to the right enemy.
+
+**Fixed**
+- **"First" could go to the last enemy, and "Last" to the first.** Wspr now watches which way the enemies walk, instead of trusting the game's number or the map's path. If neither helps, it goes by how far each enemy has walked.
+- **Patrol only looked at enemies inside the Hangar's own range.** With a Hangar near the start, the "first" one it saw was one of the last. It now looks at the whole map, and only keeps to the range if the game says no.
+
+**Changed**
+- **Patrol flies a little ahead of a walking enemy** on First, Last, Strongest and Closest, so the enemy stays in its area for longer.
+- Copy Report says how Wspr tells who's in front.
+
+### 1.24.0
+A tidier window, auto targeting, a new Abilities page, and Hangar's Patrol aimed at the enemies.
+
+**New**
+- **Five entries in the sidebar instead of sixteen:** Overview, Towers, Strategy, Match and Settings. The pages that belong together are tabs at the top now.
+  - **Towers:** My towers, Loadout, Upgrades, Auto-replace, Abilities, Targeting.
+  - **Strategy:** Strategies, Planner, Battle log. **Match:** This match, Players. **Settings:** General, Theme, Profiles, About.
+  - An entry opens on the tab you used last. A tab shows a green dot while it does something by itself, and a number when something is waiting.
+  - Search still finds every page and switch, and says where it is.
+- **Targeting page.** Pick a tower and what it goes for (First, Last, Strongest...). Wspr sets it about a second after you place one, and on the ones already placed.
+  - **One by one** gives a single tower its own pick, for this match. It's in the tower's details on the Towers page too.
+  - Change a tower by hand in the game and Wspr leaves that one alone. **Set again** puts them all back on your pick.
+  - A guide's own targeting steps go first, and a tower that's put back by auto-replace keeps what it was on.
+- **Hangar's Patrol goes where the enemies are.** With "Use abilities automatically" on, Wspr sends the jets by itself and moves them when the enemies move on.
+  - Pick what it goes for: **Biggest crowd**, **First**, **Last**, **Strongest**, **Closest** or **Your spot**.
+  - Several Hangars spread out over different groups.
+  - Set how many enemies have to be together, and from which wave.
+- **Other abilities that need a spot** can be aimed the same way. They start switched off, because many cost cash. For one that's aimed along a line, like Hangar's Tan Bomber, use it once yourself first: Wspr sees how it's sent.
+
+**Changed**
+- **The Abilities page is sorted by tower.** Each tower shows all the abilities it has: which ones Wspr can use, which are aimed, and which are always on by themselves. Towers you have equipped show up before you place them.
+- An ability's key aims it at the enemies too, while Wspr is aiming that ability.
+- Copy Report has the enemies Wspr sees and what auto targeting did.
+- **Larger minimise:** a click on the top bar only minimises on pages without tabs, so a click beside a tab doesn't fold the window.
+
+**Fixed**
+- Targeting names could be one off when the game's list starts at 1.
+- The line at the bottom of the window cut off the base health, and so were "How many" in Upgrades and a text on the number tiles.
+
+### 1.23.0
+Auto upgrade in guides, and recordings that don't miss your targeting.
+
+**New**
+- **Auto upgrade** on the guide card. You place the towers, Wspr upgrades them and sets their targeting, for any strategy: your recordings, battles from the battle log and codes from friends.
+  - Levels are bought in the strategy's order, one at a time, as soon as you have the cash. Wspr stops at a tower you still have to place, so the money for it isn't spent.
+  - Targeting is set once the tower has the levels that came before it, at the same wave and second as in the recording. (Recordings made before this version know the wave, not always the second.)
+  - The card says what it's doing or waiting for: "Waiting for you to place Farm", "Sniper: waiting for cash ($250 more)".
+  - Selling, abilities, skip votes and game speed stay yours.
+  - It works together with auto-replace, and your own clicks always count. If you took another path on a tower, the levels it can't have any more are skipped and Wspr tells you.
+  - The switch is on the card and on the Strategy page. You can give it a key in Settings > Keyboard shortcuts.
+- **Targeting is counted on its own** in the battle log ("6 targeting changes"), no longer as abilities.
+
+**Changed**
+- **A tower that dies and is put back by you** is the same tower for the guide: its levels are steps again. Before, the new one could be taken for a later step's tower.
+- A tower that died and was put back in the recorded match is one tower in the guide, so you aren't asked to place it twice.
+- On a small screen the guide card hides "Up next", so its buttons stay on the screen.
+
+**Fixed**
+- **Recordings missed some targeting:** what a tower was already on when the recording started, and changes Wspr didn't see you make. Wspr now also reads it from the tower itself.
+- **Towers and upgrades Wspr didn't see you make** are added to the recording a few seconds later.
+- **Upgrade clicks the game refused** (highest level, locked path, no cash) were recorded as real levels, so guides asked for levels like 6-3. They're marked now and left out of guides, in old recordings too.
+- **Guides skipped towers you had equipped** when Wspr couldn't read your loadout.
+- Placing a tower you skipped in the guide brings its upgrades back too.
+
+### 1.22.2
+New window buttons.
+
+**New**
+- **Minimise, bigger and close are little planets:** round, each with a glowing arc like the rings on the loading screen, and each in its own colour (blue, purple, red). Under the mouse the arc flies a lap with a small moon, the button lights up and its sign moves. They sit together in a glass dock.
+- The guide card, the plan card in a match and the tower details have the same buttons.
+
+**Changed**
+- **Quitting with the close button:** after the first click it stays lit red and "Click again to quit" shows right under it, for as long as the second click counts. Before, that message was a pop-up that could cover the button on small screens.
+
+### 1.22.1
+Faster loading, a lighter background, and no more moving squares.
+
+**Fixed**
+- **Moving squares** behind the logo while loading and behind the window: they were meant to be soft round lights. They're gone.
+
+**Changed**
+- **Loading is quicker:** the loading screen no longer waits a moment when Wspr is already done, and nothing on it slows the loading down. The 5 seconds right after you join are still there, so the game can load first.
+- **The loading logo is round** and sits inside its rings.
+- **The moving background is much lighter:** fewer dots that only drift. They no longer follow your mouse or draw lines, and they stand still while the game runs slowly.
+- The light round the window's edge stays still.
+- The logo fills the whole minimised square.
+
+### 1.22.0
+A new look.
+
+**New**
+- **Loading screen:** a card with the logo, turning rings and a progress bar while Wspr starts. When it's done it grows into the window. It never blocks your clicks.
+- **Moving background:** dots drift behind the pages, link up when they come close and reach for your mouse. It slows down by itself when the game runs slowly.
+- **Icons on the buttons** everywhere: Guide, Record, Share, Delete, Pause, Skip and more. On your lists, Notes, Share and Delete are just an icon; hold the mouse on one to see its name.
+- **The guide card has a minimise button:** it folds to just the step you're on.
+- **Settings → Appearance:** Moving background (Off, Calm, Lively), Animations and Loading screen.
+
+**Changed**
+- **Minimised, Wspr is a small square with the logo.** The old bar with wave, cash and the auto-replace and auto-ability buttons is gone. A small dot shows what's running. While you teach auto join, or it's joining, the square opens into a bar with the step, then folds back.
+- New minimise, bigger and close buttons, on the window and the guide card.
+- Smoother movement: pages slide the way you're going, buttons ripple where you press, switches and choices glide, pop-ups have an icon, and the window folds into its square and back.
+- Rounder corners, a light that runs round the window's edge, and cards you can see a little through.
+
+**Fixed**
+- The window's minimise movement started a bit too high on the screen.
+- A long strategy name on the guide card is shown in full.
+
+### 1.21.1
+Old drawings only open when you pick them.
+
+**Changed**
+- **Start drawing** (and its shortcut key) always begins with an empty map. Before, it opened your last plan for that map, drawings and all.
+- **Continue**, next to it, opens your starred or newest plan for the map. **In match** on any plan still puts that one on the map.
+- The show / hide drawings key only hides and shows what's on the map now. It no longer opens a saved plan by itself.
+- A drawing joins your plans once something is on it, so starting and stopping leaves no empty plans behind.
+
+### 1.21.0
+Everyday things made easier.
+
+**New**
+- **Undo:** Delete works in one click on strategies, plans, battles and profiles, and shows an Undo button for 8 seconds. Undo puts it back where it was. (Before: two clicks, and it was gone.)
+- **Stars, rename and copy:** star a strategy or plan to keep it on top. **•••** on its row renames it right there or makes a copy. "Start drawing" uses your starred plan for the map first.
+- **Search your lists:** a search box and a map button on saved strategies, plans and battles. It looks at names, maps, modes and towers. In a match, the ones for the map you're on come first.
+- **Search all of Wspr:** the box at the top of the sidebar finds any page, switch or section and takes you to it.
+- **Shortcut keys** (Settings → Keyboard): your own keys to switch auto-replace, auto-ability and auto skip, to start or stop drawing on the map, and to show or hide the drawings, without opening the window. They're empty until you set them, and don't react while you type in chat.
+- **Your own status card** (Settings → Status card): pick what it shows, its size and how see-through it is. It shows itself for a few seconds when you change something.
+
+**Changed**
+- Descriptions, names and details are shown in full on every page: rows grow with their text instead of cutting it off.
+
+**Fixed**
+- Auto skip stopped with an error when the wave number couldn't be read. It votes again.
+- On Profiles, the name box went under the "Copy of this" button. In the sidebar, "Remote hook" ran into its status.
+- The "?" help and the new menus open right next to what you point at, also with Roblox's top bar.
+
+### 1.20.3
+Drawing is smoother.
+
+**Changed**
+- Drawing on the real map does much less work: only what changed is drawn again, not everything on every move of the mouse. What you're drawing follows the mouse on every frame, and drawings stay in place while the camera turns.
+- When you drag a drawing on the real map, or press Move, the drawing itself goes with the mouse. Before, you only saw a dot until you let go.
+- In the planner's editor, dragging towers and areas is lighter too.
+- **Done** and **Stop drawing** take you back to Wspr's window, on the Planner page. Your drawings stay on the map. (When you're drawing on a guide, Done still goes back to the guide.)
+
+### 1.20.2
+**Fixed**
+- A test version now stays loaded when you teleport. Before, joining a match from the lobby loaded the normal version instead.
+
+### 1.20.1
+Placing towers in the planner is easier, drawings show on the real map, and the pictures are sharper.
+
+**Fixed**
+- Drawings on the real map didn't show in the game. They're now put on the screen where the camera sees them, the same way as the guide's ring, for plans and for guides.
+- Clicks for a drawing also count when the game keeps the click for itself, or when Wspr can't find the ground under the mouse.
+- In the planner, a tower or icon no longer sticks to the mouse after you place it, or when you come back to the tool.
+
+**New**
+- **Sizes:** towers, icons and text have a white dot on every corner to pull. There's also a small – / + bar next to what you selected, and Small, Normal, Big and Huge on the right.
+- On the real map, towers and text have – / + for their size, and you can drag a drawing to move it.
+
+**Changed**
+- After you place a tower or icon it's selected, so you can drag or resize it straight away. Hold **Shift** while you click to place more than one.
+- Clicking a tower that's already there with the Tower tool selects it instead of putting another one on top.
+- Sharper pictures for 67 maps. The normal picture shows first, and the sharp one goes over it when it's loaded.
+- Sharper pictures for 34 towers, used when you make them big.
+- Copy Report has a MAP DRAWING line, in case drawing still doesn't work for you.
+
+### 1.20.0
+Each guide can have its own notes, areas and spots on the map.
+
+**New**
+- **Notes & drawings** on the guide's card. The guide waits while you add things: **Back** and **Next** pick the step, and **Done** takes you back to where you are in the match.
+  - **Note:** type anything for that step. It shows on the card when the guide gets there.
+  - **Drawings:** the same toolbar as the planner's, on the real map: areas, circles, shapes, arrows, text, and towers with their picture. Give an area a label to say what it's for.
+  - **On this step** or **All through the guide:** choose when each drawing shows.
+  - Everything is kept in that strategy, so two starts on the same map each have their own. Share copies it with the strategy's code. A battle from the battle log is saved as a strategy when you add something to it.
+- **Tower pictures on the coming spots.** The guide shows the next two towers as pictures where they go, with their wave. **Show all spots** shows every tower still to come.
+- **Points**, a new way to draw an area, next to Area: click as many spots as you like, in any order, and the area stretches around all of them. Click a spot again to take it away, and press Enter to finish. It's in the planner's editor too.
+- **Notes** on a saved strategy (Strategy page): write its steps' notes without being in a match, in the lobby too.
+
+**Changed**
+- The label of an area on the real map stays on the side nearest to you, so towers and the guide's marker don't cover it.
+- In the planner's editor, Points is key 4, so Circle, Shape, Arrow, Text and Icon are now keys 5 to 9.
+
+### 1.19.0
+Write a plan as text, and draw on the real map in a match.
+
+**New**
+- **Write** (in the Planner's editor): type the whole strategy, one step per line.
+  - Start a line with "Wave 5" or "Wave 5-8", and what follows belongs to that wave.
+  - Towers you name get their picture ("3 Snipers and a Golden Ranger").
+  - In a team, start a step with a player's name ("Sam: farm in the back") to give it to them.
+  - Picture view shows the text beside the map, or as its own picture when it's long.
+- **Start drawing** (Planner page, in a match): a toolbar opens over the game.
+  - **Area:** click two opposite corners. **Shape:** click every corner, then the first one again or Enter. **Circle**, **Arrow**, **Text** and **Tower** are there too.
+  - Click a drawing to name it, recolour it, move it or delete it. Undo works for all of it.
+  - While you draw, your clicks don't reach the game. With **Select**, only clicks on your drawings are taken.
+  - Press **Done** and the drawings stay on the map while you play. A small card beside them shows the plan's written steps and follows the wave you're on. Drag the toolbar and the card wherever you like.
+  - Only you see the drawings. A friend gets them, and the text, with the plan's code.
+- **In match** on a saved plan shows its drawings and its steps, when you're on its map.
+
+**Good to know**
+- Drawings on the real map and drawings on the map's picture are kept in the same plan, but one doesn't show up in the other.
+- Tower marks only mark a spot. Wspr doesn't place anything.
+
+### 1.18.0
+A new page to plan strategies on the map.
+
+**New**
+- **Planner** (beta, in the lobby and in matches): pick a map and who plays (solo, or a team of 2, 3 or 4), and draw on the map's picture in a full-screen editor.
+  - **Tools:** Select, Tower, Box, Circle, Shape (click its corners), Arrow, Text and Icon, on keys 1 to 8. Towers are the same pictures as everywhere in Wspr, yours first, with a search.
+  - **Change anything later:** move it, resize it, recolour it, give it a label ("2-5", "wave 10"), duplicate it, bring it to the front or delete it. Undo and redo, zoom with the mouse wheel, and drag to move the map.
+  - **Teams:** every player has a name and a colour. What you draw for a player gets their colour, and you can show one player's part alone.
+  - **Share code** copies the plan as a code. A friend pastes it on their Planner page and gets their own copy to change. You don't see each other's changes: send a new code for that.
+  - **Picture view** shows just the finished plan with its map, name and players, ready for a screenshot (Win + Shift + S). Saving it as a PNG file by itself isn't in yet.
+  - Plans save by themselves in `Wspr_plans.json`, up to 100 of them.
+  - 76 maps have a picture. Crossroads, Lava World, Toilet City and The Really Long Map don't have one yet: you plan those on a grid.
+- **Crossroads** is in Wspr's map list.
+
+**Changed**
+- The sidebar's rows sit a little closer together in a match, to fit the new page.
+
+### 1.17.0
+Wspr no longer plays strategies by itself. Recording, the guide, the battle log and sharing stay.
+
+**Removed**
+- **Replay:** the Play button, Pause / Stop replay and the replay settings.
+- **Auto and the farm:** a strategy starting by itself at the start of every match, joining for it, and the farm's stop rules.
+- **The map vote.** It only voted for the maps of Auto strategies.
+- "Follow the Auto-play strategy" on the Auto join page.
+
+**Changed**
+- **Equip** on a saved strategy (Strategy page, in the lobby) puts its towers in your loadout. It used to happen only as part of Play and Auto.
+- **Back to lobby after the match** is in Settings, under This match.
+- If a farm was running, auto join and back to lobby are switched off once, so Wspr doesn't keep joining matches nobody plays. Your saved strategies are kept.
+
+### 1.16.26
+Pictures for the new towers.
+
+**New**
+- **Hangar, Hotdog Stand and Ghost have pictures.** All 68 towers on the wiki have one now.
+- **The report lists every tower the game knows that has no picture**, so a new tower or one spelled another way is easy to spot.
+
+**Fixed**
+- **A picture that didn't download is tried again** (three times, then once a minute) instead of showing only letters for the rest of the session.
+- "Anti Air" finds the AA Turret's picture.
+
+### 1.16.25
+Auto-replace gives a tower its targeting back.
+
+**New**
+- **Replaced towers keep their targeting.** A tower that died and was put back started on the game's default targeting. Now it's set back to what the old one was on, half a second after it's placed, whether you or a replay had set it. If you pick another choice first, yours stays. It isn't saved in recordings, like the rest of auto-replace.
+
+### 1.16.24
+Targeting changes are recorded, replayed and guided.
+
+**Fixed**
+- **Targeting changes weren't always recorded.** With auto ability on, anything you did to a tower within 1.5 seconds of it using an ability was left out, targeting too. A tower with a low number could also be missed.
+- **They have a name now.** A step says "Targeting: Last" instead of the game's own call and a number (when the game's list of names can be read, "option 2" when it can't).
+- **Clicking through the choices is one step.** Going First, Last, Strongest to get to Strongest saves only Strongest.
+- **The guide knows targeting.** It has its own TARGETING tag, and the step is done when you've set that tower to that choice, early or not. Using an ability or picking another choice doesn't tick it off.
+- The report has a TARGETING section: the last targeting changes Wspr saw and whether each was recorded.
+
+### 1.16.23
+The guide keeps up when you play faster than it.
+
+**Fixed**
+- **Steps you do early count right away.** The guide only looked at the step on its card, so towers you placed before "Skip wave 5" weren't counted until that vote was over. Now it checks every step left, four times a second: place, upgrade and sell in any order, and the card says "+2 ahead!".
+- **A vote or speed change for a later wave doesn't hold you up.** Until its wave comes, the card shows the next tower to place or upgrade, and the vote stays under Up next.
+- **Towers placed out of order go to the right step.** With several of the same kind, each tower belongs to the spot it's on, so upgrade steps point at the right one.
+- **Steps no longer vanish.** A tower that's missing from the game's list for a moment (an upgrade swaps its model) doesn't get its steps skipped, and an ability you used early in the match doesn't tick off the same ability many waves later.
+- It keeps counting while it's paused or while you look back at a step, and a placement you skipped still counts if you do it after all.
+- **Recordings keep fast moves.** Upgrading or selling a tower right after placing it could be missing from a recording. Placements the game refused aren't guide steps any more.
 
 ### 1.16.22
 The XWM shows its picture.

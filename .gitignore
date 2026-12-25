@@ -1,2 +1,11 @@
 # Your own Wspr files (settings, strategies, battles) copied here for a look: never pushed
 Wspr*.json
+
+# the private packer (holds the packing method/key) - never push
+build.py
+
+# full-size tower pictures (the 128x128 ones in towers/ are what Wspr uses)
+tower-originals/
+
+# full-size map pictures from the TDX wiki (the small ones in maps/ are what Wspr uses)
+map-originals/
