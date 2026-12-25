@@ -60,6 +60,19 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.40.1
+Five things that went wrong in real matches.
+
+**Fixed**
+- **A small stutter, about once a second, is gone.** To notice the end of a match, Wspr read everything on your screen in one go, every second. Now it reads only what's open, a little per frame.
+- **Base health is right in Nightmare.** It showed 23% while the base was whole, because Wspr took the 100,000 the game shows before the mode is picked for full.
+- **The battle log knows the mode**, by the game's own name for it, **and if you won or lost.** When Wspr isn't sure how a match ended, it leaves it open.
+- **Your settings are safe from older versions.** When a Wspr from before this one runs, it drops the settings it doesn't know. The next start brings them back.
+
+**New**
+- **Turn it on:** when you've picked waves to skip while wave skip is off, there's a button right under them.
+- The test report says which part of Wspr took longest, and what was on the end screen.
+
 ### 1.40.0
 The rune line between the guide's towers comes alive.
 

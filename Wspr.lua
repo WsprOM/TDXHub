@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.40.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.40.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -60,34 +60,48 @@ function Live.Drop(c)
 end
 -- what Wspr costs: its own work each frame (ms) and the requests it sends the game, over the last minute.
 -- Shown on the About page and in Copy Report.
-local Perf = { Buckets = {}, Cur = { T = 0, Worst = 0, Frames = 0, Sent = 0 }, CurAt = os.clock() }
+local Perf = { Buckets = {}, Cur = { T = 0, Worst = 0, Frames = 0, Sent = 0, Slow = 0 }, CurAt = os.clock(), PartMs = 0, SLOW = 5 }
 function Perf.Roll()
 	local now = os.clock()
 	if now - Perf.CurAt >= 1 then
 		table.insert(Perf.Buckets, Perf.Cur)
 		if #Perf.Buckets > 60 then table.remove(Perf.Buckets, 1) end
-		Perf.Cur = { T = 0, Worst = 0, Frames = 0, Sent = 0 }
+		Perf.Cur = { T = 0, Worst = 0, Frames = 0, Sent = 0, Slow = 0 }
 		Perf.CurAt = now
 	end
 end
-function Perf.Add(ms, frame)
+-- what: the name of the work, for the slowest one (a frame: the part of it that took longest)
+function Perf.Add(ms, frame, what)
 	Perf.Roll()
 	local c = Perf.Cur
 	c.T += ms
-	if frame then c.Frames += 1 end
-	if ms > c.Worst then c.Worst = ms end
+	if frame then
+		c.Frames += 1
+		what, Perf.PartIs, Perf.PartMs = Perf.PartIs, nil, 0
+	end
+	if ms >= Perf.SLOW then c.Slow += 1 end
+	if ms > c.Worst then c.Worst, c.What = ms, what end
+end
+-- pcall, and it remembers which part of this frame took longest
+function Perf.Part(name, fn, ...)
+	local t0 = os.clock()
+	local ok, a, b = pcall(fn, ...)
+	local ms = (os.clock() - t0) * 1000
+	if ms > Perf.PartMs then Perf.PartMs, Perf.PartIs = ms, name end
+	return ok, a, b
 end
 function Perf.Sent() Perf.Cur.Sent += 1 end
 function Perf.Summary()
-	local t, frames, worst, sent = 0, 0, 0, 0
+	local t, frames, worst, sent, slow, what = 0, 0, 0, 0, 0, nil
 	for _, b in ipairs(Perf.Buckets) do
 		t += b.T
 		frames += b.Frames
 		sent += b.Sent
-		if b.Worst > worst then worst = b.Worst end
+		slow += b.Slow
+		if b.Worst > worst then worst, what = b.Worst, b.What end
 	end
 	local secs = #Perf.Buckets
-	return { Fps = secs > 0 and frames / secs or 0, PerFrame = frames > 0 and t / frames or 0, PerSec = secs > 0 and t / secs or 0, Worst = worst, Sent = sent, Secs = secs }
+	return { Fps = secs > 0 and frames / secs or 0, PerFrame = frames > 0 and t / frames or 0, PerSec = secs > 0 and t / secs or 0, Worst = worst, What = what, Slow = slow, Sent = sent, Secs = secs }
 end
 
 --// ==========================================================
@@ -129,7 +143,7 @@ local function validGroups(v)
 	end
 	return true
 end
-local Store = { File = "Wspr.json", OldFile = "Eleven.json" }
+local Store = { File = "Wspr.json", OldFile = "Eleven.json", CopyFile = "Wspr_settings_copy.json", Extra = {} }
 Store.Can = typeof(writefile) == "function" and typeof(readfile) == "function" and typeof(isfile) == "function"
 -- a hand-edited or broken settings file must never break Wspr: only values of the right type are taken
 function Store.Accept(k, v)
@@ -235,6 +249,16 @@ function Store.Accept(k, v)
 	end
 	return type(v) == type(def)
 end
+-- is version a ("1.41.0") newer than b?
+function Store.Newer(a, b)
+	if type(a) ~= "string" then return false end
+	local x, y = { string.match(a, "^(%d+)%.(%d+)%.(%d+)") }, { string.match(b, "^(%d+)%.(%d+)%.(%d+)") }
+	for i = 1, 3 do
+		local p, q = tonumber(x[i]) or 0, tonumber(y[i]) or 0
+		if p ~= q then return p > q end
+	end
+	return false
+end
 function Store.Load()
 	if not Store.Can then return end
 	-- rename the old Eleven settings file to Wspr.json (executors have no rename: copy, then delete)
@@ -250,8 +274,25 @@ function Store.Load()
 		if file then
 			local data = S.HttpService:JSONDecode(readfile(file))
 			if type(data) ~= "table" then error("not a settings table") end
+			-- a Wspr from before 1.40.1 saves only the settings it knows. It ran, then: take what it dropped from the copy
+			if data.SavedBy == nil and isfile(Store.CopyFile) then
+				pcall(function()
+					local copy = S.HttpService:JSONDecode(readfile(Store.CopyFile))
+					for k, v in pairs(copy) do
+						if data[k] == nil and k ~= "SavedBy" then
+							data[k] = v
+							if DEFAULTS[k] ~= nil then Store.Back = (Store.Back or 0) + 1 end
+						end
+					end
+				end)
+			end
+			-- and settings of a newer Wspr than this one stay in the file
+			local newer = Store.Newer(data.SavedBy, VERSION)
+			data.SavedBy = nil
 			for k, v in pairs(data) do
-				if Store.Accept(k, v) then Cfg[k] = v else Store.Skipped = (Store.Skipped or 0) + 1 end
+				if Store.Accept(k, v) then Cfg[k] = v
+				elseif newer and DEFAULTS[k] == nil then Store.Extra[k] = v
+				else Store.Skipped = (Store.Skipped or 0) + 1 end
 			end
 			-- 1.35: the Runic look takes the old standard theme's place, once. A theme you picked stays
 			if data.Look == nil and Cfg.Theme == "Midnight" then Cfg.Theme = "Runic Violet" end
@@ -272,12 +313,22 @@ function Store.Flush()
 	Store.Dirty = false
 	if Store.Can then
 		-- in the lobby the window shows other pages: keep the match page you were on for next time
-		local data = Cfg
-		if Live.Lobby and Store.MatchPage then
-			data = table.clone(Cfg)
-			data.Page = Store.MatchPage
-		end
-		local ok, err = pcall(function() writefile(Store.File, S.HttpService:JSONEncode(data)) end)
+		local data = table.clone(Cfg)
+		if Live.Lobby and Store.MatchPage then data.Page = Store.MatchPage end
+		for k, v in pairs(Store.Extra) do data[k] = v end
+		data.SavedBy = VERSION
+		local t0, text = os.clock(), nil
+		local ok, err = pcall(function()
+			text = S.HttpService:JSONEncode(data)
+			writefile(Store.File, text)
+		end)
+		Perf.Add((os.clock() - t0) * 1000, nil, "saving the settings")
+		-- the copy, a moment later (an older Wspr doesn't know that file, so it leaves it alone)
+		if ok then task.delay(0.2, function()
+			local t1 = os.clock()
+			pcall(writefile, Store.CopyFile, text)
+			Perf.Add((os.clock() - t1) * 1000, nil, "saving the settings")
+		end) end
 		if not ok then Store.SaveError = tostring(err) end
 	end
 end
@@ -789,7 +840,7 @@ function U.TextHeight(text, size, font, width)
 	return math.ceil(#text * size * 0.55 / math.max(width, 1)) * (size + 3)
 end
 function U.Safe(label, cb, ...)
-	local ok, err = pcall(cb, ...)
+	local ok, err = Perf.Part(label, cb, ...)
 	if not ok then Con.Log("WARN", label .. " failed: " .. tostring(err)) end
 end
 -- dates are saved as "2026-12-25 03:17" (that sorts, and older versions read it) and shown with the month's name:
@@ -2471,7 +2522,9 @@ Tele.Refs, Tele.LastScan = {}, -math.huge
 -- thousands in a late match), which froze a frame every few seconds. Now they skip models and parts (tower
 -- models, maps, effects: most of the game, and never where a wave or cash number lives), skip Wspr's own
 -- windows, and do a slice per frame in the background.
-function Tele.Walk(root, fn, maxDepth)
+Tele.SLICE = 1.5   -- the most of it in one frame (ms)
+-- fn can say false: don't look inside this one. shown: leave out what's closed or hidden, with all that's in it
+function Tele.Walk(root, fn, maxDepth, shown)
 	local seen, t0 = 0, os.clock()
 	local function go(node, depth)
 		local ok, kids = pcall(node.GetChildren, node)
@@ -2479,19 +2532,22 @@ function Tele.Walk(root, fn, maxDepth)
 		for _, c in ipairs(kids) do
 			if not Live.Alive then return end
 			if not (c:IsA("Model") or c:IsA("BasePart")) and not (depth == 1 and App.Own and App.Own(c)) then
-				fn(c)
 				seen += 1
-				if seen % 600 == 0 then
-					Perf.Add((os.clock() - t0) * 1000)
+				if seen % 600 == 0 or seen % 20 == 0 and (os.clock() - t0) * 1000 >= Tele.SLICE then
+					Perf.Add((os.clock() - t0) * 1000, nil, "looking through the screen")
 					task.wait()
 					t0 = os.clock()
 				end
-				if depth < maxDepth then go(c, depth + 1) end
+				if not (shown and Tele.Closed(c)) and fn(c) ~= false and depth < maxDepth then go(c, depth + 1) end
 			end
 		end
 	end
 	go(root, 1)
-	Perf.Add((os.clock() - t0) * 1000)
+	Perf.Add((os.clock() - t0) * 1000, nil, "looking through the screen")
+end
+function Tele.Closed(o)
+	if o:IsA("GuiObject") then return not o.Visible end
+	return o:IsA("ScreenGui") and not o.Enabled
 end
 Tele.VALUE_KEYS = {
 	basehp = "Hp", basehealth = "Hp", corehealth = "Hp",
@@ -2684,7 +2740,9 @@ function Tele.Wave()
 	return bestVal
 end
 -- the base's health as the game's bar at the top shows it ("22500 HP"). Newer maps don't keep it anywhere else. The bar
--- doesn't say what full is: that's the most seen while the base was surely whole (its Repair button is off, or wave 1 at most)
+-- doesn't say what full is: that's the most seen while the base was surely whole (its Repair button is off, or wave 1 at most).
+-- Until the mode is picked it says 100000, and then the mode's own number (Nightmare: 22500). So a lower one that stays, with
+-- the base whole, takes the first one's place, once: later on lower means damaged
 function Tele.Lives()
 	local o = Tele.LivesLabel
 	if not (o and o:IsDescendantOf(LP)) then
@@ -2693,18 +2751,23 @@ function Tele.Lives()
 		o = LP:FindFirstChildOfClass("PlayerGui")
 		for _, n in ipairs({ "Interface", "GameInfoBar", "Default", "LivesBar", "LivesText" }) do o = o and o:FindFirstChild(n) end
 		if not (o and o:IsA("TextLabel")) then return nil end
-		Tele.LivesLabel, Tele.LivesMax, Tele.LivesSeen = o, nil, false
+		Tele.LivesLabel, Tele.LivesMax, Tele.LivesSeen, Tele.LivesSure = o, nil, false, false
 	end
 	local a, b = string.match((string.gsub(o.Text, ",", "")), "^%D*(%d+)%s*/?%s*(%d*)")
 	local hp, max = tonumber(a), tonumber(b)
 	if not hp or (hp <= 0 and not Tele.LivesSeen) then return nil end   -- (0 before the match has filled it in)
 	Tele.LivesSeen = true
 	local w = tonumber(Tele.LastWave)
-	if w and Tele.LivesWave and w < Tele.LivesWave then Tele.LivesMax = nil end   -- a new match
+	if w and Tele.LivesWave and w < Tele.LivesWave then Tele.LivesMax, Tele.LivesSure = nil, false end   -- a new match
 	Tele.LivesWave = w or Tele.LivesWave
 	local whole = App.RP.BaseFull()
 	if whole == nil then whole = w ~= nil and w <= 1 end
+	local now = os.clock()
+	if hp ~= Tele.LivesWas then Tele.LivesWas, Tele.LivesSince = hp, now end
 	if max then Tele.LivesMax = max
+	elseif whole and not Tele.LivesSure and now - Tele.LivesSince >= 3 then
+		Tele.LivesMax = hp
+		Tele.LivesSure = w ~= nil and w >= 1
 	elseif whole or Tele.LivesMax then Tele.LivesMax = math.max(Tele.LivesMax or 0, hp) end
 	return hp, Tele.LivesMax
 end
@@ -4876,8 +4939,36 @@ BL.R, BL.List, BL.Loaded = nil, {}, false
 BL.MODE_KEYS = { gamemode = "mode", mode = "mode", modename = "mode", currentmode = "mode", difficulty = "diff", currentdifficulty = "diff", difficultyname = "diff" }
 BL.WIN = { ["victory"] = true, ["you win"] = true, ["you won"] = true, ["mission complete"] = true, ["triumph"] = true, ["match complete"] = true, ["game complete"] = true, ["match won"] = true }
 BL.LOSE = { ["defeat"] = true, ["game over"] = true, ["you lose"] = true, ["you lost"] = true, ["mission failed"] = true, ["match lost"] = true, ["base destroyed"] = true }
+-- the mode as the game itself keeps it, once it's picked: { Id, Name = "Nightmare", Last = how many waves it has }
+BL.GMAt = -math.huge
+function BL.GameMode()
+	if BL.GM and App.VT.Voting(App.VT.State()) then BL.GM = nil end   -- a new vote in the same server
+	if BL.GM then return BL.GM end
+	if Live.Lobby or os.clock() - BL.GMAt < 3 then return nil end
+	BL.GMAt = os.clock()
+	local g = AR.Game()
+	if not (g and g.GC and type(g.GC.GetCurrentGame) == "function") then return nil end
+	local ok, state, id = Hash.Game(function()
+		local cur = g.GC.GetCurrentGame()
+		return cur.State, cur.Difficulty
+	end)
+	if not ok or type(id) ~= "string" or id == "" or type(state) == "string" and App.VT.Voting(state) then return nil end
+	local m = { Id = id, Name = id }
+	if g.RM and type(g.RM.GetWaveConfig) == "function" then
+		Hash.Game(function()
+			local conf = g.RM.GetWaveConfig(id)
+			if type(conf.DisplayName) == "string" and conf.DisplayName ~= "" then m.Name = conf.DisplayName end
+			for i, w in ipairs(conf.Waves) do if not w.IsSecretWave then m.Last = i end end
+		end)
+	end
+	BL.GM = m
+	Con.Log("INFO", "mode: " .. m.Name .. (m.Name ~= id and (" (" .. id .. ")") or "") .. (m.Last and ("  ·  " .. m.Last .. " waves") or ""))
+	return m
+end
 -- the mode / difficulty: what the game exposes, else what auto join joined a few minutes ago
 function BL.ModeNow()
+	local m = BL.GameMode()
+	if m then return m.Name end
 	local found = {}
 	local function look(k, v)
 		local kind = BL.MODE_KEYS[string.lower(tostring(k))]
@@ -4923,19 +5014,23 @@ function BL.OnSpeed(args, path)
 	if v ~= nil then R.LastSpeed = v end
 	R.Rev += 1
 end
--- the game's victory / defeat screen
-function BL.FindResult()
-	local pg = LP:FindFirstChildOfClass("PlayerGui")
-	if not pg then return nil end
-	local res
-	Tele.Walk(pg, function(o)
-		if not res and (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text ~= "" and #o.Text < 40 then
-			local t = string.lower(o.ContentText ~= "" and o.ContentText or o.Text)
-			t = string.gsub(string.gsub(string.gsub(t, "[^%a ]", ""), "^%s+", ""), "%s+$", "")
-			if (BL.WIN[t] or BL.LOSE[t]) and Tele.Visible(o) then res = BL.WIN[t] and "won" or "lost" end
-		end
-	end, 12)
-	return res
+-- "won" / "lost" when that's what a text on the screen says ("VICTORY!"), else nil
+function BL.WordOf(o)
+	if not (o:IsA("TextLabel") or o:IsA("TextButton")) or o.Text == "" or #o.Text >= 40 then return nil end
+	local t = string.lower(o.ContentText ~= "" and o.ContentText or o.Text)
+	t = string.gsub(string.gsub(string.gsub(t, "[^%a ]", ""), "^%s+", ""), "%s+$", "")
+	if t == "game over" then return nil, true end   -- (that can stand over a win too)
+	return BL.WIN[t] and "won" or BL.LOSE[t] and "lost" or nil
+end
+-- this match ended like that. how: what said so
+function BL.Ended(res, how)
+	local R = BL.R
+	if not R or R.Rec.Result then return end
+	R.Rec.Result = res
+	R.Rev += 1
+	Con.Event("info", "Battle " .. res .. " at wave " .. tostring(R.Rec.Waves))
+	Con.Log("INFO", "battle " .. res .. ": " .. how)
+	BL.SaveNow()
 end
 function BL.Valid(b) return type(b) == "table" and type(b.Steps) == "table" and type(b.Id) == "string" end
 function BL.Trim()
@@ -5051,7 +5146,10 @@ function BL.Tick()
 	BL.TickAt = now
 	local rec = R.Rec
 	if rec.Map == "unknown map" then rec.Map = SR.MapName() end
-	if not rec.Mode then rec.Mode = BL.ModeNow() end
+	-- the game's own name for the mode wins (before it's picked, there's only what you joined)
+	local gm = BL.GameMode()
+	if gm and rec.Mode ~= gm.Name then rec.Mode = gm.Name R.Rev += 1
+	elseif not rec.Mode then rec.Mode = BL.ModeNow() end
 	if not rec.Join then rec.Join = BL.JoinNow() end
 	if #rec.Loadout == 0 and #AR.Loadout > 0 then rec.Loadout = table.clone(AR.Loadout) end
 	local d = App.Data or {}
@@ -5070,19 +5168,6 @@ function BL.Tick()
 		R.Rev += 1
 	end
 	rec.Duration, rec.Hp, rec.Max, rec.Cash = secs, d.Hp, d.Max, AR.Cash()
-	if not rec.Result and w and now - (BL.ResultAt or 0) > 5 and not BL.Looking then
-		BL.ResultAt, BL.Looking = now, true
-		task.spawn(function()
-			local ok, res = pcall(BL.FindResult)
-			BL.Looking = false
-			if ok and res and BL.R == R then
-				rec.Result = res
-				R.Rev += 1
-				Con.Event("info", "Battle " .. res .. " at wave " .. tostring(rec.Waves))
-				BL.SaveNow()
-			end
-		end)
-	end
 	-- save it every 10 seconds while something changed (the duration alone doesn't count)
 	if R.Rev ~= R.SavedRev and now - (BL.SavedAt or 0) > 10 then
 		R.SavedRev, BL.SavedAt = R.Rev, now
@@ -5327,10 +5412,16 @@ function VS.Prompts()
 	local now = os.clock()
 	if VS.PromptList and now - (VS.PromptAt or 0) < (#VS.PromptList > 0 and 15 or 5) then return VS.PromptList end
 	VS.PromptAt = now
-	local out = {}
 	local pg = LP:FindFirstChildOfClass("PlayerGui")
+	VS.PromptList = VS.PromptList or {}
 	if pg then
-		for _, d in ipairs(pg:GetDescendants()) do if VS.IsPrompt(d) then table.insert(out, d) end end
+		-- a bit per frame. What shows up meanwhile is added below, and stays
+		task.spawn(function()
+			local out = {}
+			pcall(Tele.Walk, pg, function(d) if VS.IsPrompt(d) then table.insert(out, d) end end, 24)
+			for _, d in ipairs(VS.PromptList) do if d.Parent and not table.find(out, d) then table.insert(out, d) end end
+			VS.PromptList = out
+		end)
 		-- one the game makes just for this wave: seen at once, not at the next look through everything
 		if VS.Watched ~= pg then
 			VS.Watched = pg
@@ -5341,8 +5432,7 @@ function VS.Prompts()
 			end)
 		end
 	end
-	VS.PromptList = out
-	return out
+	return VS.PromptList
 end
 function VS.Shown(gui)
 	if not gui.Parent then return false end
@@ -7769,37 +7859,43 @@ App.MV = {}
 do
 local MV = App.MV
 function MV.Norm(s) return (string.gsub(string.lower(tostring(s or "")), "[^%w]", "")) end
-function MV.ByWords(words)
-	local pg = LP:FindFirstChildOfClass("PlayerGui")
-	if not pg then return nil end
-	local n = 0
-	for _, d in ipairs(pg:GetDescendants()) do
-		n += 1
-		if n > 20000 then break end
-		if d:IsA("GuiButton") and string.find(MV.Norm(AJ.TextOf(d)), words, 1, true) and VS.Shown(d) then return d end
-	end
-	return nil
-end
 function MV.Click(b)
 	if App.PressMark then pcall(App.PressMark, b) end
 	return AJ.Press(b)
 end
-function MV.RoomSigns()
-	local now = os.clock()
-	if MV.SignAt and now - MV.SignAt < 1 then return MV.SignWas end
-	MV.SignAt = now
-	local found = MV.ByWords("changemaps") or MV.ByWords("overridemap")
-	if not found then
+-- One look through what's open on your screen, for all that Wspr has to notice there: the voting room, a lobby button, and
+-- what an end screen says. It's done a bit per frame. (Each had its own look, through all of the game's windows at once and
+-- every second: that was a slow frame every second)
+MV.EVERY, MV.LookAt, MV.Found = 5, -math.huge, {}
+function MV.Look()
+	if MV.Looking then return end
+	MV.Looking, MV.LookAt = true, os.clock()
+	task.spawn(function()
+		local f = { Rank = math.huge }
 		local pg = LP:FindFirstChildOfClass("PlayerGui")
-		local n = 0
-		for _, d in ipairs(pg and pg:GetDescendants() or {}) do
-			n += 1
-			if n > 20000 then break end
-			if d:IsA("TextLabel") and MV.Norm(d.Text) == "mapvoting" and VS.Shown(d) then found = d break end
+		local ok, err = pcall(function() if pg then Tele.Walk(pg, function(o) MV.See(f, o) end, 24, true) end end)
+		MV.Looking = false
+		if ok then MV.Found, MV.Err = f, nil
+		elseif MV.Err ~= tostring(err) then
+			MV.Err = tostring(err)
+			Con.Log("WARN", "looking at the screen: " .. MV.Err)
 		end
+	end)
+end
+function MV.See(f, o)
+	if o:IsA("GuiButton") then
+		local t = MV.Norm(AJ.TextOf(o))
+		if not f.Room and (string.find(t, "changemaps", 1, true) or string.find(t, "overridemap", 1, true)) and VS.Shown(o) then f.Room = o end
+		if string.find(t, "lobby", 1, true) then
+			for i, w in ipairs(App.End.LOBBY) do
+				if i < f.Rank and string.find(t, w, 1, true) and VS.Shown(o) then f.Button, f.Rank = o, i break end
+			end
+		end
+	elseif o:IsA("TextLabel") and not f.Room and MV.Norm(o.Text) == "mapvoting" and VS.Shown(o) then f.Room = o end
+	if not f.Result then
+		local res, over = BL.WordOf(o)
+		if (res or over) and Tele.Visible(o) then f.Result, f.Over = res, f.Over or over end
 	end
-	MV.SignWas = found ~= nil
-	return MV.SignWas
 end
 -- put text in one of the game's boxes, as if typed
 function MV.Type(box, text)
@@ -7809,7 +7905,10 @@ function MV.Type(box, text)
 	pcall(function() box:ReleaseFocus(true) end)
 end
 -- you're in the voting room: joined a mode, the map isn't up yet. Its lobby button isn't the end of a match
-function MV.ScreenUp() return not Live.Lobby and MV.RoomSigns() end
+function MV.ScreenUp()
+	local o = MV.Found.Room
+	return not Live.Lobby and o ~= nil and VS.Shown(o)
+end
 end
 
 --// ----------------------------------------------------------
@@ -7827,24 +7926,69 @@ App.End = {
 }
 do
 	local E = App.End
-	-- the game's lobby button, when one is on screen (one look through your screen: "return to lobby" first)
-	function E.Button()
-		local pg = LP:FindFirstChildOfClass("PlayerGui")
-		if not pg then return nil end
-		local best, rank, n = nil, math.huge, 0
-		for _, d in ipairs(pg:GetDescendants()) do
-			n += 1
-			if n > 20000 then break end
-			if d:IsA("GuiButton") then
-				local t = App.MV.Norm(AJ.TextOf(d))
-				if string.find(t, "lobby", 1, true) then
-					for i, w in ipairs(E.LOBBY) do
-						if i < rank and string.find(t, w, 1, true) and VS.Shown(d) then best, rank = d, i break end
-					end
-				end
+	-- the game's own end screen, when it's up
+	function E.Panel()
+		local p = E.PanelIs
+		if not (p and p:IsDescendantOf(LP)) then
+			p = LP:FindFirstChildOfClass("PlayerGui")
+			for _, n in ipairs({ "Interface", "GameOverScreen" }) do p = p and p:FindFirstChild(n) end
+			E.PanelIs = p
+		end
+		return p and p:IsA("GuiObject") and VS.Shown(p) and p or nil
+	end
+	-- won or lost, from the names of what's up on the end screen (VictoryText, DefeatText)
+	function E.Named(p)
+		local won, lost = false, false
+		for _, d in ipairs(p:GetDescendants()) do
+			if d:IsA("GuiObject") then
+				local n = App.MV.Norm(d.Name)
+				local a = string.find(n, "victory", 1, true) or string.find(n, "triumph", 1, true)
+				local b = string.find(n, "defeat", 1, true)
+				if (a or b) and VS.Shown(d) then won, lost = won or a ~= nil, lost or b ~= nil end
 			end
 		end
-		return best
+		if won == lost then return nil end
+		return won and "won" or "lost"
+	end
+	-- how it ended: what the end screen says, else what's up on it, else how the base was. Not sure: left open
+	function E.Judge(now)
+		local R, p, d = BL.R, E.Panel(), App.Data or {}
+		if not R or R.Rec.Result then return end
+		local res = p and E.Named(p)
+		if res then return BL.Ended(res, "what's up on the end screen") end
+		if now - E.SeenAt < 1.5 then return end
+		local hp, w, m = tonumber(d.Hp), tonumber(d.Wave), BL.GameMode()
+		if not hp then
+			if App.MV.Found.Over then BL.Ended("lost", "game over") end
+			return
+		end
+		if hp <= 0 then BL.Ended("lost", "the base was at 0")
+		elseif m and m.Last and w and w >= m.Last then BL.Ended("won", "the base stood after the last wave, " .. m.Last) end
+	end
+	-- for the test report: what's on the end screen, and what the game knows about this match
+	function E.Note()
+		local out, p = {}, E.Panel()
+		for _, d in ipairs(p and p:GetDescendants() or {}) do
+			if #out >= 60 then break end
+			local text = (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text or ""
+			local n = App.MV.Norm(d.Name)
+			local named = string.find(n, "victory", 1, true) or string.find(n, "defeat", 1, true) or string.find(n, "result", 1, true)
+			if d:IsA("GuiObject") and (named or text ~= "" and VS.Shown(d)) then
+				table.insert(out, string.sub(d:GetFullName(), #p:GetFullName() + 2) .. (text ~= "" and ('  "' .. string.gsub(string.sub(text, 1, 60), "%s+", " ") .. '"') or "") .. (VS.Shown(d) and "" or "  (hidden)"))
+			end
+		end
+		local g = AR.Game()
+		if g and g.GC and type(g.GC.GetCurrentGame) == "function" then
+			Hash.Game(function()
+				local bits = {}
+				for k, v in pairs(g.GC.GetCurrentGame()) do
+					if type(k) == "string" and (type(v) == "string" or type(v) == "number" or type(v) == "boolean") then table.insert(bits, k .. "=" .. string.sub(tostring(v), 1, 40)) end
+				end
+				table.sort(bits)
+				table.insert(out, "the game: " .. table.concat(bits, "  ", 1, math.min(#bits, 40)))
+			end)
+		end
+		E.Lines = out
 	end
 	-- the button is on an end screen: a parent named like one, or end-screen words in the same panel
 	function E.OnEndScreen(b)
@@ -7868,15 +8012,21 @@ do
 		return false
 	end
 	function E.Reset()
-		E.SeenAt, E.Why, E.Pressed, E.Tries, E.Told, E.GoneAt, E.TeleAt, E.ToldAgain = nil, nil, nil, nil, nil, nil, nil, nil
+		E.SeenAt, E.Why, E.Pressed, E.Tries, E.Told, E.GoneAt, E.TeleAt, E.ToldAgain, E.Lines = nil, nil, nil, nil, nil, nil, nil, nil, nil
 	end
 	-- once a second in a match (from App.Tick)
 	function E.Step()
 		local now = os.clock()
 		if now - (E.CheckAt or 0) < 1 then return end
 		E.CheckAt = now
+		-- over? The game says so itself, or its end screen is up: then look right away
+		local state = App.VT.State()
+		local hot = state == "EndScreen" or E.Panel() ~= nil
+		if now - App.MV.LookAt >= ((hot or E.SeenAt) and 0.9 or App.MV.EVERY) then App.MV.Look() end
 		if App.MV.ScreenUp() then return end   -- the voting room isn't the end
-		local b = E.Button()
+		if App.MV.Found.Result then BL.Ended(App.MV.Found.Result, "the screen says it") end
+		local b = App.MV.Found.Button
+		if b and not VS.Shown(b) then b = nil end
 		if not b then
 			if E.Pressed then
 				-- pressed and the button went: the teleport to the lobby is on its way
@@ -7890,12 +8040,15 @@ do
 		end
 		E.GoneAt = nil
 		if not E.SeenAt then
-			local res = BL.FindResult()
+			if E.Odd == b and not hot and now - E.OddAt < 5 then return end
+			local res = App.MV.Found.Result
 			local hp = App.Data and tonumber(App.Data.Hp)
 			local over, sign = res ~= nil, res
 			if not over then over, sign = E.OnEndScreen(b) end
 			if not over and hp and hp <= 0 then over, sign = true, "base at 0" end
+			if not over and state == "EndScreen" then over, sign = true, "the game says so" end
 			if not over then
+				E.OddAt = now
 				if E.Odd ~= b then
 					E.Odd = b
 					Con.Log("INFO", "match end: a lobby button is on screen (" .. b:GetFullName() .. ") but nothing says the match is over - not pressing it")
@@ -7905,12 +8058,13 @@ do
 			E.SeenAt, E.Tries = now, 0
 			Con.Event("info", "The match is over (" .. tostring(sign) .. ")" .. (Cfg.AutoLobby and " - back to the lobby in " .. E.WAIT .. "s" or ""))
 			Con.Log("INFO", "match end: " .. tostring(sign) .. ", lobby button " .. b:GetFullName())
-			if BL.R and res and not BL.R.Rec.Result then
-				BL.R.Rec.Result = res
-				BL.R.Rev += 1
-			end
 			pcall(BL.SaveNow)
 		end
+		if not E.Lines and now - E.SeenAt >= 1 then
+			E.Lines = {}
+			pcall(E.Note)
+		end
+		pcall(E.Judge, now)
 		if not Cfg.AutoLobby then
 			E.Why = "match over (Back to lobby is off)"
 			return
@@ -9505,7 +9659,7 @@ function U.Steady(o)
 		local w, h = a.X / k, math.floor(a.Y / k + 0.5)
 		if wide and math.abs(w - wide) > 12 then h = least end   -- the window has another size: start over
 		wide = w
-		if h ~= o.Size.Y.Offset and (h == least or h > o.Size.Y.Offset + 1) then o.Size = UDim2.new(1, 0, 0, h) end
+		if h ~= o.Size.Y.Offset and (h == least or h > o.Size.Y.Offset + 1) then o.Size = UDim2.new(1, o.Size.X.Offset, 0, h) end
 	end)
 	return o
 end
@@ -17996,7 +18150,12 @@ do
 		saveWaves()
 	end, nil, 2)
 	-- what the picked waves come down to. Below them: above, it would move them away from under the mouse
-	App.VSNext = U.Steady(U.Text({ Parent = vs, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 8 }))
+	-- what's next. With waves picked and wave skip off, a button next to it turns it on (the row is as high either way, so
+	-- nothing below moves when you click it)
+	App.VSRow = U.Frame({ Parent = vs, Size = UDim2.new(1, 0, 0, 30), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 8 })
+	App.VSNext = U.Steady(U.Text({ Parent = App.VSRow, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.fromOffset(0, 7), Size = UDim2.new(1, 0, 0, 16) }))
+	App.VSOffer = U.Button(App.VSRow, "Turn it on", "primary", function() App.SetOption("AutoSkip", true) end, 110)
+	App.VSOffer.AnchorPoint, App.VSOffer.Position, App.VSOffer.Visible = Vector2.new(1, 0), UDim2.new(1, 0, 0, 0), false
 	-- a list for this map only
 	do
 		local row, slot = U.OptionRow(vs, "Different waves on this map", "Boss waves aren't the same everywhere. On: this map keeps its own waves, and the list for the other maps stays as it is.", 9, 44)
@@ -18173,11 +18332,15 @@ function App.PaintSkip(w)
 	local bits, off = {}, not Cfg.AutoSkip
 	if mode == "only" and waves == "" then table.insert(bits, "No waves picked yet: click the ones to skip")
 	elseif not off then table.insert(bits, VS.Ahead(w))
-	elseif mode ~= "all" then table.insert(bits, 'Wave skip is off. Turn on "Vote to skip waves" at the top of this card to use these waves') end
+	elseif mode ~= "all" then table.insert(bits, "Wave skip is off, so these waves aren't skipped yet") end
 	if VS.Skipped > 0 then table.insert(bits, "Skipped this match: " .. VS.Text(VS.Ranges(VS.Got))) end
+	local offer = off and mode ~= "all" and waves ~= ""
+	App.VSOffer.Visible = offer
+	App.VSNext.Size = UDim2.new(1, offer and -124 or 0, 0, App.VSNext.Size.Y.Offset)
 	App.VSNext.Text = table.concat(bits, "  ·  ")
 	App.VSNext.TextColor3 = off and mode ~= "all" and T.Warn or T.Sub
 	App.VSNext.Visible = #bits > 0
+	App.VSRow.Visible = #bits > 0
 	App.VSHead.Text = '<font color="' .. T.Hex(T.Good) .. '"><b>Green</b></font> waves are skipped. Click a wave to change it, or hold and drag over several.'
 		.. (map and (" These are for <b>" .. U.Esc(map) .. "</b> only.") or "")
 	App.VSList.Visible = mode ~= "all"
@@ -20361,12 +20524,12 @@ end
 function App.ReportLines(out, rest)
 	table.insert(out, "Wspr " .. VERSION .. " report  " .. U.Date(os.date("%Y-%m-%d %H:%M:%S"), true) .. "  place " .. game.PlaceId)
 	local pf = Perf.Summary()
-	table.insert(out, string.format("performance (last %ds): %.2f ms per frame, %.1f ms per second, slowest %.1f ms, %d requests sent",
-		pf.Secs, pf.PerFrame, pf.PerSec, pf.Worst, pf.Sent))
+	table.insert(out, string.format("performance (last %ds): %.2f ms per frame, %.1f ms per second, slowest %.1f ms%s, %d of %.0f ms or more, %d requests sent",
+		pf.Secs, pf.PerFrame, pf.PerSec, pf.Worst, pf.What and (" (" .. pf.What .. ")") or "", pf.Slow, Perf.SLOW, pf.Sent))
 	table.insert(out, string.format("list: modules=%d tables=%d metas=%s swept=%d live=%d gc-objects=%d  |  remote hook=%s calls=%d",
 		#Hash.Sources, #Hash.Registries, tostring(next(Hash.Metas) ~= nil), #Hash.Swept, Hash.Stats.Live, Hash.Stats.Gc, Hash.Stats.Spy, Hash.Stats.Calls))
 	table.insert(out, string.format("settings: file=%s%s%s  ui-scale=%s  theme=%s  accent=%s  profile=%s", tostring(Store.Can),
-		Store.LoadError and ("  load-error=" .. Store.LoadError) or "", Store.Skipped and ("  skipped=" .. Store.Skipped) or "", tostring(Cfg.UIScale), tostring(Cfg.Theme), tostring(Cfg.Accent), tostring(Cfg.Profile)))
+		Store.LoadError and ("  load-error=" .. Store.LoadError) or "", (Store.Skipped and ("  skipped=" .. Store.Skipped) or "") .. (Store.Back and ("  back from the copy=" .. Store.Back) or ""), tostring(Cfg.UIScale), tostring(Cfg.Theme), tostring(Cfg.Accent), tostring(Cfg.Profile)))
 	table.insert(out, "")
 	table.insert(out, "CONTAINERS")
 	for c, why in pairs(D.Containers) do
@@ -20512,6 +20675,9 @@ function App.ReportLines(out, rest)
 	local blr = BL.R and BL.R.Rec
 	table.insert(out, string.format("BATTLE LOG  on=%s  saved=%d  keep=%s%s", tostring(Cfg.BattleLog), #BL.List, tostring(Cfg.BattleKeep),
 		blr and string.format("  now: %s, mode %s, wave %s, %d steps, %d speed changes", tostring(blr.Map), tostring(blr.Mode), tostring(blr.Waves), #blr.Steps, #blr.SpeedLog) or ""))
+	local gm = BL.GM
+	table.insert(out, string.format("MATCH  mode=%s  waves=%s  end screen=%s  result=%s", gm and (gm.Name .. " (" .. gm.Id .. ")") or "not known", gm and tostring(gm.Last) or "?", App.End.SeenAt and "up" or "no", tostring(blr and blr.Result)))
+	for _, l in ipairs(App.End.Lines or {}) do table.insert(out, "  " .. l) end
 	local MW = App.Planner.W
 	table.insert(out, string.format("MAP DRAWING  clicks: %d direct, %d backup, %d without ground  last=%s  pieces=%d  problem=%s", MW.Dbg.Direct, MW.Dbg.Backup, MW.Dbg.None, tostring(MW.Dbg.Last), #MW.Prims, tostring(MW.Broke or "none")))
 	pcall(App.VT.Report, out)
@@ -20609,7 +20775,7 @@ function TR.Guide()
 		table.insert(out, string.format("  %s %3d  %-7s  %s%s", i == GD.I and ">" or " ", i, how, GD.StepText(st), more))
 	end
 	TR.Steps = out
-	TR.StepsSay = string.format("%s: %d done, %d skipped, %d open, now at step %d of %d%s", tostring(GD.Title), n.done, n.skipped, n.open, GD.I, #GD.Steps, GD.Finished and "  (finished)" or "")
+	TR.StepsSay = string.format("%s: %d done, %d skipped, %d open, now at step %d of %d%s", tostring(GD.Title), n.done, n.skipped, n.open, math.min(GD.I, #GD.Steps), #GD.Steps, GD.Finished and "  (finished)" or "")
 end
 -- once a second: what changed
 function TR.Look(now)
@@ -20650,7 +20816,7 @@ function TR.Look(now)
 	if now - (TR.MinAt or now) >= 60 then
 		TR.MinAt = now
 		local p = Perf.Summary()
-		table.insert(TR.Mins, string.format("  %s  wave %-3s  %3.0f frames a second  ·  Wspr %.3f ms per frame, slowest %.1f ms  ·  %d requests", os.date("%H:%M"), TR.Wave(), p.Fps, p.PerFrame, p.Worst, p.Sent))
+		table.insert(TR.Mins, string.format("  %s  wave %-3s  %3.0f frames a second  ·  Wspr %.3f ms per frame, slowest %.1f ms%s, %d of %.0f ms or more  ·  %d requests", os.date("%H:%M"), TR.Wave(), p.Fps, p.PerFrame, p.Worst, p.What and (" (" .. p.What .. ")") or "", p.Slow, Perf.SLOW, p.Sent))
 		if #TR.Mins > 180 then table.remove(TR.Mins, 1) end
 		TR.Rev += 1
 	end
@@ -20740,7 +20906,7 @@ function TR.Save(atOnce)
 	TR.Busy, TR.Now, TR.SavedAt, TR.SavedRev = true, nil, os.clock(), TR.Rev
 	local function rest()
 		if atOnce then return end
-		Perf.Add((os.clock() - t0) * 1000)
+		Perf.Add((os.clock() - t0) * 1000, nil, "test report")
 		task.wait()
 		if run ~= TR.Run then error(TR.OLD, 0) end
 		t0 = os.clock()
@@ -20755,7 +20921,7 @@ function TR.Save(atOnce)
 		end)
 		if run ~= TR.Run then return end
 		TR.Busy = false
-		Perf.Add((os.clock() - t0) * 1000)
+		Perf.Add((os.clock() - t0) * 1000, nil, "saving the test report")
 		if not ok and TR.Fail ~= tostring(err) then
 			TR.Fail = tostring(err)
 			Con.Log("WARN", "couldn't save the test report: " .. TR.Fail)
@@ -20957,7 +21123,8 @@ function AR.Beat()
 end
 function App.Tick()
 	local now = os.clock()
-	local okT, wave, cash, hp, max = pcall(Tele.Read)
+	local wave, cash, hp, max
+	local okT = Perf.Part("wave, cash and base", function() wave, cash, hp, max = Tele.Read() end)
 	local exact = AR.GameCash()
 	if exact then cash = exact end
 	App.Data = { Wave = okT and wave or nil, Cash = (okT or exact) and cash or nil, Hp = okT and hp or nil, Max = okT and max or nil }
@@ -20969,9 +21136,9 @@ function App.Tick()
 	end
 	if #App.Goals > 0 then U.Safe("cash goals", App.CheckGoals, exact or App.Data.Cash) end
 	local d = App.Data
-	local okH, errH = pcall(App.UpdateHud)
+	local okH, errH = Perf.Part("status card", App.UpdateHud)
 	if not okH then Con.Log("WARN", "status card: " .. tostring(errH)) end
-	App.VT.Step()
+	Perf.Part("voting screen", App.VT.Step)
 	-- status bar
 	local sep = '<font color="' .. T.Hex(T.Muted) .. '">  ·  </font>'
 	local bits = {}
@@ -20986,13 +21153,13 @@ function App.Tick()
 	end
 	App.StatusR.Text = state(Cfg.AutoReplace, (Cfg.AutoReplace and #AR.Queue > 0) and "Replacing " .. #AR.Queue or "Auto-replace") .. sep
 		.. state(Cfg.AutoAbility, "Auto-ability") .. sep .. Cfg.ToggleKey .. " hides"
-	local okAB, errAB = pcall(AB.Step)
+	local okAB, errAB = Perf.Part("auto-ability", AB.Step)
 	if not okAB then Con.Log("WARN", "auto-ability: " .. tostring(errAB)) end
-	local okAim, errAim = pcall(AB.AimStep)
+	local okAim, errAim = Perf.Part("ability rules", AB.AimStep)
 	if not okAim then Con.Log("WARN", "ability rules: " .. tostring(errAim)) end
-	local okSp, errSp = pcall(AB.SpotStep)
+	local okSp, errSp = Perf.Part("aimed abilities", AB.SpotStep)
 	if not okSp then Con.Log("WARN", "aimed abilities: " .. tostring(errSp)) end
-	local okTG, errTG = pcall(AB.TG.Step)
+	local okTG, errTG = Perf.Part("auto targeting", AB.TG.Step)
 	if not okTG then Con.Log("WARN", "auto targeting: " .. tostring(errTG)) end
 	if not Live.Lobby and now - (App.T.Seen or -99) > 5 then
 		App.T.Seen = now
@@ -21002,7 +21169,7 @@ function App.Tick()
 	if App.Visible and not App.Minimized then
 		local fn = App.PageUpdate[Cfg.Page]
 		if fn then
-			local ok, err = pcall(fn)
+			local ok, err = Perf.Part("page " .. tostring(Cfg.Page), fn)
 			if not ok then Con.Log("WARN", "page " .. tostring(Cfg.Page) .. ": " .. tostring(err)) end
 		end
 	end
@@ -21014,13 +21181,13 @@ function App.Tick()
 	App.NavDot("Setup", (Cfg.AutoReplace or Cfg.AutoAbility or (Cfg.AimAuto and (next(AB.TG.Picks()) or next(AB.TG.One)))) and T.Good or T.Muted)
 	App.NavDot("Strategy", SR.Recording and T.Bad or nil)
 	App.NavDot("Battle log", BL.R and T.Bad or nil)   -- red: this match is being recorded
-	pcall(SR.Autosave)
-	pcall(BL.Tick)
-	pcall(App.TR.Tick)
+	Perf.Part("saving the recording", SR.Autosave)
+	Perf.Part("battle log", BL.Tick)
+	Perf.Part("test report", App.TR.Tick)
 	pcall(SR.TeachTick)
-	local okE, errE = pcall(App.End.Step)
+	local okE, errE = Perf.Part("match end", App.End.Step)
 	if not okE then Con.Log("WARN", "match end: " .. tostring(errE)) end
-	local okVS, errVS = pcall(VS.Step)
+	local okVS, errVS = Perf.Part("wave skip", VS.Step)
 	if not okVS then Con.Log("WARN", "wave skip: " .. tostring(errVS)) end
 	local nC = AR.Count(D.Containers)
 	local hasList = Hash.HasList()
@@ -21084,7 +21251,7 @@ function App.Beat()
 		App.T.List, App.T.Listed = now, true
 		if Reg.Dirty or now - Reg.Last >= 0.3 then U.Safe("rebuild", Reg.Rebuild) end   -- else it was just read
 		U.Safe("sync", App.Sync)
-		pcall(SR.Track)
+		Perf.Part("recording", SR.Track)
 		return
 	end
 	App.T.Listed = nil
@@ -21096,18 +21263,19 @@ function App.Beat()
 	end
 	if now - App.T.Scan > 5 then
 		App.T.Scan = now
-		pcall(D.Scan)
+		Perf.Part("tower folders", D.Scan)
 		return
 	end
 	-- the slow fallback search through memory (getgc): only while the game's list isn't found, and not often
 	if now - App.T.Sweep > 12 then
 		App.T.Sweep = now
-		pcall(Hash.Sweep)
+		Perf.Part("searching memory", Hash.Sweep)
 	end
 end
 On(S.RunService.Heartbeat, function()
 	if not Live.Alive then return end
 	local t0 = os.clock()
+	Perf.PartIs, Perf.PartMs = nil, 0
 	AR.Beat()
 	App.RP.Beat(t0)
 	local ok, err = pcall(App.Beat)
