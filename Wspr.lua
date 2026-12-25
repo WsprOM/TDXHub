@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.44.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.44.3"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -5711,8 +5711,10 @@ RP.EVERY = 0.15     -- seconds between looks
 RP.AGAIN = 0.5      -- seconds before a button that was let go is taken again
 RP.LONG = 30        -- a hold this long is let go and taken again, in case the game stopped listening to it
 RP.TELL = 45        -- seconds before the same thing is announced again
+RP.LOW = 0.95       -- the base is repaired once it's below this: a scratch isn't worth holding the button for...
+RP.TOP = 30         -- ...until it has been there for this many seconds, so the base still gets whole when it's quiet
 RP.ORDER = { Base = 1, Shield = 2, Turret = 3 }
-RP.KINDS = { { "Base", "Repair the base", "It comes first when more than one thing is in reach." }, { "Shield", "Repair shield towers", "The Shield Towers that come with the map." }, { "Turret", "Repair turrets", "The guns that come with the map." } }
+RP.KINDS = { { "Base", "Repair the base", "It comes first when more than one thing is in reach. Below 95% it's repaired right away, a small scratch waits up to half a minute." }, { "Shield", "Repair shield towers", "The Shield Towers that come with the map." }, { "Turret", "Repair turrets", "The guns that come with the map." } }
 RP.COLOR = { off = "Muted", none = "Muted", fine = "Good", hold = "Accent", hand = "Accent", far = "Warn", wait = "Warn" }
 function RP.Is(p)
 	return typeof(p) == "Instance" and p:IsA("ProximityPrompt") and (p:GetAttribute("PromptType") == "RepairMapEntity" or p:GetAttribute("MapEntityRepairId") ~= nil)
@@ -5777,12 +5779,27 @@ end
 function RP.Take(e, now)
 	RP.Held = { E = e, At = now, Hp = RP.Health(e), Cash = AR.Cash() }
 	local ok, err = pcall(function() e.P:InputHoldBegin() end)
-	if ok then return end
+	if ok then e.Mid = true return end
 	RP.Held, RP.NextAt = nil, now + 5
 	if RP.Bad ~= tostring(err) then
 		RP.Bad = tostring(err)
 		Con.Log("WARN", "auto repair: the button can't be held: " .. RP.Bad)
 	end
+end
+-- just a scratch on it? Only the base's health can be read: anything else is repaired as soon as it's damaged
+function RP.Small(e, low)
+	local hp, max = RP.Health(e)
+	return hp ~= nil and max ~= nil and max > 0 and hp / max >= low
+end
+function RP.At100(e)
+	local hp, max = RP.Health(e)
+	return (hp and max and max > 0) and string.format(" at %d%%", math.floor(hp / max * 100)) or ""
+end
+-- time to repair this one? What's begun is finished, also when you walked off or the game let go halfway (e.Mid)
+function RP.Needs(e, now)
+	if e.Mid and RP.Small(e, 0.99) then e.Mid = nil end
+	if e.Mid or not e.Small then return true end
+	return now - math.max(e.LetAt or -math.huge, e.Since or -math.huge) >= RP.TOP
 end
 -- why: "full", "far", "off", "ended" (the game or your own F let it go), "again"
 function RP.Let(why, now)
@@ -5791,7 +5808,7 @@ function RP.Let(why, now)
 	RP.Held = nil
 	local e, secs = h.E, now - h.At
 	if why ~= "ended" then pcall(function() e.P:InputHoldEnd() end) end
-	RP.NextAt = now + RP.AGAIN
+	RP.NextAt, e.LetAt = now + RP.AGAIN, now
 	if why == "ended" and secs < 1 then
 		RP.Quick += 1
 		if RP.Quick >= 4 then RP.Quick, RP.NextAt = 0, now + 6 end
@@ -5831,7 +5848,7 @@ function RP.Step(now)
 	for _, e in ipairs(RP.List) do
 		local p = e.P
 		local dmg = p.Parent ~= nil and p.Enabled
-		if dmg ~= e.On then e.On, e.Since, e.Told = dmg, now, false end
+		if dmg ~= e.On then e.On, e.Since, e.Told, e.Mid = dmg, now, false, nil end
 		e.Dist, e.Near = nil, false
 		if dmg then
 			local at = RP.At(e)
@@ -5841,11 +5858,12 @@ function RP.Step(now)
 			end
 			if RP.Wants(e.Kind) then
 				table.insert(hurt, e)
+				e.Small = RP.Small(e, RP.LOW)
 				-- (the one the game shows its button for comes first: only that one is really in front of you)
 				local s = (RP.Shown[p] and 0 or 10) + RP.ORDER[e.Kind] + (e.Dist or 0) / 1000
-				if e.Near and s < bestS then best, bestS = e, s end
+				if e.Near and s < bestS and RP.Needs(e, now) then best, bestS = e, s end
 				-- the base or a shield tower took damage and you're not there
-				if Cfg.RepairWarn and e.Kind ~= "Turret" and not e.Near and not e.Told and now - e.Since > 1 and now - (e.ToldAt or -math.huge) > RP.TELL then
+				if Cfg.RepairWarn and e.Kind ~= "Turret" and not e.Small and not e.Near and not e.Told and now - e.Since > 1 and now - (e.ToldAt or -math.huge) > RP.TELL then
 					e.Told, e.ToldAt = true, now
 					App.Flash(e.Name .. " is damaged, " .. RP.Studs(e) .. (on and ". Stand next to it and Wspr repairs it" or ". Stand next to it and hold F"), T.Warn)
 				end
@@ -5857,6 +5875,9 @@ function RP.Step(now)
 		return (a.Dist or math.huge) < (b.Dist or math.huge)
 	end)
 	RP.Hurt = hurt
+	-- what to name first: something that really needs it, not a scratch
+	local worst = hurt[1]
+	for _, e in ipairs(hurt) do if not e.Small or e.Mid then worst = e break end end
 	if RP.Hand and not (RP.Hand.Parent and RP.Hand.Enabled) then RP.Hand = nil end
 	local h = RP.Held
 	if h then
@@ -5874,8 +5895,10 @@ function RP.Step(now)
 	elseif RP.Hand and RP.By[RP.Hand] then RP.Say("hand", "You're repairing " .. RP.By[RP.Hand].Name .. " yourself")
 	elseif best then RP.Say("wait", best.Name .. " is damaged  ·  taking the button")
 	elseif not me then RP.Say("wait", "Waiting for your character")
-	elseif #hurt > 0 then
-		local e = hurt[1]
+	elseif worst and worst.Small and not worst.Mid then
+		RP.Say("fine", string.format("%s is%s  ·  repaired below %.0f%%", worst.Name, RP.At100(worst), RP.LOW * 100))
+	elseif worst then
+		local e = worst
 		RP.Say("far", e.Name .. " is damaged, " .. RP.Studs(e) .. ". Stand next to it")
 	else RP.Say("fine", "Nothing is damaged") end
 end
@@ -5883,12 +5906,12 @@ end
 function RP.Rest()
 	local t, guns, near = {}, 0, nil
 	for _, e in ipairs(RP.Hurt or {}) do
-		if RP.Held and RP.Held.E == e then   -- (the line above says so already)
+		if RP.Held and RP.Held.E == e or e.Small and RP.State == "fine" then   -- (the line above says so already)
 		elseif e.Kind == "Turret" then
 			guns += 1
 			near = near or e.Dist
 		else
-			table.insert(t, e.Name .. (e.Dist and string.format(" (%.0f studs)", e.Dist) or ""))
+			table.insert(t, e.Name .. (e.Small and RP.At100(e) or e.Dist and string.format(" (%.0f studs)", e.Dist) or ""))
 		end
 	end
 	if guns > 0 then table.insert(t, U.Plural(guns, "turret") .. (near and string.format(guns > 1 and " (nearest %.0f studs)" or " (%.0f studs)", near) or "")) end
@@ -5901,8 +5924,8 @@ function RP.Beat(now)
 end
 function RP.Quit() RP.Let("off", os.clock()) end
 function RP.Report(out)
-	table.insert(out, string.format("REPAIR  on=%s  buttons=%d  damaged=%d  repaired=%d  leaves alone=%s  (%s)", tostring(Cfg.AutoRepair), #RP.List, #(RP.Hurt or {}), RP.Done,
-		#Cfg.RepairSkip > 0 and table.concat(Cfg.RepairSkip, ", ") or "nothing", RP.Why))
+	table.insert(out, string.format("REPAIR  on=%s  buttons=%d  damaged=%d  repaired=%d  leaves alone=%s  base below=%.0f%%  (%s)", tostring(Cfg.AutoRepair), #RP.List, #(RP.Hurt or {}), RP.Done,
+		#Cfg.RepairSkip > 0 and table.concat(Cfg.RepairSkip, ", ") or "nothing", RP.LOW * 100, RP.Why))
 	for _, l in ipairs(RP.Log) do table.insert(out, "  " .. l) end
 end
 -- the game shows and hides the button, and your own F counts too: Wspr keeps off while you hold it yourself
@@ -21939,7 +21962,7 @@ function App.Beat()
 		Perf.Part("searching memory", Hash.Sweep)
 	end
 end
-On(S.RunService.Heartbeat, function()
+On(S.RunService.Heartbeat, function(dt)
 	if not Live.Alive then return end
 	local t0 = os.clock()
 	Perf.PartIs, Perf.PartMs = nil, 0
@@ -21947,6 +21970,11 @@ On(S.RunService.Heartbeat, function()
 	App.RP.Beat(t0)
 	local ok, err = pcall(App.Beat)
 	if not ok then Con.Log("WARN", "frame: " .. tostring(err)) end
+	-- (not in a frame that had something bigger to do)
+	if AB.FoeWant and t0 >= (AB.FoeRest or 0) and (os.clock() - t0) * 1000 < 1.5 then
+		local okF, errF = Perf.Part("reading the enemies", AB.FoeBeat, os.clock(), tonumber(dt))
+		if not okF then AB.FoeJob, AB.FoeRest = nil, t0 + 5 Con.Log("WARN", "enemies: " .. tostring(errF)) end
+	end
 	Perf.Add((os.clock() - t0) * 1000, true)
 end)
 
@@ -25582,15 +25610,20 @@ function AB.FoeDirs()
 	AB.FoeDirList, AB.FoeDirAt = out, os.clock()
 	return out
 end
+-- (both in one go: each trip into the game's code costs time)
+function AB.HpCall(hh)
+	local ok, v = pcall(function() return hh:GetHealth() end)
+	local ok2, s = pcall(function() return hh:GetShield() end)
+	return ok and v or nil, ok2 and s or nil
+end
 -- one enemy's health, its shield counted in. nil when it can't be read
 function AB.FoeHp(obj, model)
 	local hp
 	local hh = AB.Field(obj, "HealthHandler")
 	if type(hh) == "table" then
-		local ok, v = Hash.Game(function() return hh:GetHealth() end)
+		local ok, v, s = Hash.Game(AB.HpCall, hh)
 		hp = (ok and type(v) == "number" and v) or AB.Num(hh, "Health")
-		local ok2, s = Hash.Game(function() return hh:GetShield() end)
-		if hp and ok2 and type(s) == "number" and s > 0 then hp += s end
+		if hp and ok and type(s) == "number" and s > 0 then hp += s end
 	end
 	hp = hp or AB.Num(obj, "Health") or AB.Num(obj, "CurrentHealth") or AB.Num(obj, "HP")
 	if not hp and model then
@@ -25610,6 +25643,7 @@ function AB.FoeForget()
 	AB.Nums, AB.NumTried, AB.PathVote = {}, 0, { Sum = 0, Abs = 0, Moves = 0, Same = 0, Back = 0 }
 	AB.WalkMap, AB.WalkUp, AB.WalkN, AB.WalkFrom = {}, {}, 0, nil
 	AB.FoeSorted, AB.FoeOrder, AB.FoeSure = nil, nil, nil
+	AB.FoeJob, AB.NumOnly = nil, nil
 end
 AB.FoeForget()
 AB.NUM_WORDS = { "dist", "prog", "path", "node", "waypoint", "travel", "alpha", "remain", "along" }
@@ -25718,11 +25752,17 @@ function AB.Track(key, p, obj, model, now)
 		AB.FoeTrack[key] = tr
 		AB.NumFind(obj, model)
 		for i, at in ipairs(AB.Nums) do tr.V[i] = AB.NumRead(at, obj, model) end
+		tr.All = AB.WalkN % 8 == 0
 	elseif moved >= 1 then
+		-- (one number has proven itself: the others are only watched on every eighth enemy, in case it stops being right)
+		local only = not tr.All and AB.NumOnly or nil
 		for i, at in ipairs(AB.Nums) do
-			local v, was = AB.NumRead(at, obj, model), tr.V[i]
-			if v and was then AB.Vote(at, v - was) end
-			tr.V[i] = v
+			if only and i ~= only then tr.V[i] = nil
+			else
+				local v, was = AB.NumRead(at, obj, model), tr.V[i]
+				if v and was then AB.Vote(at, v - was) end
+				tr.V[i] = v
+			end
 		end
 		AB.WalkStep(tr, p, moved)
 		tr.Speed = moved / math.max(now - tr.T, 0.05)
@@ -25731,31 +25771,36 @@ function AB.Track(key, p, obj, model, now)
 	tr.Seen = now
 	return tr
 end
--- every enemy on the map: { P = where, Hp, Age = seconds on the map, Tr = its track, Model, Obj, Id }. Read again 4 times a second at most
-function AB.Foes()
-	local now = os.clock()
-	if AB.FoeList and now - AB.FoeAt < 0.25 then return AB.FoeList end
-	local out, seen = {}, {}
-	local function add(model, obj)
-		local key = model or obj
-		if key == nil or seen[key] then return end
-		local p = model and AB.PosOf(model)
-		if p and (p.Y < -400 or p.Y > 5000) then p = nil end   -- put away, not on the map
-		if not p and obj then
-			p = AB.PosOf(AB.Field(obj, "Position")) or AB.PosOf(AB.Field(obj, "CFrame"))
-			if not p then
-				local ok, v = Hash.Game(function() return obj:GetPosition() end)
-				p = ok and AB.PosOf(v) or nil
-			end
+-- every enemy on the map: { P = where, Hp, Age = seconds on the map, Tr = its track, Model, Obj, Id }
+-- Late waves have a hundred of them, and reading them all in one frame was a stutter you could see. So while an ability is
+-- aimed they're read a few at a time (AB.FoeBeat, every frame), and the list is swapped when all of them are in.
+AB.FOE_EVERY = 0.35   -- seconds from one reading to the next
+AB.FOE_OLD = 3        -- a list this old is read again at once (where they are is always looked up fresh: AB.FoeFresh)
+function AB.FoeOne(J, model, obj)
+	local key = model or obj
+	if key == nil or J.Seen[key] then return end
+	local p = model and AB.PosOf(model)
+	if p and (p.Y < -400 or p.Y > 5000) then p = nil end   -- put away, not on the map
+	if not p and obj then
+		p = AB.PosOf(AB.Field(obj, "Position")) or AB.PosOf(AB.Field(obj, "CFrame"))
+		if not p then
+			local ok, v = Hash.Game(function() return obj:GetPosition() end)
+			p = ok and AB.PosOf(v) or nil
 		end
-		if not p then return end
-		local hp = AB.FoeHp(obj, model)
-		if hp and hp <= 0 then return end
-		seen[key] = true
-		AB.WalkFrom = AB.WalkFrom or now
-		local tr = AB.Track(key, p, obj, model, now)
-		table.insert(out, { P = p, Hp = hp or 0, Tr = tr, Age = now - tr.First, Model = model, Obj = obj, Id = obj and Hash.KeyOf(obj) or nil })
 	end
+	if not p then return end
+	local hp = AB.FoeHp(obj, model)
+	if hp and hp <= 0 then return end
+	J.Seen[key] = true
+	local now = os.clock()
+	AB.WalkFrom = AB.WalkFrom or now
+	local tr = AB.Track(key, p, obj, model, now)
+	table.insert(J.Out, { P = p, Hp = hp or 0, Tr = tr, Age = now - tr.First, Model = model, Obj = obj, Id = obj and Hash.KeyOf(obj) or nil })
+end
+-- a new reading: who there is to read
+function AB.FoeBegin()
+	local now = os.clock()
+	local J = { Out = {}, Seen = {}, All = {}, I = 0 }
 	if not AB.FoeSrc and not AB.FoeBusy and now - (AB.FoeTry or -99) > 20 then
 		AB.FoeTry = now
 		task.spawn(AB.FoeScan)
@@ -25763,37 +25808,89 @@ function AB.Foes()
 	if AB.FoeSrc then
 		local ok, list = pcall(AB.FoeSrc.Get)
 		if ok and type(list) == "table" then
-			local n = 0
 			for _, obj in pairs(list) do
-				n += 1
-				if n > 500 then break end
-				if type(obj) == "table" and AB.Field(obj, "IsAlive") ~= false and not AB.Field(obj, "Destroyed") and not AB.Field(obj, "IsDead") then
-					local m = AB.FoeModel[obj]
-					if not (m and m.Parent) then
-						local okM, got = pcall(Hash.ModelIn, obj)
-						m = okM and got or nil
-						AB.FoeModel[obj] = m
+				if #J.All >= 500 then break end
+				table.insert(J.All, obj)
+			end
+		end
+	end
+	AB.FoeJob = J
+	return J
+end
+-- reads on, for so many milliseconds (nil: to the end). True when it's done and AB.FoeList is the new one
+function AB.FoeMore(J, ms)
+	local t0, n = os.clock(), 0
+	while true do
+		if J.I >= #J.All then
+			if #J.Out > 0 or J.Dir then break end
+			-- the game's list says nothing: the folders with their models
+			J.Dir, J.All, J.I = true, {}, 0
+			for _, dir in ipairs(AB.FoeDirs()) do
+				if dir.Parent and #J.All == 0 then
+					for i, c in ipairs(dir:GetChildren()) do
+						if i > 500 then break end
+						if c:IsA("Model") or c:IsA("BasePart") then table.insert(J.All, c) end
 					end
-					add(m, obj)
+					if #J.All > 0 then J.From = "folder " .. dir.Name end
 				end
 			end
+			if #J.All == 0 then break end
 		end
-	end
-	AB.FoeFrom = #out > 0 and AB.FoeSrc.Name or nil
-	if #out == 0 then
-		for _, dir in ipairs(AB.FoeDirs()) do
-			if dir.Parent then
-				for i, c in ipairs(dir:GetChildren()) do
-					if i > 500 then break end
-					if c:IsA("Model") or c:IsA("BasePart") then add(c, nil) end
-				end
-				if #out > 0 then AB.FoeFrom = "folder " .. dir.Name end
+		J.I += 1
+		local x = J.All[J.I]
+		if J.Dir then
+			if x.Parent then AB.FoeOne(J, x, nil) end
+		elseif type(x) == "table" and AB.Field(x, "IsAlive") ~= false and not AB.Field(x, "Destroyed") and not AB.Field(x, "IsDead") then
+			local m = AB.FoeModel[x]
+			if not (m and m.Parent) then
+				local okM, got = pcall(Hash.ModelIn, x)
+				m = okM and got or nil
+				AB.FoeModel[x] = m
 			end
+			AB.FoeOne(J, m, x)
 		end
-		AB.FoeFrom = AB.FoeFrom or (AB.FoeSrc and AB.FoeSrc.Name) or (#AB.FoeDirs() > 0 and "folder " .. AB.FoeDirs()[1].Name) or nil
+		-- (a slow frame still gets a few further)
+		n += 1
+		if ms and n >= 3 and (os.clock() - t0) * 1000 >= ms then return false end
 	end
-	AB.FoeList, AB.FoeAt, AB.FoeSorted = out, now, nil
-	return out
+	AB.FoeFrom = #J.Out > 0 and (J.Dir and J.From or not J.Dir and AB.FoeSrc and AB.FoeSrc.Name) or (AB.FoeSrc and AB.FoeSrc.Name) or (#AB.FoeDirs() > 0 and "folder " .. AB.FoeDirs()[1].Name) or nil
+	AB.FoeList, AB.FoeAt, AB.FoeSorted = J.Out, os.clock(), nil
+	if AB.FoeJob == J then AB.FoeJob = nil end
+	return true
+end
+-- the list. Read right now when there's none yet, or when it isn't kept up to date
+function AB.Foes()
+	local now = os.clock()
+	if AB.FoeList and now - AB.FoeAt < ((AB.FoeWant or 0) > now and AB.FOE_OLD or 0.25) then return AB.FoeList end
+	AB.FoeMore(AB.FoeJob or AB.FoeBegin())
+	return AB.FoeList
+end
+-- just before aiming: where they are at this moment, without the ones that died since. (Cheap: nothing else is read again)
+function AB.FoeFresh(foes)
+	local now = os.clock()
+	if AB.FoeFreshOf == foes and now - AB.FoeFreshAt < 0.02 then return end   -- (more towers in the same frame)
+	AB.FoeFreshOf, AB.FoeFreshAt = foes, now
+	for i = #foes, 1, -1 do
+		local f = foes[i]
+		if (f.Obj and AB.Field(f.Obj, "IsAlive") == false) or (f.Model and not f.Model.Parent) then table.remove(foes, i)
+		elseif f.Model then
+			local p = AB.PosOf(f.Model)
+			if p and p.Y >= -400 and p.Y <= 5000 then f.P = p end
+		end
+	end
+end
+-- every frame (dt: how long the last one took): a piece of the reading, as long as somebody wants the list
+function AB.FoeBeat(now, dt)
+	if (AB.FoeWant or 0) <= now then AB.FoeJob = nil return end
+	local J = AB.FoeJob
+	if not J then
+		-- who's first is worked out in a frame of its own too
+		if AB.FoeList and AB.FoeSorted ~= AB.FoeList and (AB.SortWant or 0) > now then AB.FoeSort(AB.FoeList) return end
+		if AB.FoeAt and now - AB.FoeAt < AB.FOE_EVERY then return end
+		J = AB.FoeBegin()
+	end
+	-- (a slow game gets longer pieces, else its list would never be done: a twentieth of a frame, 1 to 2.5 ms)
+	AB.FoeMore(J, math.clamp((dt or 0) * 50, 1, 2.5))
 end
 -- the map's path as lines of points in walking order, from a folder of numbered points ("Node4", "Waypoint 7"...)
 function AB.Paths()
@@ -25863,7 +25960,7 @@ end
 -- each one has walked. AB.FoeSure: it's known, not just the best guess so far
 function AB.FoeSort(list)
 	if AB.FoeSorted == list then return end
-	AB.FoeSorted = list
+	AB.FoeSorted, AB.NumOnly = list, nil
 	local n, how, sure = #list, nil, true
 	-- nobody has taken a step yet: what the names say is the best guess there is
 	local still = true
@@ -25883,7 +25980,11 @@ function AB.FoeSort(list)
 				if not v then all = false break end
 				f.Way = sign * v
 			end
-			if all then how = "the game's " .. at.Name .. (sign < 0 and " (it counts down)" or "") break end
+			if all then
+				how = "the game's " .. at.Name .. (sign < 0 and " (it counts down)" or "")
+				if at.Moves >= 60 then AB.NumOnly = i end
+				break
+			end
 		end
 	end
 	if not how and n > 0 and #AB.Paths() > 0 then
@@ -26075,6 +26176,7 @@ AB.NumSeen, AB.SpotTurn, AB.NoLead = {}, {}, {}
 -- the spot for one tower's ability, by what you picked. nil and why when there isn't one
 function AB.PickSpot(g, e, ab, rule)
 	local foes = AB.Foes()
+	AB.FoeFresh(foes)
 	if #foes == 0 and rule.Aim ~= "mine" then return nil, AB.FoeFrom and "no enemies on the map" or "looking for the enemies" end
 	local r, here, now = AB.RadiusOf(ab, g.Key), e.M and D.Pivot(e.M), os.clock()
 	local function near(p, by)
@@ -26119,6 +26221,7 @@ function AB.PickSpot(g, e, ab, rule)
 			list, far = foes, true
 		end
 	end
+	AB.SortWant = now + 2
 	AB.FoeSort(foes)
 	if (rule.Aim == "first" or rule.Aim == "last") and not AB.FoeSure and not rule.Now then return nil, "seeing who's in front" end
 	local best, score, group
@@ -26395,7 +26498,8 @@ function AB.SpotStep()
 		if AB.SPOT[g.Kind] then
 			local rule = AB.SpotRule(g.Key)
 			-- they're watched while it cools down too, and for your key: that's how Wspr knows who's in front
-			if rule.On and (Cfg.AutoAbility or AB.BindOf(g.Key)) then AB.Foes() end
+			-- (that's done a few at a time, from frame to frame: AB.FoeBeat)
+			if rule.On and (Cfg.AutoAbility or AB.BindOf(g.Key)) then AB.FoeWant = os.clock() + 2 end
 			local doing = rule.On and Cfg.AutoAbility and (AB.SpotTry(g, rule) or AB.Stays(g) and AB.SpotWhy[g.Key]) or nil
 			AB.SpotWhy[g.Key] = doing
 		end

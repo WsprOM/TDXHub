@@ -60,6 +60,17 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.44.3
+Late waves run smoother, and auto repair stops holding the button for scratches.
+
+**Fixed**
+- **Short stutters in late waves while Wspr aims an ability, like the Hangar's Patrol.** It read every enemy on the map in one single frame, twice a second. With a hundred of them you could see that. Now it reads a few each frame. Just before it aims, it looks up where they are at that moment and leaves out the ones that died.
+
+**Changed**
+- **Auto repair waits for real damage on the base.** In a long match more than half of its repairs were for the last 1%. Now it starts when the base drops below 95%, and then goes on until it's whole. A smaller scratch is repaired after half a minute, so the base still gets back to full health.
+- The Auto repair card and the status card say so: "Xenon HQ is at 98%  ·  repaired below 95%". The message about a damaged base skips scratches too.
+- Shield towers and turrets are repaired at once, like before: the game doesn't show how much health they have.
+
 ### 1.44.2
 The rune stone finally looks the way it should.
 
