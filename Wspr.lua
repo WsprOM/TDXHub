@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.42.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.43.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -1034,6 +1034,10 @@ App.Art2 = { Wait = {}, Pre = "r2_", Names = { "sign", "signline", "bar", "chev"
 	tip = { 240, 244, 72, 56 }, front = { 316, 244, 40, 128 }, frontL = { 360, 244, 48, 128 }, pip = { 412, 244, 44, 24 }, pipo = { 460, 244, 44, 24 }, ptrC = { 508, 244, 216, 120 },
 	ptrS = { 728, 244, 76, 76 }, i_skip = { 808, 244, 72, 72 }, i_speed = { 884, 244, 72, 72 }, oct = { 808, 320, 96, 96 }, octl = { 908, 320, 96, 96 }, octm = { 728, 324, 76, 76 }
 } }
+-- the minimized Wspr
+App.Art3 = { Wait = {}, Pre = "r2_", Names = { "stone" }, Kit = "stone", KIT = {
+	rock = { 0, 0, 200, 200 }, runes = { 204, 0, 200, 200 }, stoneW = { 408, 0, 200, 200 }, stoneG = { 612, 0, 200, 200 }, sil = { 816, 0, 200, 200 }, rim = { 0, 204, 280, 280 }
+} }
 function App.Art.Load(A)
 	if A.Left then return end
 	A.Left = #A.Names
@@ -1070,6 +1074,7 @@ function App.Art.Need(f, A)
 end
 App.Art.Load(App.Art)
 App.Art.Load(App.Art2)
+App.Art.Load(App.Art3)
 -- the ones that stretch: the part that does (from, to), and how big their cut corners are in the picture
 U.CUTS = { cut = { 24, 40, 20 }, line = { 24, 40, 20, Line = true }, hex = { 20, 44, 20, "cut" }, hexline = { 20, 44, 20, "line", Line = true }, edge = { 54, 74, 20, Line = true }, body = { 48, 64, 44 }, win = { 172, 192, 44, Line = true }, glow = { 50, 66, 20, Line = true }, glowhex = { 36, 52, 20, Line = true },
 	sign = { 20, 60, 33, Box = Rect.new(20, 40, 60, 70), Of = App.Art2 }, signline = { 20, 60, 33, Line = true, Box = Rect.new(20, 40, 60, 70), Of = App.Art2 }, bar = { 16, 60, 24, Box = Rect.new(16, 11, 60, 13), Of = App.Art2 } }
@@ -1114,13 +1119,13 @@ function U.Pic(parent, name, props)
 	props.Parent, props.BackgroundTransparency, props.BorderSizePixel = parent, 1, 0
 	props.Size = props.Size or UDim2.fromScale(1, 1)
 	local o = U.New("ImageLabel", props)
-	local A = App.Art2.KIT[name] and App.Art2 or App.Art
+	local A = App.Art2.KIT[name] and App.Art2 or App.Art3.KIT[name] and App.Art3 or App.Art
 	local function set(n)
 		local k = A.KIT[n]
 		if k then o.ImageRectOffset, o.ImageRectSize = Vector2.new(k[1], k[2]), Vector2.new(k[3], k[4]) end
 	end
 	set(name)
-	App.Art.Need(function() o.Image = A.kit end, A)
+	App.Art.Need(function() o.Image = A[A.Kit or "kit"] end, A)
 	return o, set
 end
 -- a small round dot becomes a diamond. Its colour stays the dot's own BackgroundColor3
@@ -5444,7 +5449,7 @@ function VS.Prompts()
 		if VS.Watched ~= pg then
 			VS.Watched = pg
 			On(pg.DescendantAdded, function(d)
-				if not (Cfg.AutoSkip and Live.Alive) then return end
+				if not ((Cfg.AutoSkip or App.Minimized) and Live.Alive) then return end
 				local ok, yes = pcall(VS.IsPrompt, d)
 				if ok and yes and VS.PromptList and not table.find(VS.PromptList, d) then table.insert(VS.PromptList, d) end
 			end)
@@ -19167,7 +19172,7 @@ do
 		Theme.Apply()   -- the cards are a little see-through while it's there
 	end)
 	U.Divider(look, 12)
-	App.OptionSwitch(look, "Animations", "Pages that slide, buttons that react, the window folding into its square. Off: everything is instant.", "Motion", 13)
+	App.OptionSwitch(look, "Animations", "Pages that slide, buttons that react, the window folding into its stone. Off: everything is instant.", "Motion", 13)
 
 	local world = App.Fold(sc, 4, "In the world", "Tags and glow on your towers, pop-ups, the voting screen")
 	App.OptionSwitch(world, "Floating tags", "Hash, name and level above each of your towers.", "Tags", 1, function() App.Layout() end)
@@ -19638,14 +19643,131 @@ function App.Flash(text, col, undo)
 end
 
 --// ==========================================================
---// MINIMISE -> a small square with the logo. Drag it anywhere; click it (or press the show / hide key) to open the
---// window again. A dot in its corner says what's going on. While auto join is taught or joining it opens into a
---// bar with the step to do, and folds back into the square afterwards
+--// MINIMISE -> a small rune stone (App.Stone). Drag it anywhere; click it (or press the show / hide key) to open the
+--// window again. Its light says what's going on. While auto join is taught or joining it opens into a
+--// bar with the step to do, and folds back into the stone afterwards
 --// ==========================================================
+-- the rune stone (brand/r2_stone.png): twelve runes round the W. It glows in the theme's color; in a guide the runes light up
+-- one by one as you get on, green means it's your turn, yellow that the game waits for your vote. Until the picture is there
+-- (and where it can't load) it's the square with the logo and its dot
+App.Stone = { R = 27, N = 0, Kind = "rest", Col = T.Accent }
+-- one stone in a frame: its layers, and Lit(i, on, colour) for a rune. r: half of its width in pixels
+function App.Stone.New(parent, r, props)
+	local mid, half, k = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), r / 88
+	props = props or {}
+	props.Parent, props.Name, props.Size = parent, "Stone", UDim2.fromOffset(r * 2, r * 2)
+	local B = { F = U.Frame(props), Runes = {}, Cells = {} }
+	local function pic(host, name, size, z)
+		return U.Pic(host, name, { Name = name, AnchorPoint = mid, Position = half, Size = UDim2.fromOffset(size, size), ZIndex = z })
+	end
+	B.Shade = pic(B.F, "halo", 1, 1)
+	B.Shade.Position, B.Shade.Size, B.Shade.ImageColor3, B.Shade.ImageTransparency = UDim2.new(0.5, 0, 1, 4), UDim2.fromOffset(r * 1.7, r * 0.5), Color3.new(0, 0, 0), 0.25
+	-- what lifts under the mouse
+	B.Up = U.Frame({ Parent = B.F, Name = "Up", AnchorPoint = mid, Position = half, Size = UDim2.fromScale(1, 1), ZIndex = 2 })
+	B.Pop = U.New("UIScale", { Parent = B.Up })
+	B.Halo = pic(B.Up, "halo", r * 3.6, 1)
+	B.HaloS = U.New("UIScale", { Parent = B.Halo })
+	B.Rim = pic(B.Up, "rim", 280 * k, 2)
+	pic(B.Up, "rock", 200 * k, 3)
+	for i = 1, 12 do
+		local a = math.rad(-90 + 30 * (i - 1))
+		local x, y = math.floor(100 + 59.4 * math.cos(a) - 16 + 0.5), math.floor(100 + 59.4 * math.sin(a) - 16 + 0.5)
+		local o = pic(B.Up, "runes", 32 * k, 4)
+		o.ImageRectOffset, o.ImageRectSize, o.ImageTransparency = o.ImageRectOffset + Vector2.new(x, y), Vector2.new(32, 32), 1
+		o.Position = UDim2.new(0.5, (x + 16 - 100) * k, 0.5, (y + 16 - 100) * k)
+		B.Runes[i] = o
+	end
+	-- a soft light that goes round over the runes
+	B.Light = pic(B.Up, "runes", 200 * k, 5)
+	B.LightG = U.New("UIGradient", { Parent = B.Light, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 1), NumberSequenceKeypoint.new(0.8, 0), NumberSequenceKeypoint.new(1, 0) }) })
+	B.Glow = pic(B.Up, "stoneG", 200 * k, 5)
+	B.W = pic(B.Up, "stoneW", 200 * k, 6)
+	B.WG = U.New("UIGradient", { Parent = B.W, Rotation = 90 })
+	return B
+end
+-- how each look glows: { W, light round it, light behind the stone, light far round it } at its weakest and at its brightest,
+-- and how long one breath takes
+App.Stone.GLOW = {
+	rest = { 0.32, 0.80, 0.68, 0.74, 0.60, 3.6 },
+	guide = { 0.05, 0.55, 0.25, 0.55, 0.35, 2.4 },
+	turn = { 0, 0.40, 0, 0.45, 0.12, 0.9 },
+	vote = { 0, 0.40, 0, 0.45, 0.12, 0.7 },
+}
+function App.Stone.Paint(B, kind, col)
+	local g, hi = App.Stone.GLOW[kind], col:Lerp(T.White, 0.55)
+	B.WG.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, T.White), ColorSequenceKeypoint.new(0.45, hi), ColorSequenceKeypoint.new(0.8, col) })
+	B.W.ImageTransparency, B.Glow.ImageColor3, B.Rim.ImageColor3, B.Halo.ImageColor3, B.Light.ImageColor3 = g[1], col, col, col, T.White
+	B.Halo.ImageTransparency, B.Light.ImageTransparency = kind == "rest" and 0.72 or 0.5, kind == "rest" and 0.78 or kind == "guide" and 0.72 or 0.3   -- (faint: a rune that isn't lit never looks lit)
+	B.Glow.ImageTransparency, B.Rim.ImageTransparency = g[2], g[4]
+	for _, o in ipairs(B.Runes) do o.ImageColor3 = hi end
+end
+-- the engine does the moving, and only while the stone is on the screen
+function App.Stone.Breathe()
+	local X = App.Stone
+	for _, t in ipairs(X.Moves or {}) do t:Cancel() end
+	X.Moves = {}
+	local B, g = X.B, X.GLOW[X.Kind]
+	if not (B and g) then return end
+	B.Glow.ImageTransparency, B.Rim.ImageTransparency, B.HaloS.Scale, B.LightG.Rotation = g[2], g[4], 1, -60
+	B.Light.Visible = Cfg.Motion ~= false
+	if Cfg.Motion == false then B.Glow.ImageTransparency, B.Rim.ImageTransparency = (g[2] + g[3]) / 2, (g[4] + g[5]) / 2 return end
+	if not App.HudBar.Visible then return end
+	local wave = TweenInfo.new(g[6], Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+	for _, m in ipairs({ { B.Glow, wave, { ImageTransparency = g[3] } }, { B.Rim, wave, { ImageTransparency = g[5] } }, { B.HaloS, wave, { Scale = 1.1 } },
+		{ B.LightG, TweenInfo.new(X.Kind == "rest" and 9 or 5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 300 } } }) do
+		local ok, t = pcall(function() return S.TweenService:Create(m[1], m[2], m[3]) end)
+		if ok then t:Play() table.insert(X.Moves, t) end
+	end
+end
+-- what it tells: the look, its colour, how many runes are lit, and the words for its hint
+function App.Stone.State()
+	if Live.Lobby then return "rest", T.Accent, 0 end
+	local c = VS.Cur
+	if App.VT.On then return "vote", T.Warn, 12, "The vote at the start is open" end
+	-- (with wave skip on, Wspr votes, or leaves the wave alone as you picked)
+	if not Cfg.AutoSkip and c then
+		if VS.Look(c, os.clock()) and c.Asks > c.Voted and not c.No then return "vote", T.Warn, 12, "The game asks: skip this wave?" end
+	end
+	local C, st = GD.C, GD.On and not GD.Finished and GD.Steps[GD.I] or nil
+	if not (GD.On and C) then return "rest", T.Accent, 0 end
+	if st and C.Ready and not GD.Edit and not (GD.AutoOn() and (st.K == "upgrade" or st.Aim ~= nil)) then return "turn", T.Good, 12, "Your turn: " .. GD.StepText(st) end
+	local n, all = GD.SettledN, math.max(1, #GD.Steps)
+	return "guide", T.Accent, math.clamp(math.floor(12 * n / all), n > 0 and 1 or 0, 12), st and string.format("Guide: %d of %d steps done", n, all) or "Guide: all done"
+end
+-- twice a second while it's there
+function App.Stone.Look(now)
+	local X = App.Stone
+	local B = X.B
+	if not B then return end
+	local kind, col, n, say = X.State()
+	X.Say = say
+	local sig = kind .. T.Hex(col) .. tostring(Cfg.Motion) .. tostring(App.HudBar.Visible)
+	if X.Sig ~= sig then
+		local new = X.Kind ~= kind
+		X.Sig, X.Kind, X.Col = sig, kind, col
+		X.Paint(B, kind, col)
+		X.Breathe()
+		if new and not now and (kind == "turn" or kind == "vote") then
+			B.Pop.Scale = 1.16
+			U.Tween(B.Pop, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
+		end
+	end
+	if X.N == n then return end
+	local was = X.N
+	X.N = n
+	for i, o in ipairs(B.Runes) do
+		local on = i <= n
+		if on ~= (i <= was) then
+			local wait = on and (i - was - 1) * 0.035 or (was - i) * 0.02
+			if now or Cfg.Motion == false then o.ImageTransparency = on and 0 or 1
+			else task.delay(wait, function() if (i <= X.N) == on then U.Tween(o, 0.35, { ImageTransparency = on and 0 or 1 }, Enum.EasingStyle.Quad) end end) end
+		end
+	end
+end
 App.MINI, App.MINI_R = 54, 16
 App.HudBar = U.Frame({ Parent = App.Root, BackgroundColor3 = T.White, BackgroundTransparency = 0.04, Size = UDim2.fromOffset(App.MINI, App.MINI), Visible = false, ZIndex = 20 })
 App.HudBar:SetAttribute("WsprFixed", true)
-U.New("UICorner", { Parent = App.HudBar, CornerRadius = UDim.new(0, App.MINI_R) })
+App.HudBarC = U.New("UICorner", { Parent = App.HudBar, CornerRadius = UDim.new(0, App.MINI_R) })
 App.HudBarScale = U.New("UIScale", { Parent = App.HudBar, Scale = 1 })
 do
 	local g = U.New("UIGradient", { Parent = App.HudBar, Rotation = 90 })
@@ -19661,8 +19783,8 @@ do
 	end
 	-- the whole of it is the handle (the buttons sit above)
 	App.HudBarGrip = U.Text({ Class = "TextButton", Parent = App.HudBar, Name = "Open", Text = "", Size = UDim2.fromScale(1, 1), ZIndex = 21 })
-	U.Hint(App.HudBarGrip, function() return "Open Wspr" end)
-	U.Logo(App.HudBar, App.MINI, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, App.MINI / 2, 0.5, 0), ZIndex = 20 })
+	U.Hint(App.HudBarGrip, function() return App.Stone.Say and App.Stone.Say .. "  ·  click opens Wspr" or "Open Wspr" end)
+	local logo = U.Logo(App.HudBar, App.MINI, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, App.MINI / 2, 0.5, 0), ZIndex = 20 })
 	App.HudDot = U.Frame({ Parent = App.HudBar, BackgroundColor3 = T.Good, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(App.MINI - 6, 6), Size = UDim2.fromOffset(13, 13), Visible = false, ZIndex = 22 })
 	U.New("UICorner", { Parent = App.HudDot, CornerRadius = UDim.new(1, 0) })
 	U.New("UIStroke", { Parent = App.HudDot, Color = Color3.fromRGB(12, 13, 18), Thickness = 2, Transparency = 0 })
@@ -19681,12 +19803,29 @@ do
 	}
 	App.HudBarGrip.MouseEnter:Connect(function()
 		U.Tween(st, 0.2, { Transparency = 0, Thickness = 2.4 })
+		local B = App.Stone.B
+		if B then U.Tween(B.Up, 0.25, { Position = UDim2.new(0.5, 0, 0.5, -3) }) U.Tween(B.Shade, 0.25, { ImageTransparency = 0.5 }) end
 		if not App.MiniDrag then U.Tween(App.HudBarScale, 0.3, { Scale = App.HudWideNow and 1.01 or 1.1 }, Enum.EasingStyle.Back) end
 	end)
 	App.HudBarGrip.MouseLeave:Connect(function()
 		U.Tween(st, 0.25, { Transparency = 0.25, Thickness = 1.6 })
+		local B = App.Stone.B
+		if B then U.Tween(B.Up, 0.25, { Position = UDim2.fromScale(0.5, 0.5) }) U.Tween(B.Shade, 0.25, { ImageTransparency = 0.25 }) end
 		if not App.MiniDrag then U.Tween(App.HudBarScale, 0.25, { Scale = 1 }) end
 	end)
+	-- the stone takes the square's place once its picture is there
+	App.Art.Need(function()
+		if not App.HudBar.Parent then return end
+		logo:Destroy()
+		App.MINI_R = App.MINI / 2
+		App.HudBarC.CornerRadius = UDim.new(0, App.MINI_R)
+		App.HudDot.Position = UDim2.fromOffset(App.MINI - 8, 9)
+		App.Stone.B = App.Stone.New(App.HudBar, App.Stone.R, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, App.MINI / 2, 0.5, 0), ZIndex = 20 })
+		App.Stone.B.Fit = U.New("UIScale", { Parent = App.Stone.B.F })
+		App.HudBar:GetPropertyChangedSignal("Visible"):Connect(function() App.Stone.Look(true) end)
+		pcall(function() App.HudBar.Destroying:Connect(function() for _, t in ipairs(App.Stone.Moves or {}) do t:Cancel() end end) end)
+		if App.UpdateMiniHud then App.UpdateMiniHud(true) end
+	end, App.Art3)
 end
 -- where it goes: where you left it, else the left side of the screen (always on screen). w, h: how big it's about to be
 function App.MiniHudHome(w, h)
@@ -19699,7 +19838,8 @@ function App.MiniHudHome(w, h)
 	return math.floor(math.clamp(x, 6, math.max(6, vp.X - w - 6))), math.floor(math.clamp(y, 6, math.max(6, vp.Y - h - 6)))
 end
 -- a glass shape that flies from one rectangle to another (the window into the square, and back). At the end
--- it fades away over what it turned into, so the swap doesn't pop. logo: Wspr's logo grows in its middle on the way
+-- it fades away over what it turned into, so the swap doesn't pop. logo: Wspr's stone grows in its middle on the way
+-- (the glass is gone by the time it arrives, then it is the stone); "out": the stone shrinks away in it
 function App.Morph(fromPos, fromSize, toPos, toSize, fromR, toR, t, arrive, logo)
 	local gh = U.Frame({ Parent = App.Root, BackgroundColor3 = T.GlassBottom or T.Card, BackgroundTransparency = 0.04, Position = UDim2.fromOffset(fromPos.X, fromPos.Y), Size = UDim2.fromOffset(fromSize.X, fromSize.Y), ZIndex = 30 })
 	gh:SetAttribute("WsprFixed", true)
@@ -19710,8 +19850,25 @@ function App.Morph(fromPos, fromSize, toPos, toSize, fromR, toR, t, arrive, logo
 	if logo then
 		spot = U.Frame({ Parent = gh, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(40, 40), ZIndex = 31 })
 		local z = U.New("UIScale", { Parent = spot, Scale = 0.1 })
-		U.Logo(spot, 40)
-		U.Tween(z, t * 0.9, { Scale = 1 }, Enum.EasingStyle.Back)
+		if App.Stone.B then
+			local B = App.Stone.New(spot, App.Stone.R, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
+			App.Stone.Paint(B, App.Stone.Kind, App.Stone.Col)
+			for i = 1, App.Stone.N do B.Runes[i].ImageTransparency = 0 end
+			if logo ~= "out" and not App.HudWideNow then
+				task.delay(t * 0.3, function()
+					U.Tween(gh, t * 0.5, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
+					U.Tween(st, t * 0.5, { Transparency = 1 }, Enum.EasingStyle.Quad)
+				end)
+			end
+		else
+			U.Logo(spot, 40)
+		end
+		if logo == "out" then
+			z.Scale = 1
+			U.Tween(z, t * 0.6, { Scale = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		else
+			U.Tween(z, t * 0.9, { Scale = 1 }, App.Stone.B and Enum.EasingStyle.Quint or Enum.EasingStyle.Back)
+		end
 	end
 	local q, o = Enum.EasingStyle.Quint, Enum.EasingDirection.Out
 	U.Tween(gh, t, { Position = UDim2.fromOffset(toPos.X, toPos.Y), Size = UDim2.fromOffset(toSize.X, toSize.Y) }, q, o)
@@ -19737,7 +19894,7 @@ function App.Puff()
 	if not p or s.X <= 0 then return end
 	p -= App.ToastTop.AbsolutePosition
 	local gh = U.Frame({ Parent = App.ToastGui, BackgroundColor3 = T.GlassBottom or T.Card, BackgroundTransparency = 0.25, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(p.X + s.X / 2, p.Y + s.Y / 2), Size = UDim2.fromOffset(s.X, s.Y), ZIndex = 1 })
-	U.New("UICorner", { Parent = gh, CornerRadius = UDim.new(0, 14) })
+	U.New("UICorner", { Parent = gh, CornerRadius = UDim.new(0, App.Minimized and App.MINI_R or 14) })
 	local st = U.Stroke(0.5, T.Accent, 1.5)
 	st.Parent = gh
 	U.Tween(gh, 0.2, { Size = UDim2.fromOffset(s.X * 0.94, s.Y * 0.94), BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
@@ -19766,7 +19923,7 @@ function App.Minimize()
 	App.Morph(ap, as, Vector2.new(x, y), Vector2.new(App.HudBar.Size.X.Offset, App.HudBar.Size.Y.Offset), U.RADIUS.Window, App.MINI_R, 0.42, function()
 		if not App.Minimized then return end
 		App.HudBar.Visible = true
-		App.HudBarScale.Scale = 0.86
+		App.HudBarScale.Scale = App.Stone.B and 1 or 0.86   -- (the stone that flew here is as big already)
 		U.Tween(App.HudBarScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
 		pcall(App.UpdateHud)
 	end, true)
@@ -19790,7 +19947,7 @@ function App.Restore()
 	end
 	if not wasBar then open() return end
 	local wp, ws = App.WindowRect()
-	App.Morph(bp, bs, wp, ws, App.MINI_R, U.RADIUS.Window, 0.4, open)
+	App.Morph(bp, bs, wp, ws, App.MINI_R, U.RADIUS.Window, 0.4, open, App.Stone.B and not App.HudWideNow and "out" or nil)
 end
 function App.ClampMiniHud(ease)
 	if not App.HudBar or App.MiniDrag then return end   -- not while you're dragging it
@@ -19849,7 +20006,7 @@ On(S.UserInputService.InputChanged, function(input)
 	d.Target = UDim2.fromOffset(d.Pos.X.Offset + delta.X, d.Pos.Y.Offset + delta.Y)
 	U.Tween(App.HudBar, 0.08, { Position = d.Target }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 end)
--- the square's dot, or the bar with what to do now
+-- the stone's light and dot, or the bar with what to do now
 function App.UpdateMiniHud(force)
 	if not (force or App.HudBar.Visible) then return end
 	local function col(c) return '<font color="' .. T.Hex(c) .. '">' end
@@ -19869,15 +20026,22 @@ function App.UpdateMiniHud(force)
 			text = col(T.Accent) .. "<b>JOINING</b> " .. U.Esc(AJ.SentLabel or "") .. "</font>" .. mute .. "  ·  </font>" .. U.Esc(AJ.Doing or AJ.Why or "")
 		end
 	end
-	-- the dot: red while recording, amber while a tower waits to be replaced, green while something runs by itself
+	-- the dot: red while recording, amber while a tower waits to be replaced. (Without the stone's picture also green, while
+	-- something runs by itself: on the stone green means it's your turn)
+	local stone = App.Stone.B
 	local dot
 	if SR.Recording and SR.Rec then dot = T.Bad
-	elseif Live.Lobby then dot = Cfg.AutoJoin and T.Good or nil
+	elseif Live.Lobby then dot = not stone and Cfg.AutoJoin and T.Good or nil
 	elseif Cfg.AutoReplace and #AR.Queue > 0 then dot = T.Warn
-	elseif Cfg.AutoReplace or Cfg.AutoAbility or Cfg.AutoSkip then dot = T.Good end
+	elseif not stone and (Cfg.AutoReplace or Cfg.AutoAbility or Cfg.AutoSkip) then dot = T.Good end
 	App.HudDot.Visible = dot ~= nil and not text
 	if dot then App.HudDot.BackgroundColor3 = dot end
 	App.HudWideNow = text ~= nil
+	if stone then
+		-- the stone stands by itself; the glass behind it is only there while it's a bar
+		App.HudBar.BackgroundTransparency, App.HudRing.Enabled, stone.Fit.Scale = text and 0.04 or 1, text ~= nil, text and 0.78 or 1
+		App.Stone.Look(force)
+	end
 	App.HudBarText.Visible, App.HudActs.Visible = text ~= nil, text ~= nil
 	local w, h = App.MINI, App.MINI
 	if text then

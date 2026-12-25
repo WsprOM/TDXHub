@@ -36,7 +36,7 @@ The sidebar has five entries. The pages that belong together are **tabs** of one
   - **Profiles**: a setup per strategy, switched in one click.
   - **About**: version, what your executor supports, and **Copy report**.
 
-**Minimise** (–) folds the window into a small square with the logo. Drag it anywhere, click it to open Wspr again. A dot on it says what's going on: red while recording, amber while a tower waits to be replaced, green while something runs by itself.
+**Minimise** (–) folds the window into a small rune stone. Drag it anywhere, click it to open Wspr again. In a guide its runes light up one by one, it turns green when it's your turn and yellow when the game waits for your vote. A red dot means it's recording, an amber one that a tower waits to be replaced.
 
 **Search Wspr**, at the top of the sidebar, finds any page, switch or section: type "skip" or "tags" and click the result (or press Enter), and Wspr goes there and lights it up.
 
@@ -50,7 +50,7 @@ In the lobby the window only has what makes sense there: **Auto join**, **Strate
 - **Battle log**: your last matches, to look through or save as strategies.
 - **Theme**, **Settings** and **About**.
 
-The buttons at the top right work like a Windows window: **–** folds Wspr into a small square with the logo, **⛶** makes the window bigger, and **×** closes Wspr (click it twice). Drag the window by the strip along the top, the sidebar or any page header.
+The buttons at the top right work like a Windows window: **–** folds Wspr into a small rune stone, **⛶** makes the window bigger, and **×** closes Wspr (click it twice). Drag the window by the strip along the top, the sidebar or any page header.
 
 ## Changelog
 
@@ -59,6 +59,19 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.43.0
+Minimized, Wspr is a glowing rune stone.
+
+**New**
+- **The rune stone** takes the place of the small square, at the same size. It glows softly in your theme's color, a light wanders over its runes, and it lifts up under the mouse. Drag it anywhere, click it to open Wspr.
+- **In a guide its twelve runes light up one by one**, so you see how far you are.
+- **Green: it's your turn.** You have the money and the wave is there. Hold the mouse on the stone to read which step it is.
+- **Yellow: the game is waiting for your vote**, to skip a wave or at the start of a match. With **Wave skip** on, Wspr votes itself, so it only turns yellow for the vote at the start.
+
+**Changed**
+- **The green dot is gone.** It said that something runs by itself, but green now means it's your turn. The red dot (recording) and the amber dot (a tower waits to be replaced) stay.
+- The window folds into the stone more smoothly.
 
 ### 1.42.0
 The guide card and the signs have the Runic look too.
