@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.41.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.42.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -1020,7 +1020,7 @@ end
 -- the pictures Wspr's look is made of (brand/r1_*.png): white art that gets the theme's colours here. kit holds many small
 -- ones: where each is in there (x, y, w, h). Until they're there, and where pictures can't load, the same things are
 -- drawn with plain shapes
-App.Art = { Wait = {}, Names = { "cut", "line", "edge", "body", "win", "kit", "circle", "glow", "glowhex" }, KIT = {
+App.Art = { Wait = {}, Pre = "r1_", Names = { "cut", "line", "edge", "body", "win", "kit", "circle", "glow", "glowhex" }, KIT = {
 	ringS = { 0, 0, 256, 256 }, ringC = { 260, 0, 256, 256 }, coreC = { 520, 0, 256, 256 }, coreS = { 780, 0, 232, 256 }, tinyC = { 0, 260, 96, 96 }, tinyS = { 100, 260, 96, 96 },
 	knob = { 200, 260, 48, 48 }, dia = { 252, 260, 40, 40 }, diabox = { 296, 260, 84, 84 }, star = { 384, 260, 64, 64 }, spike = { 452, 260, 32, 104 }, crown = { 488, 260, 304, 44 },
 	ticks = { 796, 260, 84, 84 }, blade = { 884, 260, 124, 16 }, bar = { 884, 280, 60, 24 }, i_overview = { 0, 372, 52, 52 }, i_towers = { 56, 372, 52, 52 }, i_strategy = { 112, 372, 52, 52 },
@@ -1028,8 +1028,13 @@ App.Art = { Wait = {}, Names = { "cut", "line", "edge", "body", "win", "kit", "c
 	i_search = { 448, 372, 52, 52 }, g1 = { 0, 428, 36, 52 }, g2 = { 40, 428, 36, 52 }, g3 = { 80, 428, 36, 52 }, g4 = { 120, 428, 36, 52 }, g5 = { 160, 428, 36, 52 }, g6 = { 200, 428, 36, 52 },
 	g7 = { 240, 428, 36, 52 }, g8 = { 280, 428, 36, 52 }, g9 = { 320, 428, 36, 52 }, g10 = { 360, 428, 36, 52 }, runesOn = { 404, 428, 44, 36 }, runesOff = { 452, 428, 44, 36 }
 } }
-function App.Art.Load()
-	local A = App.Art
+-- the guide's own ones (brand/r2_*.png). A set of their own: when one of these is missing, everything else keeps its look
+App.Art2 = { Wait = {}, Pre = "r2_", Names = { "sign", "signline", "bar", "chev", "kit" }, KIT = {
+	sealS = { 0, 0, 240, 240 }, sealL = { 244, 0, 240, 240 }, sealC = { 488, 0, 240, 240 }, sealT = { 732, 0, 240, 240 }, halo = { 0, 244, 160, 160 }, thorn = { 164, 244, 72, 72 },
+	tip = { 240, 244, 72, 56 }, front = { 316, 244, 40, 128 }, frontL = { 360, 244, 48, 128 }, pip = { 412, 244, 44, 24 }, pipo = { 460, 244, 44, 24 }, ptrC = { 508, 244, 216, 120 },
+	ptrS = { 728, 244, 76, 76 }, i_skip = { 808, 244, 72, 72 }, i_speed = { 884, 244, 72, 72 }, oct = { 808, 320, 96, 96 }, octl = { 908, 320, 96, 96 }, octm = { 728, 324, 76, 76 }
+} }
+function App.Art.Load(A)
 	if A.Left then return end
 	A.Left = #A.Names
 	local function none() A.Off, A.Wait = true, {} end
@@ -1044,7 +1049,7 @@ function App.Art.Load()
 		for _, f in ipairs(waiting) do pcall(f) end
 	end
 	for _, n in ipairs(A.Names) do
-		local pic = { Url = string.gsub(App.SOURCE, "Wspr%.lua$", "brand/r1_" .. n .. ".png"), File = "Wspr/r1_" .. n .. ".png", Tries = 0 }
+		local pic = { Url = string.gsub(App.SOURCE, "Wspr%.lua$", "brand/" .. A.Pre .. n .. ".png"), File = "Wspr/" .. A.Pre .. n .. ".png", Tries = 0 }
 		local function ask()
 			pic.Id, pic.Wait = nil, {}
 			local id = App.OnePic(pic, function(x) got(n, x) end)
@@ -1059,22 +1064,25 @@ function App.Art.Load()
 	end
 end
 -- f() once the pictures are there: now, if they are
-function App.Art.Need(f)
-	local A = App.Art
+function App.Art.Need(f, A)
+	A = A or App.Art
 	if A.On then f() elseif not A.Off then table.insert(A.Wait, f) end
 end
-App.Art.Load()
+App.Art.Load(App.Art)
+App.Art.Load(App.Art2)
 -- the ones that stretch: the part that does (from, to), and how big their cut corners are in the picture
-U.CUTS = { cut = { 24, 40, 20 }, line = { 24, 40, 20 }, hex = { 20, 44, 20, "cut" }, hexline = { 20, 44, 20, "line" }, edge = { 54, 74, 20 }, body = { 48, 64, 44 }, win = { 172, 192, 44 }, glow = { 50, 66, 20 }, glowhex = { 36, 52, 20 } }
+U.CUTS = { cut = { 24, 40, 20 }, line = { 24, 40, 20, Line = true }, hex = { 20, 44, 20, "cut" }, hexline = { 20, 44, 20, "line", Line = true }, edge = { 54, 74, 20, Line = true }, body = { 48, 64, 44 }, win = { 172, 192, 44, Line = true }, glow = { 50, 66, 20, Line = true }, glowhex = { 36, 52, 20, Line = true },
+	sign = { 20, 60, 33, Box = Rect.new(20, 40, 60, 70), Of = App.Art2 }, signline = { 20, 60, 33, Line = true, Box = Rect.new(20, 40, 60, 70), Of = App.Art2 }, bar = { 16, 60, 24, Box = Rect.new(16, 11, 60, 13), Of = App.Art2 } }
 function U.Slice(o, art, c)
 	local k = U.CUTS[art]
-	o.Image, o.ScaleType, o.SliceCenter, o.SliceScale = App.Art[k[4] or art], Enum.ScaleType.Slice, Rect.new(k[1], k[1], k[2], k[2]), c / k[3]
+	o.Image, o.ScaleType, o.SliceCenter, o.SliceScale = (k.Of or App.Art)[k[4] or art], Enum.ScaleType.Slice, k.Box or Rect.new(k[1], k[1], k[2], k[2]), c / k[3]
 end
 -- a shape with cut corners behind what's in a control ("cut": filled, "line": its outline; "hex" and "hexline" for six sides). c: how big the corners are.
 -- Returns it and paint(colour, transparency, animate)
 function U.Skin(parent, art, c, props)
 	props = props or {}
 	local col, tr, plain, round = props.ImageColor3 or T.White, props.ImageTransparency or 0
+	local set = U.CUTS[art].Of or App.Art
 	props.Parent, props.Name, props.BackgroundTransparency, props.BorderSizePixel = parent, props.Name or "Skin", 1, 0
 	props.Size, props.ZIndex = props.Size or UDim2.fromScale(1, 1), props.ZIndex or 0
 	props.ImageColor3, props.ImageTransparency = col, tr
@@ -1085,10 +1093,10 @@ function U.Skin(parent, art, c, props)
 		elseif plain == round then U.Look(o, { BackgroundColor3 = col, BackgroundTransparency = tr }, animate)
 		else U.Look(plain, { Color = col, Transparency = tr }, animate) end
 	end
-	if App.Art.On then U.Slice(o, art, c) return o, paint end
+	if set.On then U.Slice(o, art, c) return o, paint end
 	-- no pictures yet, or never: a plain shape
 	round = U.New("UICorner", { Parent = o, CornerRadius = UDim.new(0, math.min(c, U.RADIUS.Inner)) })
-	plain = (art == "cut" or art == "hex" or art == "body") and round or U.New("UIStroke", { Parent = o, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+	plain = U.CUTS[art].Line == nil and round or U.New("UIStroke", { Parent = o, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
 	paint()
 	App.Art.Need(function()
 		round:Destroy()
@@ -1097,7 +1105,7 @@ function U.Skin(parent, art, c, props)
 		o.BackgroundTransparency = 1
 		U.Slice(o, art, c)
 		paint()
-	end)
+	end, set)
 	return o, paint
 end
 -- one of the small pictures; nothing shows until it's there. Returns it and a function that picks another one
@@ -1106,12 +1114,13 @@ function U.Pic(parent, name, props)
 	props.Parent, props.BackgroundTransparency, props.BorderSizePixel = parent, 1, 0
 	props.Size = props.Size or UDim2.fromScale(1, 1)
 	local o = U.New("ImageLabel", props)
+	local A = App.Art2.KIT[name] and App.Art2 or App.Art
 	local function set(n)
-		local k = App.Art.KIT[n]
+		local k = A.KIT[n]
 		if k then o.ImageRectOffset, o.ImageRectSize = Vector2.new(k[1], k[2]), Vector2.new(k[3], k[4]) end
 	end
 	set(name)
-	App.Art.Need(function() o.Image = App.Art.kit end)
+	App.Art.Need(function() o.Image = A.kit end, A)
 	return o, set
 end
 -- a small round dot becomes a diamond. Its colour stays the dot's own BackgroundColor3
@@ -22275,7 +22284,7 @@ function GD.Check(quiet, force)
 		GD.Show(true, GD.Settled[was] == "done" and "done" or GD.I < was and "back" or "skip")
 	elseif GD.SettledN > had then
 		GD.Show(false)   -- done ahead of the card: the count and "up next" change, the card stays
-		if GD.C and not GD.AutoOn() then GD.Float(GD.C.Card, Vector2.new(46, 78), "+" .. (GD.SettledN - had) .. " ahead!", T.Good) end
+		if GD.C and not GD.AutoOn() then GD.Float(GD.C.Card, GD.C.Eye - Vector2.new(0, 20), "+" .. (GD.SettledN - had) .. " ahead!", T.Good) end
 	end
 end
 
@@ -22483,37 +22492,152 @@ function GD.Oval(cam, pos, r)
 	local h = math.clamp(2 * math.sqrt(a.Y * a.Y + b.Y * b.Y), 8, 700)
 	return Vector2.new(w, h), c, v.Z
 end
--- the guide's own look: the tower's picture framed in the step's colour, its words, and the levels in a badge.
--- A step without a tower (a wave skip, the game speed) has a sign of its own in the frame
+-- ---------- what the card and the signs are made of ----------
+-- a colour as a blade has it: dark, itself, light
+function GD.Shade(col)
+	return ColorSequence.new({ ColorSequenceKeypoint.new(0, col:Lerp(T.Ink, 0.5)), ColorSequenceKeypoint.new(0.45, col), ColorSequenceKeypoint.new(1, col:Lerp(T.White, 0.65)) })
+end
+-- the same from top to bottom, for something solid
+function GD.Solid(col)
+	return ColorSequence.new({ ColorSequenceKeypoint.new(0, col:Lerp(T.White, 0.6)), ColorSequenceKeypoint.new(0.14, col), ColorSequenceKeypoint.new(1, col:Lerp(T.Ink, 0.4)) })
+end
+-- the tower's picture in an eight-sided frame in the step's colour. A step without a tower (a wave skip, the game speed) has a
+-- rune in the frame
 function GD.Tile(parent, st, col, side)
-	local mid, round = Vector2.new(0.5, 0.5), math.floor(side * 0.26)
+	local mid = Vector2.new(0.5, 0.5)
 	local f = U.Frame({ Parent = parent, AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(side, side), BackgroundColor3 = T.White, BackgroundTransparency = 0 })
-	U.Corner(round).Parent = f
-	U.New("UIGradient", { Parent = f, Rotation = 90, Color = ColorSequence.new(col:Lerp(T.Ink, 0.58), col:Lerp(T.Ink, 0.84)) })
-	U.New("UIStroke", { Parent = f, Color = col, Thickness = side >= 30 and 2 or 1.4 })
+	local dark = ColorSequence.new(col:Lerp(T.Ink, 0.62), col:Lerp(T.Ink, 0.88))
+	-- (a rounded one until the pictures are there)
+	local round, grad = U.Corner(math.floor(side * 0.26)), U.New("UIGradient", { Parent = f, Rotation = 90, Color = dark })
+	local line = U.New("UIStroke", { Parent = f, Color = col, Thickness = side >= 30 and 2 or 1.4 })
+	round.Parent = f
+	local old
 	if st.Tower then
-		local pic = App.TowerIcon(f, tostring(st.Tower), side, { ZIndex = 2 })
+		local pic = App.TowerIcon(f, tostring(st.Tower), side - (side >= 30 and 4 or 2), { ZIndex = 2, AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5) })
 		pic.BackgroundTransparency = 1
 		for _, c in ipairs(pic:GetChildren()) do if c:IsA("UIStroke") then c:Destroy() end end   -- the frame is enough
 	elseif st.K == "skip" then
-		local _, set = U.Icon(f, "jump", math.floor(side * 0.62), { AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2 })
+		local set
+		old, set = U.Icon(f, "jump", math.floor(side * 0.62), { AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2 })
 		set(T.White)
 	else
 		local txt = tostring(st.Speed or "?")
-		U.Text({ Parent = f, Text = txt, Font = T.Black, TextSize = math.floor(side * (#txt > 2 and 0.36 or 0.46)), TextColor3 = T.White, TextXAlignment = Enum.TextXAlignment.Center,
+		if #txt > 4 then txt = "»" end   -- (a speed that isn't known is a word: too long for here)
+		old = U.Text({ Parent = f, Text = txt, Font = T.Black, TextSize = math.floor(side * (#txt > 2 and 0.36 or 0.46)), TextColor3 = T.White, TextXAlignment = Enum.TextXAlignment.Center,
 			AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), ZIndex = 2, TextTruncate = Enum.TextTruncate.None })
 	end
+	App.Art.Need(function()
+		if not f.Parent then return end
+		f.BackgroundTransparency = 1
+		round:Destroy()
+		grad:Destroy()
+		line:Destroy()
+		U.New("UIGradient", { Parent = U.Pic(f, "oct", { Name = "Back" }), Rotation = 90, Color = dark })
+		U.Pic(f, side >= 30 and "octl" or "octm", { Name = "Line", ImageColor3 = col, ZIndex = 3 })
+		if old then
+			old:Destroy()
+			U.Pic(f, st.K == "skip" and "i_skip" or "i_speed", { Name = "Rune", AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.72, 0.72), ImageColor3 = col:Lerp(T.White, 0.65), ZIndex = 2 })
+		end
+	end, App.Art2)
 	return f
+end
+-- the ring round that picture: marks that light up with your cash, four blades in the step's colour and four small stars that go
+-- round. R: its radius. What it stands in is a bit more than two and a half times that, for the blades
+function GD.NewRing(parent, R, props)
+	local mid, box = Vector2.new(0.5, 0.5), math.floor(R * 240 / 88 + 0.5)
+	props.Parent, props.Name, props.AnchorPoint, props.Size = parent, "Ring", mid, UDim2.fromOffset(box, box)
+	local t = { F = U.Frame(props), Grads = {} }
+	t.Halo = U.Pic(t.F, "halo", { Name = "Halo", AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1.12, 1.12), ImageTransparency = 0.55, ZIndex = 1 })
+	U.Pic(t.F, "sealS", { Name = "Ring", ZIndex = 2 })
+	-- the lit marks: a half for the first 180 degrees and one for the rest, each let through as far as the light is
+	for i = 1, 2 do
+		local half = U.Frame({ Parent = t.F, Name = "Half", ClipsDescendants = true, Position = UDim2.fromScale(i == 1 and 0.5 or 0, 0), Size = UDim2.fromScale(0.5, 1), ZIndex = 3 })
+		local lit = U.Pic(half, "sealL", { Name = "Lit", Position = UDim2.fromScale(i == 1 and -1 or 0, 0), Size = UDim2.fromScale(2, 1) })
+		t.Grads[i] = U.New("UIGradient", { Parent = lit, Rotation = i == 1 and 0 or 180, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.499, 0), NumberSequenceKeypoint.new(0.501, 1), NumberSequenceKeypoint.new(1, 1) }) })
+		t[i] = lit
+	end
+	t.Blades = U.Pic(t.F, "sealC", { Name = "Blades", ZIndex = 4 })
+	t.Stars = U.Pic(t.F, "sealT", { Name = "Stars", ZIndex = 5 })
+	t.Pic = U.Frame({ Parent = t.F, Name = "Pic", AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(math.floor(R * 1.26), math.floor(R * 1.26)), ZIndex = 6 })
+	t.Side = math.floor(R * 1.26)
+	return t
+end
+function GD.PaintRing(t, col)
+	if t.Col == col then return end
+	t.Col = col
+	t.Halo.ImageColor3, t.Blades.ImageColor3 = col, col:Lerp(T.White, 0.3)
+	t[1].ImageColor3, t[2].ImageColor3 = col:Lerp(T.White, 0.62), col:Lerp(T.White, 0.62)
+end
+-- how many of its marks are lit (0 to 1)
+function GD.FillRing(t, frac)
+	local a = math.floor(math.clamp(frac, 0, 1) * 360 + 0.5)
+	if t.At == a then return end
+	t.At = a
+	U.Tween(t.Grads[1], 0.3, { Rotation = math.min(a, 180) }, Enum.EasingStyle.Quad)
+	U.Tween(t.Grads[2], 0.3, { Rotation = math.max(a, 180) }, Enum.EasingStyle.Quad)
+end
+-- a bar with a blade's tip and a star on it. Returns what it stands in and set(how full, its colour)
+function GD.NewBlade(parent, h, props)
+	props.Parent = parent
+	local f, mid = U.Frame(props), Vector2.new(0.5, 0.5)
+	local _, back = U.Skin(f, "bar", h, { Name = "Track" })
+	Theme.Paint(f, function() back(T.Raised:Lerp(T.Sub, 0.14), 0) end)
+	local fill = U.Skin(f, "bar", h, { Name = "Fill", ZIndex = 1, Size = UDim2.new(0, h * 3, 1, 0) })
+	local g = U.New("UIGradient", { Parent = fill })
+	local star = U.Pic(f, "star", { Name = "Star", AnchorPoint = mid, Size = UDim2.fromOffset(h * 3 + 1, h * 3 + 1), ZIndex = 2 })
+	local col, at
+	return f, function(frac, c)
+		if c and c ~= col then col, g.Color = c, GD.Shade(c) end
+		frac = math.floor(math.clamp(frac, 0, 1) * 200 + 0.5) / 200
+		if at == frac then return end
+		at = frac
+		fill.Visible, star.Visible = frac > 0, frac > 0
+		local x = math.floor((1 - frac) * h * 3)
+		U.Tween(fill, 0.3, { Size = UDim2.new(frac, x, 1, 0) }, Enum.EasingStyle.Quad)
+		U.Tween(star, 0.3, { Position = UDim2.new(frac, x - 1, 0.5, 0) }, Enum.EasingStyle.Quad)
+	end
 end
 -- a colour's own text colour: dark on a light one
 function GD.Ink(col) return (col.R * 0.3 + col.G * 0.59 + col.B * 0.11) > 0.52 and T.Ink or T.White end
+-- the levels in a six-sided tag. The tag lies behind the words and does what they do: its colour is their BackgroundColor3
 function GD.NewBadge(parent, z)
-	local b = U.Text({ Parent = parent, Text = "", Font = T.Black, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = T.Good, BackgroundTransparency = 0, Visible = false, ZIndex = z, TextTruncate = Enum.TextTruncate.None })
-	U.Corner(6).Parent = b
+	local b = U.Text({ Parent = parent, Text = "", Font = T.Bold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = T.Good, Visible = false, ZIndex = z + 1, TextTruncate = Enum.TextTruncate.None })
+	local s = U.Frame({ Parent = parent, Name = "Tag", Visible = false, ZIndex = z })
+	local face, fill = U.Skin(s, "hex", 10)
+	local g = U.New("UIGradient", { Parent = face, Rotation = 90 })
+	fill(T.White, 0)
+	local _, line = U.Skin(s, "hexline", 10, { Name = "Line", ZIndex = 1 })
+	local function tint() g.Color = GD.Solid(b.BackgroundColor3) line(b.BackgroundColor3:Lerp(T.White, 0.6), 0.15) end
+	for _, p in ipairs({ "Position", "Size", "Visible" }) do b:GetPropertyChangedSignal(p):Connect(function() s[p] = b[p] end) end
+	b:GetPropertyChangedSignal("BackgroundColor3"):Connect(tint)
+	tint()
 	return b
 end
--- the two upgrade paths as little bars: full up to where the tower is, half up to where the step takes it
+-- the two upgrade paths as slanted notches: white up to where the tower is, coloured up to where the step takes it
 function GD.NewMeter(parent, z) return { F = U.Frame({ Parent = parent, Visible = false, ZIndex = z }), Pips = {} } end
+function GD.NewPip(parent)
+	local f = U.Frame({ Parent = parent, BackgroundTransparency = 0, Size = UDim2.fromOffset(11, 6) })
+	local pip, plain, fill, line = { F = f }, U.Corner(2), nil, nil
+	plain.Parent = f
+	function pip.Paint(has, col)
+		if pip.Has == has and pip.Col == col then return end
+		pip.Has, pip.Col = has, col
+		if fill then
+			fill.ImageColor3, fill.ImageTransparency = has and T.White or col or T.White, (has or col) and 0 or 1
+			line.ImageColor3, line.ImageTransparency = T.Sub, (has or col) and 1 or 0.45
+		else f.BackgroundColor3, f.BackgroundTransparency = has and T.White or col or T.White, has and 0 or col and 0.1 or 0.86 end
+	end
+	App.Art.Need(function()
+		if not f.Parent then return end
+		plain:Destroy()
+		f.BackgroundTransparency = 1
+		fill, line = U.Pic(f, "pip"), U.Pic(f, "pipo")
+		local has, col = pip.Has, pip.Col
+		pip.Has = nil
+		pip.Paint(has or false, col)
+	end, App.Art2)
+	return pip
+end
 function GD.SetMeter(m, name, goal, now, col)
 	m.F.Visible = goal ~= nil
 	if not goal then return 0 end
@@ -22524,89 +22648,122 @@ function GD.SetMeter(m, name, goal, now, col)
 		if len > 0 then
 			for i = 1, len do
 				n += 1
-				local pip = m.Pips[n]
-				if not pip then
-					pip = U.Frame({ Parent = m.F, BackgroundTransparency = 0, Size = UDim2.fromOffset(7, 5) })
-					U.Corner(2).Parent = pip
-					m.Pips[n] = pip
-				end
-				pip.Position, pip.Visible = UDim2.fromOffset((i - 1) * 9, row * 7), true
-				local has, gets = i <= (now and now[p] or 0), i <= (goal[p] or 0)
-				pip.BackgroundColor3 = has and T.White or gets and col or T.White
-				pip.BackgroundTransparency = has and 0 or gets and 0.1 or 0.86
+				local pip = m.Pips[n] or GD.NewPip(m.F)
+				m.Pips[n] = pip
+				pip.F.Position, pip.F.Visible = UDim2.fromOffset((i - 1) * 11, row * 8), true
+				pip.Paint(i <= (now and now[p] or 0), i <= (goal[p] or 0) and col or nil)
 			end
 			row += 1
-			wide = math.max(wide, len * 9 - 2)
+			wide = math.max(wide, len * 11)
 		end
 	end
-	for i = n + 1, #m.Pips do m.Pips[i].Visible = false end
-	m.F.Size = UDim2.fromOffset(wide, math.max(0, row * 7 - 2))
-	return wide, math.max(0, row * 7 - 2)
+	for i = n + 1, #m.Pips do m.Pips[i].F.Visible = false end
+	m.F.Size = UDim2.fromOffset(wide, math.max(0, row * 8 - 2))
+	return wide, math.max(0, row * 8 - 2)
 end
--- the sign over the spot. It grows with its words, so nothing is cut off
+-- the sign over the spot: the ring with the picture, and a board behind it that grows with its words, so nothing is cut off.
+-- N.W and N.H: its size with the ring (whose blades stick out N.Up above and below the board)
 function GD.NewSign(parent)
-	local f = U.Frame({ Parent = parent, Name = "Sign", AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Card, BackgroundTransparency = 0.03, Size = UDim2.fromOffset(200, 58), ZIndex = 5 })
-	U.Corner(14).Parent = f
-	local N = { F = f, W = 200, H = 58 }
+	local mid = Vector2.new(0.5, 0.5)
+	local f = U.Frame({ Parent = parent, Name = "Sign", AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(240, 60), ZIndex = 5 })
+	local N = { F = f, W = 240, H = 60, Up = 16 }
 	N.Scale = U.New("UIScale", { Parent = f, Scale = 1 })
-	N.Stroke = U.New("UIStroke", { Parent = f, Thickness = 1.6, Color = T.Good })
-	N.StrokeG = U.New("UIGradient", { Parent = N.Stroke, Rotation = 12, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.45, 0.2), NumberSequenceKeypoint.new(1, 0.7) }) })
+	local b = U.Frame({ Parent = f, Name = "Board", Position = UDim2.fromOffset(40, 0), Size = UDim2.new(1, -40, 1, 0), ZIndex = 1 })
+	-- its shadow and its light
+	for i, x in ipairs({ { "Shadow", Color3.new(0, 0, 0), 0.45, 7 }, { "Light", T.Good, 0.55, 0 } }) do
+		local g = U.New("ImageLabel", { Parent = b, Name = x[1], BackgroundTransparency = 1, BorderSizePixel = 0, Image = "", ImageColor3 = x[2], ImageTransparency = x[3], AnchorPoint = mid, Position = UDim2.new(0.5, 0, 0.5, x[4]), Size = UDim2.new(1, 30, 1, 30), ZIndex = i })
+		g:SetAttribute("WsprFixed", true)
+		App.Art.Need(function() U.Slice(g, "glow", 10) end)
+		N[x[1]] = g
+	end
+	local body, paint = U.Skin(b, "sign", 16, { Name = "Body", ZIndex = 3 })
+	paint(T.White, 0.02)
+	N.BodyG = U.New("UIGradient", { Parent = body, Rotation = 90 })
 	-- the step's colour, running out to the right
-	N.Wash = U.Frame({ Parent = f, BackgroundTransparency = 0, Size = UDim2.fromScale(1, 1), ZIndex = 5 })
-	U.Corner(14).Parent = N.Wash
-	U.New("UIGradient", { Parent = N.Wash, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.62), NumberSequenceKeypoint.new(0.5, 0.94), NumberSequenceKeypoint.new(1, 1) }) })
+	local wash
+	wash, N.Wash = U.Skin(b, "sign", 16, { Name = "Wash", ZIndex = 4 })
+	U.New("UIGradient", { Parent = wash, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.62), NumberSequenceKeypoint.new(0.55, 0.94), NumberSequenceKeypoint.new(1, 1) }) })
+	-- a glint that runs over it when you can do the step
+	N.Glint = U.Skin(b, "sign", 16, { Name = "Glint", ZIndex = 5, Visible = false })
+	N.GlintG = U.New("UIGradient", { Parent = N.Glint, Rotation = 20, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.44, 1), NumberSequenceKeypoint.new(0.46, 0.88), NumberSequenceKeypoint.new(0.54, 0.88), NumberSequenceKeypoint.new(0.56, 1), NumberSequenceKeypoint.new(1, 1) }) })
+	-- the edge: light runs round it
+	local edge
+	edge, N.Edge = U.Skin(b, "signline", 16, { Name = "Edge", ZIndex = 6 })
+	N.EdgeG = U.New("UIGradient", { Parent = edge, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.45, 0.2), NumberSequenceKeypoint.new(1, 0.62) }) })
+	U.Frame({ Parent = b, Name = "Hair", BackgroundColor3 = T.Sub, BackgroundTransparency = 0.72, Position = UDim2.fromOffset(34, 4), Size = UDim2.new(1, -54, 0, 1), ZIndex = 6 })
+	for _, x in ipairs({ { 7, 0, 7, 24 }, { 4, 1, -4, 15 } }) do
+		U.Pic(b, "thorn", { Name = "Thorn", AnchorPoint = mid, Position = UDim2.new(1, -x[1], x[2], x[3]), Size = UDim2.fromOffset(x[4], x[4]), Rotation = x[2] == 0 and 45 or -45, ZIndex = 7 })
+	end
 	-- the point it stands on
-	N.Tip = U.Frame({ Parent = f, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 0, Position = UDim2.fromScale(0.5, 1), Rotation = 45, Size = UDim2.fromOffset(9, 9), ZIndex = 7 })
-	U.Corner(2).Parent = N.Tip
-	N.Gem = U.Frame({ Parent = f, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 29, 0.5, 0), Size = UDim2.fromOffset(38, 38), ZIndex = 6 })
-	N.GemS = U.New("UIScale", { Parent = N.Gem, Scale = 1 })
-	N.Kick = U.Text({ Parent = f, Text = "", RichText = true, Font = T.Black, TextSize = 10, Position = UDim2.fromOffset(56, 8), Size = UDim2.new(1, -70, 0, 12), ZIndex = 6, TextTruncate = Enum.TextTruncate.None })
-	N.Cost = U.Text({ Parent = f, Text = "", Font = T.Bold, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 43), Size = UDim2.fromOffset(40, 12), ZIndex = 6, TextTruncate = Enum.TextTruncate.None })
-	N.Title = U.Text({ Parent = f, Text = "", Font = T.Black, TextSize = 15, TextColor3 = T.Text, Position = UDim2.fromOffset(56, 21), Size = UDim2.fromOffset(100, 20), ZIndex = 6, TextTruncate = Enum.TextTruncate.None })
-	N.Badge = GD.NewBadge(f, 6)
+	N.Tip = U.Frame({ Parent = f, Name = "Tip", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 1), Size = UDim2.fromOffset(18, 13), ZIndex = 2 })
+	local dot = U.Frame({ Parent = N.Tip, AnchorPoint = mid, BackgroundTransparency = 0, Position = UDim2.fromScale(0.5, 0), Rotation = 45, Size = UDim2.fromOffset(9, 9) })
+	local tip = U.Pic(N.Tip, "tip", { Name = "Point" })
+	App.Art.Need(function()
+		dot:Destroy()
+		N.Col, N.Sig = nil, nil   -- painted again for the pictures
+	end, App.Art2)
+	N.Ring = GD.NewRing(f, 37, { Position = UDim2.new(0, 46, 0.5, 0), ZIndex = 3 })
+	N.Gem = N.Ring.Pic
+	N.GemS = U.New("UIScale", { Parent = N.Ring.F, Scale = 1 })
+	N.Kick = U.Text({ Parent = f, Text = "", RichText = true, Font = T.Bold, TextSize = 11, Position = UDim2.fromOffset(92, 8), Size = UDim2.new(1, -114, 0, 14), ZIndex = 4, TextTruncate = Enum.TextTruncate.None })
+	N.Title = U.Text({ Parent = f, Text = "", Font = T.Font, TextSize = 17, TextColor3 = T.Text, Position = UDim2.fromOffset(92, 22), Size = UDim2.fromOffset(100, 22), ZIndex = 4, TextTruncate = Enum.TextTruncate.None })
+	N.Badge = GD.NewBadge(f, 4)
 	-- how close you are to paying for it
-	N.Track = U.Frame({ Parent = f, BackgroundColor3 = T.White, BackgroundTransparency = 0.88, Position = UDim2.fromOffset(56, 47), Size = UDim2.new(1, -70, 0, 4), ZIndex = 6 })
-	U.Corner(UDim.new(1, 0)).Parent = N.Track
-	N.Fill = U.Frame({ Parent = N.Track, BackgroundTransparency = 0, Size = UDim2.fromScale(0, 1), ZIndex = 6 })
-	U.Corner(UDim.new(1, 0)).Parent = N.Fill
+	N.Track, N.Fill = GD.NewBlade(f, 6, { Name = "Cash", Position = UDim2.fromOffset(92, 47), Size = UDim2.fromOffset(100, 6), ZIndex = 4 })
+	N.Cost = U.Text({ Parent = f, Text = "", Font = T.Bold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -20, 0, 43), Size = UDim2.fromOffset(40, 14), ZIndex = 4, TextTruncate = Enum.TextTruncate.None })
+	function N.Paint(col)
+		if N.Col == col and N.Ink == T.Ink then return end
+		N.Col, N.Ink = col, T.Ink
+		N.BodyG.Color = ColorSequence.new(T.GlassTop:Lerp(T.Card, 0.3), T.GlassBottom)
+		N.Wash(col, 0)
+		N.Edge(App.Art2.On and T.White or col, 0)
+		N.EdgeG.Color = ColorSequence.new(col, col:Lerp(T.White, 0.6))
+		N.Light.ImageColor3, tip.ImageColor3, dot.BackgroundColor3 = col, col:Lerp(T.White, 0.15), col:Lerp(T.White, 0.25)
+		N.Kick.TextColor3 = col:Lerp(T.White, 0.55)
+		GD.PaintRing(N.Ring, col)
+	end
 	return N
 end
 -- d: the step, its number, words, badge, levels (Goal, Now), colour, and whether its wave, cash and Wspr itself are ready
 function GD.SetSign(N, d)
 	local st, col = d.St, d.Col
-	if d.Cost then U.Tween(N.Fill, 0.3, { Size = UDim2.fromScale(d.Frac, 1), BackgroundColor3 = d.Frac >= 1 and T.Good or T.Warn }, Enum.EasingStyle.Quad) end
-	local cost = d.Cost and "$" .. U.Short(math.ceil(d.Cost)) or ""
-	local sig = table.concat({ d.I, d.Words, d.Badge or "", d.Now and GD.LvText(d.Now) or "", tostring(d.WaveOk), tostring(d.Auto), cost, tostring(d.Frac >= 1) }, "|")
+	local short = d.Cost and d.Frac < 1
+	-- what you have changes all the time: the room for it is as wide as for the whole price, so the sign stays the same size
+	local price = d.Cost and "$" .. U.Short(math.ceil(d.Cost)) or ""
+	if d.Cost then N.Fill(d.Frac, short and T.Warn or col) end
+	GD.FillRing(N.Ring, d.Cost and d.Frac or 1)
+	local cost = short and "$" .. U.Short(math.floor(d.Cash or 0)) .. " / " .. price or price
+	if N.Cost.Text ~= cost then N.Cost.Text = cost end
+	local sig = table.concat({ d.I, d.Words, d.Badge or "", d.Now and GD.LvText(d.Now) or "", tostring(d.WaveOk), tostring(d.Auto), price, tostring(short), T.Hex(col), T.Hex(T.Ink) }, "|")
 	if N.Sig == sig then return end
 	N.Sig = sig
-	if N.GemOf ~= st then
-		N.GemOf = st
-		for _, c in ipairs(N.Gem:GetChildren()) do if c ~= N.GemS then c:Destroy() end end
-		GD.Tile(N.Gem, st, col, 38)
+	N.Paint(col)
+	if N.GemOf ~= st or N.GemCol ~= col then
+		N.GemOf, N.GemCol = st, col
+		for _, c in ipairs(N.Gem:GetChildren()) do c:Destroy() end
+		GD.Tile(N.Gem, st, col, N.Ring.Side)
 	end
-	N.Stroke.Color, N.Wash.BackgroundColor3, N.Tip.BackgroundColor3 = col, col, col:Lerp(T.White, 0.25)
 	local kick, plain = "STEP " .. d.I, "STEP " .. d.I
 	if st.Wave and not st.Start then
 		plain ..= "  ·  WAVE " .. st.Wave
 		kick ..= "  ·  " .. (d.WaveOk and "" or '<font color="' .. T.Hex(T.Warn) .. '">') .. "WAVE " .. st.Wave .. (d.WaveOk and "" or "</font>")
 	end
 	if d.Auto then plain ..= "  ·  AUTO" kick ..= '  ·  <font color="' .. T.Hex(T.White) .. '">AUTO</font>' end
-	N.Kick.Text, N.Kick.TextColor3 = kick, col:Lerp(T.White, 0.2)
-	N.Cost.Text, N.Cost.TextColor3 = cost, d.Frac >= 1 and T.Good or T.Warn
+	N.Kick.Text = kick
+	N.Cost.TextColor3 = (short and T.Warn or col):Lerp(T.White, 0.5)
 	N.Title.Text = d.Words
-	local x = 56 + math.ceil(U.TextWidth(d.Words, 15, T.Black)) + 2
-	N.Title.Size = UDim2.fromOffset(x - 56, 20)
+	local x, y = 92 + math.ceil(U.TextWidth(d.Words, 17, T.Font)) + 2, d.Cost and 22 or 25
+	N.Title.Position, N.Title.Size = UDim2.fromOffset(92, y), UDim2.fromOffset(x - 92, 22)
 	N.Badge.Visible = d.Badge ~= nil
 	if d.Badge then
-		local w = math.ceil(U.TextWidth(d.Badge, 13, T.Black)) + 14
+		local w = math.ceil(U.TextWidth(d.Badge, 13, T.Bold)) + 22
 		N.Badge.Text, N.Badge.BackgroundColor3, N.Badge.TextColor3 = d.Badge, col, GD.Ink(col)
-		N.Badge.Position, N.Badge.Size = UDim2.fromOffset(x + 6, 22), UDim2.fromOffset(w, 19)
-		x += 6 + w
+		N.Badge.Position, N.Badge.Size = UDim2.fromOffset(x + 7, y + 1), UDim2.fromOffset(w, 20)
+		x += 7 + w
 	end
-	N.W = math.ceil(math.max(x, 56 + U.TextWidth(plain, 10, T.Black)) + 14)
-	N.H = d.Cost and 60 or 50
-	local cw = math.ceil(U.TextWidth(cost, 10, T.Bold)) + 2
-	N.Track.Visible, N.Track.Size, N.Cost.Size = d.Cost ~= nil, UDim2.new(1, -70 - cw - 8, 0, 4), UDim2.fromOffset(cw, 12)
+	local cw = math.ceil(U.TextWidth(short and price .. " / " .. price or price, 11, T.Bold)) + 4
+	N.W = math.ceil(math.max(x, 92 + U.TextWidth(plain, 11, T.Bold) + 8, d.Cost and 92 + cw + 90 or 0) + 22)
+	N.Track.Visible, N.Track.Size, N.Cost.Size = d.Cost ~= nil, UDim2.fromOffset(N.W - 92 - cw - 34, 6), UDim2.fromOffset(cw, 14)
 	N.F.Size = UDim2.fromOffset(N.W, N.H)
 end
 -- the pattern on the ground (App.Planner.W draws it, see PUT.seal): a dark ring with thorns, bright arcs that light up
@@ -23235,20 +23392,24 @@ function GD.NewMarker(parent)
 	U.Corner(2).Parent = M.Spark
 	M.Sign = GD.NewSign(M.Root)
 	M.Ground = { M.Beam, M.Sign.Tip, M.Spark }   -- what only shows with the spot on screen
-	M.Arrow = U.Frame({ Parent = M.Root, AnchorPoint = mid, BackgroundColor3 = T.Good, BackgroundTransparency = 0.1, Size = UDim2.fromOffset(38, 38), Visible = false, ZIndex = 6 })
-	U.Corner(UDim.new(1, 0)).Parent = M.Arrow
-	U.New("UIStroke", { Parent = M.Arrow, Thickness = 2, Color = T.White, Transparency = 0.5 })
-	M.Chev = U.Frame({ Parent = M.Arrow, AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(14, 14), ZIndex = 7 })
+	-- off the screen: a ring with a blade that points the way (a round button with an arrow until the pictures are there)
+	M.Arrow = U.Frame({ Parent = M.Root, Name = "Pointer", AnchorPoint = mid, Size = UDim2.fromOffset(90, 50), Visible = false, ZIndex = 6 })
+	M.Plain = U.Frame({ Parent = M.Arrow, AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = T.Good, BackgroundTransparency = 0.1, Size = UDim2.fromOffset(36, 36) })
+	U.Corner(UDim.new(1, 0)).Parent = M.Plain
+	U.New("UIStroke", { Parent = M.Plain, Thickness = 2, Color = T.White, Transparency = 0.5 })
 	for _, rot in ipairs({ 45, -45 }) do
-		U.Frame({ Parent = M.Chev, AnchorPoint = Vector2.new(1, 0.5), BackgroundColor3 = T.White, BackgroundTransparency = 0, Position = UDim2.new(1, -1, 0.5, rot > 0 and -3 or 3),
-			Size = UDim2.fromOffset(10, 3), Rotation = rot, ZIndex = 7 })
+		U.Frame({ Parent = M.Plain, AnchorPoint = Vector2.new(1, 0.5), BackgroundColor3 = T.White, BackgroundTransparency = 0, Position = UDim2.new(0.5, 6, 0.5, rot > 0 and -3 or 3), Size = UDim2.fromOffset(10, 3), Rotation = rot })
 	end
+	M.Back = U.Pic(M.Arrow, "ptrS", { Name = "Back", AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(76 / 216, 76 / 120), ZIndex = 1 })
+	M.Blade = U.Pic(M.Arrow, "ptrC", { Name = "Blade", ZIndex = 2 })
+	M.Star = U.Pic(M.Arrow, "star", { Name = "Star", AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(16, 16), ZIndex = 3 })
+	App.Art.Need(function() M.Plain:Destroy() end, App.Art2)
 	return M
 end
 function GD.PaintMarker(M, col)
 	if M.Col == col then return end
 	M.Col = col
-	M.Arrow.BackgroundColor3 = col
+	M.Plain.BackgroundColor3, M.Blade.ImageColor3 = col, col:Lerp(T.White, 0.25)
 	M.Spark.BackgroundColor3 = col:Lerp(T.White, 0.7)
 end
 -- how big a pin is from where you look: its full size up to GD.FULL studs away, then smaller like everything else on the map
@@ -23280,15 +23441,16 @@ function GD.PlaceMarker(M, cam, pos, r, t, up, boxes)
 	local far = GD.FarSize(pos)
 	local k = ((vp.X < 900 or vp.Y < 500) and 0.8 or 1) * (onScreen and far or math.max(far, 0.75))
 	if N.Scale.Scale ~= k then N.Scale.Scale = k end
-	local w, h = N.W * k, N.H * k
+	-- (the blades of its ring stick out above and below it)
+	local w, h, out = N.W * k, N.H * k, N.Up * k
 	if not onScreen then
 		local mid = vp / 2
 		local d, at = c - mid, nil
-		if under then at = Vector2.new(c.X, math.clamp(c.Y, 34, vp.Y - 34))
+		if under then at = Vector2.new(c.X, math.clamp(c.Y, 50, vp.Y - 50))
 		else
 			if z and z <= 0 then d = d * -1 end
 			if d.Magnitude < 1 then d = Vector2.new(0, 1) end
-			at = mid + d * math.min((mid.X - 34) / math.max(math.abs(d.X), 1e-3), (mid.Y - 34) / math.max(math.abs(d.Y), 1e-3))
+			at = mid + d * math.min((mid.X - 50) / math.max(math.abs(d.X), 1e-3), (mid.Y - 50) / math.max(math.abs(d.Y), 1e-3))
 		end
 		-- never under the card either: beside it, on the side with more room
 		local x1, x2
@@ -23296,19 +23458,32 @@ function GD.PlaceMarker(M, cam, pos, r, t, up, boxes)
 		local side = math.abs(at.X - mid.X) / mid.X >= math.abs(at.Y - mid.Y) / mid.Y
 		for _, b in ipairs(boxes) do
 			if at.X > b[1] - 24 and at.X < b[3] + 24 and at.Y > b[2] - 24 and at.Y < b[4] + 24 then
-				at, side = Vector2.new(x1 > vp.X - x2 and x1 - 28 or x2 + 28, at.Y), true
+				at, side = Vector2.new(x1 > vp.X - x2 and x1 - 42 or x2 + 42, at.Y), true
 				if under then d = c - at end
 				break
 			end
 		end
 		M.Arrow.Position = UDim2.fromOffset(at.X, at.Y)
 		M.Arrow.Rotation = math.deg(math.atan2(d.Y, d.X))
-		M.Arrow.Size = UDim2.fromOffset(38 + math.sin(t * 5) * 3, 38 + math.sin(t * 5) * 3)
+		local beat = 1 + math.sin(t * 5) * 0.06
+		M.Arrow.Size = UDim2.fromOffset(90 * beat, 50 * beat)
 		-- the sign, on the inside of the arrow
 		local x, y = at.X, at.Y + h / 2
 		if side then x = at.X > mid.X and at.X - 30 - w / 2 or at.X + 30 + w / 2
-		else y = at.Y > mid.Y and at.Y - 30 or at.Y + 30 + h end
-		N.F.Position = UDim2.fromOffset(math.floor(math.clamp(x, w / 2 + 8, math.max(w / 2 + 8, vp.X - w / 2 - 8))), math.floor(math.clamp(y, h + 8, vp.Y - 8)))
+		else y = at.Y > mid.Y and at.Y - 30 - out or at.Y + 30 + h + out end
+		-- in the window, and not under the card: beside the arrow then, or beside the card
+		local function put(px, py)
+			x, y = math.clamp(px, w / 2 + 8, math.max(w / 2 + 8, vp.X - w / 2 - 8)), math.clamp(py, h + out + 6, math.max(h + out + 6, vp.Y - out - 6))
+			for _, b in ipairs(boxes) do if x + w / 2 > b[1] - 6 and x - w / 2 < b[3] + 6 and y + out > b[2] - 4 and y - h - out < b[4] + 4 then return false end end
+			return true
+		end
+		if not put(x, y) then
+			local left = at.X > mid.X
+			if not put(left and at.X - 34 - w / 2 or at.X + 34 + w / 2, at.Y + h / 2) and x1 then
+				put(x1 > vp.X - x2 and x1 - 12 - w / 2 or x2 + 12 + w / 2, at.Y + h / 2)
+			end
+		end
+		N.F.Position = UDim2.fromOffset(math.floor(x), math.floor(y))
 		return
 	end
 	M.Beam.Position = UDim2.fromOffset(c.X, c.Y)
@@ -23316,10 +23491,10 @@ function GD.PlaceMarker(M, cam, pos, r, t, up, boxes)
 	M.Box[1], M.Box[2], M.Box[3], M.Box[4] = c.X - size.X * big, c.Y - size.Y * big, c.X + size.X * big, c.Y + size.Y * big
 	-- the sign: on the light, inside the screen and beside the card
 	local top = cam:WorldToViewportPoint(pos + Vector3.new(0, up or 6, 0))
-	local y = math.floor(math.max(math.min(top.Y, c.Y - 44 * far), h + 8))
+	local y = math.floor(math.max(math.min(top.Y, c.Y - 44 * far), h + out + 6))
 	local x = math.clamp(c.X, w / 2 + 8, math.max(w / 2 + 8, vp.X - w / 2 - 8))
 	for _, b in ipairs(boxes) do
-		if x + w / 2 > b[1] - 8 and x - w / 2 < b[3] + 8 and y > b[2] - 4 and y - h < b[4] + 4 then
+		if x + w / 2 > b[1] - 8 and x - w / 2 < b[3] + 8 and y + out > b[2] - 4 and y - h - out < b[4] + 4 then
 			x = c.X < (b[1] + b[3]) / 2 and math.min(x, b[1] - 10 - w / 2) or math.max(x, b[3] + 10 + w / 2)
 		end
 	end
@@ -23332,32 +23507,165 @@ function GD.PlaceMarker(M, cam, pos, r, t, up, boxes)
 	M.Spark.Position = UDim2.fromOffset(c.X, c.Y - tall * go)
 	M.Spark.BackgroundTransparency = go == 0 and 1 or math.abs(go * 2 - 1) ^ 2
 end
+-- the faint rune circle in the card's glass. It turns like the one in the window, and goes with the same switch
+function GD.CardRune(C, parent)
+	if not Cfg.RuneCircle or App.Art.Off then return end
+	local ok, f = pcall(Instance.new, "CanvasGroup")
+	if not ok then return end
+	local R = 159   -- the picture's half: the circle itself is 124
+	f.Name, f.BackgroundTransparency, f.BorderSizePixel, f.ZIndex = "Rune", 1, 0, 2
+	f.Position, f.Size = UDim2.fromOffset(GD.CARD_W - 52 - R, 8), UDim2.fromOffset(44 + R, 297)
+	f.Parent = parent
+	Theme.Bind(f, "BackgroundColor3", function() return T.AccentHi end)
+	C.Rune = {}
+	for i = 1, 2 do
+		local o = U.New("ImageLabel", { Parent = f, Name = i == 1 and "Ring" or "Core", BackgroundTransparency = 1, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(R, 138), Size = UDim2.fromOffset(R * 2, R * 2),
+			ImageRectOffset = Vector2.new((i - 1) * 512, 0), ImageRectSize = Vector2.new(512, 512), ImageTransparency = 0.9, Rotation = 9, ZIndex = i })
+		Theme.Bind(o, "ImageColor3", function() return i == 1 and T.AccentHi:Lerp(T.White, 0.35) or T.AccentHi end)
+		App.Art.Need(function() o.Image = App.Art.circle end)
+		C.Rune[i] = o
+	end
+end
+-- how far the guide is: a line that fills with light, small arrows that move along it and a star at its end
+function GD.CardLine(C, w)
+	local mid = Vector2.new(0.5, 0.5)
+	local f = U.Frame({ Parent = C.Top, Name = "Line", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(22, 72), Size = UDim2.fromOffset(w, 12), ZIndex = 1 })
+	local track = U.Frame({ Parent = f, AnchorPoint = Vector2.new(0, 0.5), BackgroundTransparency = 0, Position = UDim2.fromScale(0, 0.5), Size = UDim2.new(1, 0, 0, 3), ZIndex = 1 })
+	U.Corner(UDim.new(1, 0)).Parent = track
+	local ticks = {}
+	for i = 1, 7 do ticks[i] = U.Pic(f, "dia", { Name = "Tick", AnchorPoint = mid, Position = UDim2.fromScale(i / 8, 0.5), Size = UDim2.fromOffset(9, 9), ZIndex = 4 }) end
+	C.Prog = U.Frame({ Parent = f, AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = T.White, BackgroundTransparency = 0, Position = UDim2.fromScale(0, 0.5), Size = UDim2.new(0, 0, 0, 4), ZIndex = 2 })
+	U.Corner(UDim.new(1, 0)).Parent = C.Prog
+	local g = U.New("UIGradient", { Parent = C.Prog })
+	local run = U.Frame({ Parent = f, Name = "Arrows", ClipsDescendants = true, Size = UDim2.fromScale(0, 1), ZIndex = 3 })
+	C.Arrows = U.New("ImageLabel", { Parent = run, BackgroundTransparency = 1, BorderSizePixel = 0, ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.fromOffset(17, 10), Position = UDim2.fromOffset(-17, 1), Size = UDim2.fromOffset(w + 17, 10), ImageTransparency = 0.35 })
+	App.Art.Need(function() C.Arrows.Image = App.Art2.chev end, App.Art2)
+	local shine = U.Pic(f, "halo", { Name = "Shine", AnchorPoint = mid, Size = UDim2.fromOffset(30, 30), ImageTransparency = 0.25, ZIndex = 4 })
+	local star = U.Pic(f, "star", { Name = "Star", AnchorPoint = mid, Size = UDim2.fromOffset(20, 20), ZIndex = 5 })
+	local at = 0
+	local function paint()
+		track.BackgroundColor3, g.Color = T.Raised:Lerp(T.Sub, 0.12), GD.Shade(T.Accent)
+		C.Arrows.ImageColor3, shine.ImageColor3 = T.AccentHi:Lerp(T.White, 0.4), T.Accent
+		for i, o in ipairs(ticks) do
+			local on = i / 8 <= at
+			o.ImageColor3, o.ImageTransparency = on and T.AccentHi:Lerp(T.White, 0.3) or T.Sub, on and 0 or 0.45
+		end
+	end
+	Theme.Paint(f, paint)
+	function C.SetProg(frac)
+		frac = math.clamp(frac, 0, 1)
+		at = frac
+		paint()
+		U.Tween(C.Prog, 0.45, { Size = UDim2.new(frac, 0, 0, 4) })
+		U.Tween(run, 0.45, { Size = UDim2.fromScale(frac, 1) })
+		for _, o in ipairs({ star, shine }) do U.Tween(o, 0.45, { Position = UDim2.fromScale(frac, 0.5) }) end
+	end
+end
 -- the step's words on the guide's card, with the levels beside them (or under them, when the words need the room)
 function GD.CardStep(C, st, d)
 	local sig = table.concat({ d.I, d.Words, d.Badge or "", d.Now and GD.LvText(d.Now) or "" }, "|")
 	if C.StepSig == sig then return end
 	C.StepSig = sig
-	local col, room = d.Col, 248
-	local bw = d.Badge and math.ceil(U.TextWidth(d.Badge, 13, T.Black)) + 12 or 0
-	local function wide(z) return math.ceil(U.TextWidth(d.Words, z, T.Black)) + 2 end
-	local z, beside = 18, true
-	while z > 13 and wide(z) + (bw > 0 and bw + 5 or 0) > room do z -= 1 end
-	if wide(z) + (bw > 0 and bw + 5 or 0) > room then
-		z, beside = 18, false
+	local col, room, x = d.Col, GD.CARD_W - 128, 114
+	local bw = d.Badge and math.ceil(U.TextWidth(d.Badge, 13, T.Bold)) + 20 or 0
+	local function wide(z) return math.ceil(U.TextWidth(d.Words, z, T.Font)) + 2 end
+	local z, beside = 17, true
+	while z > 13 and wide(z) + (bw > 0 and bw + 7 or 0) > room do z -= 1 end
+	if wide(z) + (bw > 0 and bw + 7 or 0) > room then
+		z, beside = 17, false
 		while z > 12 and wide(z) > room do z -= 1 end
 	end
 	local two = wide(z) > room   -- a very long name: two lines
 	C.Title.Text, C.Title.TextSize, C.Title.TextWrapped = d.Words, z, two
-	C.Title.Position, C.Title.Size = UDim2.fromOffset(88, two and 24 or 27), UDim2.fromOffset(beside and wide(z) or room, two and 28 or 22)
+	C.Title.Position, C.Title.Size = UDim2.fromOffset(x, two and 37 or 43), UDim2.fromOffset(beside and wide(z) or room, two and 29 or 22)
 	local under = d.Badge ~= nil and not beside
 	C.Badge.Visible = d.Badge ~= nil
 	if d.Badge then
 		C.Badge.Text, C.Badge.BackgroundColor3, C.Badge.TextColor3 = d.Badge, col, GD.Ink(col)
-		C.Badge.Position, C.Badge.Size = under and UDim2.fromOffset(88, 54) or UDim2.fromOffset(88 + wide(z) + 3, 28), UDim2.fromOffset(bw, 20)
+		C.Badge.Position, C.Badge.Size = under and UDim2.fromOffset(x, 66) or UDim2.fromOffset(x + wide(z) + 7, 44), UDim2.fromOffset(bw, 20)
 	end
-	C.Detail.Position, C.Detail.Size = UDim2.fromOffset(under and 88 + bw + 8 or 88, 51), UDim2.new(1, under and -108 - bw or -100, 0, 26)
-	local mw, mh = GD.SetMeter(C.Meter, st.Tower, d.Goal, d.Now, col)
-	C.Meter.F.Position = UDim2.fromOffset(330 - mw, 15 - math.floor((mh or 0) / 2))
+	C.Detail.Position, C.Detail.Size = UDim2.fromOffset(under and x + bw + 7 or x, under and 63 or 66), UDim2.fromOffset(room - (under and bw + 7 or 0), 43)
+	C.Meter.W, C.Meter.H = GD.SetMeter(C.Meter, st.Tower, d.Goal, d.Now, col)
+	GD.PutMeter(C)
+end
+-- (folded up, the two buttons are in the corner beside it)
+function GD.PutMeter(C) C.Meter.F.Position = UDim2.fromOffset(GD.CARD_W - (C.Small and 78 or 20) - (C.Meter.W or 0), 29 - math.floor((C.Meter.H or 0) / 2)) end
+-- what's coming, on the card
+function GD.SetNext(C, i, s, last)
+	local row = C.Next[i]
+	row.Pic.Visible, row.Side.Visible, row.Text.Visible, row.Tag.Visible = s ~= nil, s ~= nil, s ~= nil or last ~= nil, false
+	if not s then
+		row.Text.Text, row.Text.TextSize = last or "", 13
+		row.Text.Position, row.Text.Size = UDim2.fromOffset(18, row.Y), UDim2.new(1, -36, 0, 22)
+		return
+	end
+	local _, col = GD.Kind(s.Aim ~= nil and "aim" or s.K)
+	if row.St ~= s or row.Col ~= col then
+		row.St, row.Col = s, col
+		for _, c in ipairs(row.Pic:GetChildren()) do c:Destroy() end
+		GD.Tile(row.Pic, s, col, 21)
+	end
+	local words, tag = GD.Words(s)
+	local missing = s.K == "place" and not App.IsEquipped(s.Tower)
+	local side = missing and "not equipped" or s.Wave and not s.Start and s.K ~= "skip" and "wave " .. s.Wave or ""
+	row.Side.Text, row.Side.TextColor3 = side, missing and T.Warn or T.Muted
+	local tw = 0
+	if tag then
+		row.Tag.Visible, row.Tag.Text, row.Tag.TextColor3 = true, tag, col
+		tw = row.Tag.Size.X.Offset + 7
+	end
+	-- the words take what's left: smaller letters before anything is cut off
+	local room = GD.CARD_W - 68 - tw - (side ~= "" and math.ceil(U.TextWidth(side, 12, T.Regular)) + 10 or 0)
+	local z = 13
+	while z > 9 and U.TextWidth(words, z, T.Font) > room do z -= 1 end
+	local w = math.min(math.ceil(U.TextWidth(words, z, T.Font)) + 4, room)
+	row.Text.Text, row.Text.TextSize = words, z
+	row.Text.Position, row.Text.Size = UDim2.fromOffset(52, row.Y), UDim2.fromOffset(w, 22)
+	row.Tag.Position = UDim2.fromOffset(52 + w + 7, row.Y + 2)
+end
+-- the bar with your cash: it fills up yellow with a pointed front, and is green once you have enough
+function GD.NewCash(parent, w, h, props)
+	props.Parent, props.Size = parent, UDim2.fromOffset(w, h)
+	local f = U.Frame(props)
+	local B, mid = { F = f }, Vector2.new(0.5, 0.5)
+	local _, back = U.Skin(f, "cut", 7)
+	local fill, tint = U.Skin(f, "cut", 7, { Name = "Fill", ZIndex = 1 })
+	local cut = U.New("UIGradient", { Parent = fill, Offset = Vector2.new(-0.5, 0), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.499, 0), NumberSequenceKeypoint.new(0.501, 1), NumberSequenceKeypoint.new(1, 1) }) })
+	local head = U.Frame({ Parent = f, Name = "Front", Position = UDim2.fromOffset(0, 1), Size = UDim2.fromOffset(12, h - 2), ZIndex = 2 })
+	local front, line = U.Pic(head, "front", { Size = UDim2.new(0, 10, 1, 0) }), U.Pic(head, "frontL", { Size = UDim2.new(0, 12, 1, 0), ZIndex = 1 })
+	-- a band of light that runs over it when you can do the step
+	B.Glint = U.Skin(f, "cut", 7, { Name = "Glint", ZIndex = 3, Visible = false })
+	B.GlintG = U.New("UIGradient", { Parent = B.Glint, Rotation = 20, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.42, 1), NumberSequenceKeypoint.new(0.5, 0.72), NumberSequenceKeypoint.new(0.58, 1), NumberSequenceKeypoint.new(1, 1) }) })
+	local _, edge = U.Skin(f, "line", 7, { Name = "Line", ZIndex = 4 })
+	B.Text = U.Text({ Parent = f, Text = "", Font = T.Font, TextSize = 13, TextColor3 = T.White, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 6, TextTruncate = Enum.TextTruncate.None })
+	local rim = U.New("UIStroke", { Parent = B.Text, Color = T.Ink, Thickness = 1.5, Transparency = 1 })
+	local star = U.Pic(f, "star", { Name = "Star", AnchorPoint = mid, Size = UDim2.fromOffset(16, 16), Visible = false, ZIndex = 6 })
+	-- how full (nil: it costs nothing), the words
+	function B.Set(frac, words)
+		if B.Text.Text ~= words then B.Text.Text = words end
+		frac = frac and math.floor(math.clamp(frac, 0, 1) * 200 + 0.5) / 200
+		local ready = frac ~= nil and frac >= 1
+		local look = table.concat({ tostring(frac), words, T.Hex(T.Raised), T.Hex(T.Ink) }, "|")
+		if B.Look == look then return end
+		B.Look = look
+		local col = ready and T.Good or T.Warn
+		back(T.Raised, 0)
+		fill.Visible = frac ~= nil and frac > 0
+		tint(col:Lerp(T.Ink, 0.5), 0.12)
+		front.ImageColor3, front.ImageTransparency, line.ImageColor3 = col:Lerp(T.Ink, 0.5), 0.12, col:Lerp(T.White, 0.6)
+		edge(frac and col or T.Sub, frac and 0.15 or 0.6)
+		local x = frac and math.floor(w * frac) or 0
+		head.Visible = App.Art2.On == true and not ready and x >= 20 and x <= w - 4   -- (at the very ends there's no room for a point)
+		local base = head.Visible and x - 10 or x
+		U.Tween(cut, 0.3, { Offset = Vector2.new(base / w - 0.5, 0) }, Enum.EasingStyle.Quad)
+		U.Tween(head, 0.3, { Position = UDim2.fromOffset(base, 1) }, Enum.EasingStyle.Quad)
+		rim.Transparency, rim.Color = frac ~= nil and not ready and 0.25 or 1, T.Ink
+		star.Visible = ready
+		B.Text.Position = UDim2.fromOffset(ready and 8 or 0, 0)
+		star.Position = UDim2.new(0.5, math.floor(8 - U.TextWidth(words, 13, T.Font) / 2 - 13), 0.5, 0)
+	end
+	App.Art.Need(function() B.Look = nil end, App.Art2)
+	return B
 end
 
 function GD.BuildUI()
@@ -23378,117 +23686,178 @@ function GD.BuildUI()
 	GD.RingRoot = ringRoot
 	C.Main.Seal, C.NextSeal = GD.NewSeal(ringRoot), GD.NewSeal(ringRoot, true)
 	-- the card
-	local W, H = 344, GD.CARD_H
+	local W, H = GD.CARD_W, Cfg.GuideSmall and GD.SMALL_H or GD.CARD_H
+	local mid = Vector2.new(0.5, 0.5)
 	local cam = workspace.CurrentCamera
 	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
 	local pos = type(Cfg.GuidePos) == "table" and Vector2.new(tonumber(Cfg.GuidePos[1]) or 0, tonumber(Cfg.GuidePos[2]) or 0) or Vector2.new(vp.X - W - 18, vp.Y * 0.5 - H / 2)
 	pos = Vector2.new(math.clamp(pos.X, 0, math.max(0, vp.X - W)), math.clamp(pos.Y, 0, math.max(0, vp.Y - H)))
-	-- box: what moves (the glow behind, the card on top); card: what you see
+	-- box: what moves (the glow behind, the card on top); card: what you see. On a low screen the box gets smaller
 	local box = U.Frame({ Parent = gui, Size = UDim2.fromOffset(W, H), Position = UDim2.fromOffset(pos.X + 60, pos.Y), ZIndex = 10 })
-	local glow = U.New("ImageLabel", { Parent = box, BackgroundTransparency = 1, Image = "rbxassetid://6014261993", ImageColor3 = T.Accent, ImageTransparency = 0.55,
-		ScaleType = Enum.ScaleType.Slice, SliceCenter = Rect.new(49, 49, 450, 450), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 70, 1, 70), ZIndex = 9 })
+	C.Scale = U.New("UIScale", { Parent = box, Scale = 1 })
+	local glow = U.New("ImageLabel", { Parent = box, Name = "Aura", BackgroundTransparency = 1, BorderSizePixel = 0, Image = U.GLOW_IMG, ImageTransparency = 0.62,
+		ScaleType = Enum.ScaleType.Slice, SliceCenter = Rect.new(49, 49, 450, 450), AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 54, 1, 54), ZIndex = 9 })
 	glow:SetAttribute("WsprFixed", true)
-	local card = U.Frame({ Parent = box, BackgroundColor3 = T.Card, BackgroundTransparency = 0.04, Size = UDim2.fromScale(1, 1), ZIndex = 10 })
+	Theme.Bind(glow, "ImageColor3", function() return T.Accent end)
+	App.Art.Need(function() U.Slice(glow, "glow", 18) end)
+	local card = U.Frame({ Parent = box, Size = UDim2.fromScale(1, 1), ZIndex = 10 })
 	card.Active = true   -- a click on the card is never a click on the map
 	C.Card, C.Home, C.Glow = box, pos, glow
-	U.Corner(16).Parent = card
-	C.Stroke = U.New("UIStroke", { Parent = card, Thickness = 1.6, Color = T.White, Transparency = 0 })
-	C.StrokeG = U.New("UIGradient", { Parent = C.Stroke, Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, T.Accent), ColorSequenceKeypoint.new(0.35, T.Violet), ColorSequenceKeypoint.new(0.7, T.Info), ColorSequenceKeypoint.new(1, T.Accent) }) })
+	-- its two frames: the steel one with blades, and a light one for the folded card
+	local function glass(c)
+		local f = U.Frame({ Parent = card, Name = "Glass", Size = UDim2.fromScale(1, 1), ZIndex = 1 })
+		local g = U.New("UIGradient", { Parent = (U.Skin(f, "body", c, { ImageTransparency = 0.03 })), Rotation = 90 })
+		Theme.Bind(g, "Color", function() return T.GlassSeq() end)
+		return f, U.Frame({ Parent = card, Name = "Rim", Size = UDim2.fromScale(1, 1), ZIndex = 40 })
+	end
+	local function crown(f, y, w)
+		local o = U.Pic(f, "crown", { Name = "Crown", AnchorPoint = mid, Position = UDim2.fromScale(0.5, y), Size = UDim2.fromOffset(w, math.floor(w * 44 / 304 + 0.5)), ZIndex = 3 })
+		Theme.Bind(o, "ImageColor3", function() return T.AccentHi:Lerp(T.White, 0.15) end)
+	end
+	local big, bigRim = glass(18)
+	local _, steel = U.Skin(bigRim, "win", 18, { Name = "Edge" })
+	Theme.Paint(bigRim, function() steel(T.White:Lerp(T.AccentHi, 0.35), App.Art.On and 0 or 0.7) end)
+	App.Art.Need(function() steel(nil, 0) end)
+	crown(bigRim, 0, 120)
+	crown(bigRim, 1, 76)
+	local tiny, tinyRim = glass(14)
+	local _, lineA = U.Skin(tinyRim, "line", 14, { Name = "Edge" })
+	local _, lineB = U.Skin(tinyRim, "line", 11, { Name = "Inner", Position = UDim2.fromOffset(6, 6), Size = UDim2.new(1, -12, 1, -12) })
+	Theme.Paint(tinyRim, function() lineA(T.AccentHi, 0.1) lineB(T.Sub, 0.78) end)
+	crown(tinyRim, 0, 104)
+	for i, x in ipairs({ { 0, 7, 0, 7, -45 }, { 1, -7, 1, -7, 135 } }) do
+		U.Pic(tinyRim, "thorn", { Name = "Thorn" .. i, AnchorPoint = mid, Position = UDim2.new(x[1], x[2], x[3], x[4]), Size = UDim2.fromOffset(24, 24), Rotation = x[5], ZIndex = 4 })
+	end
+	C.Frames = { Big = { big, bigRim }, Small = { tiny, tinyRim } }
+	GD.CardRune(C, big)
 	-- header (drag it from here)
-	local head = U.Text({ Class = "TextButton", Parent = card, Text = "", Size = UDim2.new(1, 0, 0, 44), ZIndex = 11 })
-	U.Logo(card, 26, { Position = UDim2.fromOffset(14, 11), ZIndex = 12 })
-	local ttl = U.Text({ Parent = card, Text = "GUIDE", Font = T.Black, TextSize = 13, TextColor3 = T.White, Position = UDim2.fromOffset(48, 9), Size = UDim2.fromOffset(120, 16), ZIndex = 12 })
-	U.New("UIGradient", { Parent = ttl, Color = ColorSequence.new(T.AccentHi, T.Info) })
-	C.Name = U.Text({ Parent = card, Text = GD.Title, Font = T.Regular, TextSize = 11, TextColor3 = T.Sub, Position = UDim2.fromOffset(48, 25), Size = UDim2.new(1, -126, 0, 13), ZIndex = 12 })
-	C.Count = U.Text({ Parent = card, Text = "", Font = T.Bold, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(48 + U.TextWidth("GUIDE", 13, T.Black) + 9, 10), Size = UDim2.fromOffset(90, 14), ZIndex = 12 })
-	U.CornerButton(card, "close", 24, 24, function() GD.Stop() App.Flash("Guide closed", T.Sub) end, { Name = "Close", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 11), ZIndex = 12 })
-	C.Fold, C.SetFold = U.CornerButton(card, Cfg.GuideSmall and "max" or "min", 24, 24, function() GD.SetSmall(not Cfg.GuideSmall) end, { Name = "Fold", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -44, 0, 11), ZIndex = 12 })
+	local head = U.Text({ Class = "TextButton", Parent = card, Text = "", Size = UDim2.new(1, 0, 0, 64), ZIndex = 11 })
+	C.Head = head
+	C.Top = U.Frame({ Parent = card, Name = "Top", Size = UDim2.new(1, 0, 0, 84), ZIndex = 12 })
+	U.Logo(C.Top, 31, { Position = UDim2.fromOffset(20, 21) })
+	local ttl = U.Titled(U.Text({ Parent = C.Top, Text = "Guide", TextSize = 21, TextColor3 = T.Text, Position = UDim2.fromOffset(64, 17), Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, TextTruncate = Enum.TextTruncate.None }))
+	C.Count = U.Text({ Parent = C.Top, Text = "", Font = T.Bold, TextSize = 13, TextColor3 = T.AccentHi, Position = UDim2.fromOffset(122, 21), Size = UDim2.fromOffset(110, 18), TextTruncate = Enum.TextTruncate.None })
+	U.After(ttl, C.Count, 9)
+	C.Name = U.Text({ Parent = C.Top, Text = GD.Title, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(64, 41), Size = UDim2.new(0, 218, 0, 15) })
+	C.CloseB = U.CornerButton(card, "close", 24, 24, function() GD.Stop() App.Flash("Guide closed", T.Sub) end, { Name = "Close", AnchorPoint = mid, Position = UDim2.new(1, -30, 0, 36), ZIndex = 14 })
+	C.Fold, C.SetFold = U.CornerButton(card, Cfg.GuideSmall and "max" or "min", 24, 24, function() GD.SetSmall(not Cfg.GuideSmall) end, { Name = "Fold", AnchorPoint = mid, Position = UDim2.new(1, -63, 0, 36), ZIndex = 14 })
+	C.CloseS, C.FoldS = U.New("UIScale", { Parent = C.CloseB, Scale = 1 }), U.New("UIScale", { Parent = C.Fold, Scale = 1 })
 	U.Hint(C.Fold, function() return Cfg.GuideSmall and "Show everything" or "Just the step" end)
-	-- progress
-	local track = U.Frame({ Parent = card, BackgroundColor3 = T.Raised, BackgroundTransparency = 0, Position = UDim2.fromOffset(14, 46), Size = UDim2.new(1, -28, 0, 5), ZIndex = 11 })
-	U.Corner(UDim.new(1, 0)).Parent = track
-	C.Prog = U.Frame({ Parent = track, BackgroundColor3 = T.White, BackgroundTransparency = 0, Size = UDim2.fromScale(0, 1), ZIndex = 12 })
-	U.Corner(UDim.new(1, 0)).Parent = C.Prog
-	U.New("UIGradient", { Parent = C.Prog, Color = ColorSequence.new(T.Accent, T.Info) })
+	GD.CardLine(C, W - 44)
 	-- the step (a CanvasGroup, so it can slide and fade as one piece)
-	local main = U.New("CanvasGroup", { Parent = card, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 58), Size = UDim2.new(1, 0, 0, 80), ZIndex = 11 })
-	C.MainG = main
-	C.Halo = U.Frame({ Parent = main, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(45, 40), Size = UDim2.fromOffset(58, 58), BackgroundColor3 = T.Good, BackgroundTransparency = 0.85, ZIndex = 11 })
-	U.Corner(16).Parent = C.Halo
-	C.HaloS = U.New("UIStroke", { Parent = C.Halo, Thickness = 2, Color = T.Good, Transparency = 0.2 })
-	C.IconBox = U.Frame({ Parent = main, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(45, 40), Size = UDim2.fromOffset(50, 50), ZIndex = 12 })
-	C.Chip = U.Text({ Parent = main, Text = "", Font = T.Black, TextSize = 10, TextColor3 = T.Good, BackgroundColor3 = T.Good, BackgroundTransparency = 0.82,
-		TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(88, 6), Size = UDim2.fromOffset(70, 18), ZIndex = 12 })
-	U.Corner(UDim.new(1, 0)).Parent = C.Chip
+	local main = U.New("CanvasGroup", { Parent = card, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 76), Size = UDim2.new(1, 0, 0, 111), ZIndex = 12 })
+	C.MainG, C.MainY, C.Eye = main, 76, Vector2.new(60, 132)
+	C.Ring = GD.NewRing(main, 41, { Position = UDim2.fromOffset(60, 56) })
+	C.IconBox = C.Ring.Pic
+	C.Chip = U.Tag(U.Text({ Parent = main, Text = "", Font = T.Bold, TextSize = 11, TextColor3 = T.Good, Position = UDim2.fromOffset(114, 19), Size = UDim2.fromOffset(70, 20), ZIndex = 12, TextTruncate = Enum.TextTruncate.None }), 12)
 	C.Badge, C.Meter = GD.NewBadge(main, 12), GD.NewMeter(main, 12)
-	C.Title = U.Text({ Parent = main, Text = "", Font = T.Black, TextSize = 18, TextColor3 = T.Text, Position = UDim2.fromOffset(88, 27), Size = UDim2.new(1, -100, 0, 22), ZIndex = 12 })
-	C.Detail = U.Text({ Parent = main, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(88, 51), Size = UDim2.new(1, -100, 0, 26), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 12 })
+	C.Title = U.Text({ Parent = main, Text = "", Font = T.Font, TextSize = 17, TextColor3 = T.Text, Position = UDim2.fromOffset(114, 43), Size = UDim2.fromOffset(W - 132, 22), ZIndex = 12 })
+	C.Detail = U.Text({ Parent = main, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(114, 66), Size = UDim2.fromOffset(W - 128, 43), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 12 })
 	-- when / cash
-	C.WaveChip = U.Frame({ Parent = card, BackgroundColor3 = T.Raised, BackgroundTransparency = 0, Position = UDim2.fromOffset(14, 148), Size = UDim2.fromOffset(98, 30), ZIndex = 11 })
-	U.Corner(9).Parent = C.WaveChip
-	C.WaveDot = U.Frame({ Parent = C.WaveChip, AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = T.Warn, BackgroundTransparency = 0, Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.fromOffset(8, 8), ZIndex = 12 })
+	C.WaveChip = U.Frame({ Parent = card, Position = UDim2.fromOffset(18, 184), Size = UDim2.fromOffset(96, 32), ZIndex = 11 })
+	local _, waveFill = U.Skin(C.WaveChip, "cut", 7)
+	local _, waveLine = U.Skin(C.WaveChip, "line", 7, { Name = "Line", ZIndex = 1 })
+	C.WaveDot = U.Gem(U.Frame({ Parent = C.WaveChip, AnchorPoint = mid, BackgroundColor3 = T.Warn, BackgroundTransparency = 0, Position = UDim2.new(0, 16, 0.5, 0), Size = UDim2.fromOffset(8, 8), ZIndex = 2 }))
 	U.Corner(UDim.new(1, 0)).Parent = C.WaveDot
-	C.WaveT = U.Text({ Parent = C.WaveChip, Text = "", Font = T.Bold, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(24, 0), Size = UDim2.new(1, -28, 1, 0), ZIndex = 12 })
-	C.CashTrack = U.Frame({ Parent = card, BackgroundColor3 = T.Raised, BackgroundTransparency = 0, Position = UDim2.fromOffset(120, 148), Size = UDim2.new(1, -134, 0, 30), ZIndex = 11, ClipsDescendants = true })
-	U.Corner(9).Parent = C.CashTrack
-	C.CashFill = U.Frame({ Parent = C.CashTrack, BackgroundColor3 = T.Good, BackgroundTransparency = 0.55, Size = UDim2.fromScale(0, 1), ZIndex = 12 })
-	U.Corner(9).Parent = C.CashFill
-	C.Shine = U.New("UIGradient", { Parent = C.CashFill, Rotation = 0, Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(0.45, 0.6), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(0.55, 0.6), NumberSequenceKeypoint.new(1, 0.6) }) })
-	C.CashT = U.Text({ Parent = C.CashTrack, Text = "", Font = T.Bold, TextSize = 12, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 13 })
+	C.WaveT = U.Text({ Parent = C.WaveChip, Text = "", Font = T.Font, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(28, 0), Size = UDim2.new(1, -31, 1, 0), ZIndex = 2 })
+	C.Cash = GD.NewCash(card, W - 140, 32, { Name = "Cash", Position = UDim2.fromOffset(122, 184), ZIndex = 11 })
+	C.CashT = C.Cash.Text
+	-- the folded card has both in one line
+	C.Row = U.Frame({ Parent = card, Name = "Row", Position = UDim2.fromOffset(0, 104), Size = UDim2.new(1, 0, 0, 18), Visible = false, ZIndex = 11 })
+	C.RowDot = U.Gem(U.Frame({ Parent = C.Row, AnchorPoint = mid, BackgroundColor3 = T.Warn, BackgroundTransparency = 0, Position = UDim2.new(0, 27, 0.5, 0), Size = UDim2.fromOffset(7, 7) }))
+	U.Corner(UDim.new(1, 0)).Parent = C.RowDot
+	C.RowWave = U.Text({ Parent = C.Row, Text = "", TextSize = 12, Position = UDim2.fromOffset(38, 0), Size = UDim2.new(0, 60, 1, 0), TextTruncate = Enum.TextTruncate.None })
+	C.RowCash = U.Text({ Parent = C.Row, Text = "", TextSize = 12, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -22, 0, 0), Size = UDim2.new(0, 60, 1, 0), TextTruncate = Enum.TextTruncate.None })
+	C.RowBar, C.RowFill = GD.NewBlade(C.Row, 8, { Name = "Bar", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 100, 0.5, 0), Size = UDim2.fromOffset(100, 8) })
+	-- the wave and the cash, wherever they're shown. frac: nil when it costs nothing
+	function C.SetWhen(wave, ok, frac, cash)
+		if C.WaveT.Text ~= wave then C.WaveT.Text = wave end
+		local wc = ok and T.Good or T.Warn
+		local look = table.concat({ T.Hex(wc), T.Hex(T.Raised) }, "|")
+		if C.WaveLook ~= look then
+			C.WaveLook = look
+			C.WaveDot.BackgroundColor3, C.RowDot.BackgroundColor3 = wc, wc
+			waveFill(T.Raised, 0)
+			waveLine(wc, 0.5)
+		end
+		C.Cash.Set(frac, cash)
+		C.RowFill(frac or 1, (frac or 1) >= 1 and (C.Kind or T.Accent) or T.Warn)
+		if C.RowSig ~= wave .. "|" .. cash then
+			C.RowSig = wave .. "|" .. cash
+			local a, b = math.ceil(U.TextWidth(wave, 12, T.Font)) + 2, math.ceil(U.TextWidth(cash, 12, T.Font)) + 2
+			C.RowWave.Text, C.RowWave.Size, C.RowCash.Text, C.RowCash.Size = wave, UDim2.new(0, a, 1, 0), cash, UDim2.new(0, b, 1, 0)
+			C.RowBar.Position, C.RowBar.Size = UDim2.new(0, 38 + a + 12, 0.5, 0), UDim2.fromOffset(math.max(30, W - 22 - b - 14 - 38 - a - 12), 8)
+		end
+	end
 	-- the step's note, when it has one (or the box to write it in): what's under it moves down
-	C.NoteF = U.Frame({ Parent = card, BackgroundColor3 = T.Warn, BackgroundTransparency = 0.88, Position = UDim2.fromOffset(14, 186), Size = UDim2.new(1, -28, 0, 30), Visible = false, ZIndex = 11 })
-	U.Corner(9).Parent = C.NoteF
-	local nb = U.Frame({ Parent = C.NoteF, BackgroundColor3 = T.Warn, BackgroundTransparency = 0, Position = UDim2.fromOffset(8, 8), Size = UDim2.new(0, 3, 1, -16), ZIndex = 12 })
+	C.NoteF = U.Frame({ Parent = card, Position = UDim2.fromOffset(18, 226), Size = UDim2.fromOffset(W - 36, 30), Visible = false, ZIndex = 11 })
+	local _, noteFill = U.Skin(C.NoteF, "cut", 7)
+	local _, noteLine = U.Skin(C.NoteF, "line", 7, { Name = "Line", ZIndex = 1 })
+	noteFill(T.Warn, 0.88)
+	noteLine(T.Warn, 0.6)
+	local nb = U.Frame({ Parent = C.NoteF, BackgroundColor3 = T.Warn, BackgroundTransparency = 0, Position = UDim2.fromOffset(9, 9), Size = UDim2.new(0, 2, 1, -18), ZIndex = 2 })
 	U.Corner(UDim.new(1, 0)).Parent = nb
-	C.NoteT = U.Text({ Parent = C.NoteF, Text = "", Font = T.Font, TextSize = 13, TextColor3 = T.Text, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextTruncate = Enum.TextTruncate.None, Position = UDim2.fromOffset(20, 7), Size = UDim2.new(1, -30, 1, -14), ZIndex = 12 })
-	C.NoteB, C.NoteLoad, C.NoteKeep = GD.NoteField(card, W - 28, function() return GD.Edit and GD.Steps[GD.I] or nil end, function() GD.Lay() end)
-	C.NoteB.Position, C.NoteB.Visible, C.NoteB.ZIndex = UDim2.fromOffset(14, 186), false, 12
-	C.Low = U.Frame({ Parent = card, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, H), ZIndex = 11 })
+	C.NoteT = U.Text({ Parent = C.NoteF, Text = "", Font = T.Font, TextSize = 13, TextColor3 = T.Text, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextTruncate = Enum.TextTruncate.None, Position = UDim2.fromOffset(20, 7), Size = UDim2.new(1, -30, 1, -14), ZIndex = 2 })
+	C.NoteB, C.NoteLoad, C.NoteKeep = GD.NoteField(card, W - 36, function() return GD.Edit and GD.Steps[GD.I] or nil end, function() GD.Lay() end)
+	C.NoteB.Position, C.NoteB.Visible, C.NoteB.ZIndex = UDim2.fromOffset(18, 226), false, 12
+	C.Low = U.Frame({ Parent = card, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, GD.CARD_H), ZIndex = 11 })
 	-- auto upgrade: the whole row is the button
-	local auto = U.Text({ Class = "TextButton", Parent = C.Low, Name = "AutoUpgrade", Text = "", BackgroundColor3 = T.Raised, BackgroundTransparency = 0, Position = UDim2.fromOffset(14, 186), Size = UDim2.new(1, -28, 0, 56), ZIndex = 11 })
-	U.Corner(11).Parent = auto
-	C.AutoB, C.AutoS = auto, U.Stroke(0.89)
-	C.AutoS.Parent = auto
-	C.AutoT = U.Text({ Parent = auto, Text = "Auto upgrade", Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(12, 7), Size = UDim2.new(1, -76, 0, 15), ZIndex = 12 })
+	local auto = U.Text({ Class = "TextButton", Parent = C.Low, Name = "AutoUpgrade", Text = "", Position = UDim2.fromOffset(18, 226), Size = UDim2.fromOffset(W - 36, 58), ZIndex = 11 })
+	local autoSkin
+	autoSkin, C.AutoFill = U.Skin(auto, "cut", 8)
+	U.New("UIGradient", { Parent = autoSkin, Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(176, 176, 188)) })
+	local _, autoLine = U.Skin(auto, "line", 8, { Name = "Line", ZIndex = 1 })
+	U.Edge(auto, 8)
+	-- on: a bright edge
+	function C.AutoLook(on, animate)
+		C.AutoFill(on and T.Raised:Lerp(T.Accent, 0.1) or T.Raised:Lerp(T.Card, 0.4), 0, animate)
+		autoLine(on and T.Accent or T.Sub, on and 0.25 or 0.8, animate)
+		U.Edges[auto](on)
+	end
+	C.AutoB = auto
+	C.AutoT = U.Text({ Parent = auto, Text = "Auto upgrade", Font = T.Font, TextSize = 14, TextColor3 = T.Text, Position = UDim2.fromOffset(14, 7), Size = UDim2.new(1, -90, 0, 17), ZIndex = 12 })
 	C.AutoD = U.Text({ Parent = auto, Text = "", Font = T.Regular, TextSize = 11, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextTruncate = Enum.TextTruncate.None,
-		Position = UDim2.fromOffset(12, 24), Size = UDim2.new(1, -76, 0, 27), ZIndex = 12 })
+		Position = UDim2.fromOffset(14, 26), Size = UDim2.new(1, -88, 0, 27), ZIndex = 12 })
 	local function flip() App.SetOption("GuideAuto", not Cfg.GuideAuto) GD.Buttons() end
 	local sw
 	C.AutoSet, sw = U.Switch(auto, Cfg.GuideAuto, flip)
-	sw.AnchorPoint, sw.Position, sw.ZIndex = Vector2.new(1, 0.5), UDim2.new(1, -12, 0.5, 0), 12
+	sw.AnchorPoint, sw.Position, sw.ZIndex = Vector2.new(1, 0.5), UDim2.new(1, -16, 0.5, 0), 12
 	auto.MouseButton1Click:Connect(flip)
 	-- up next (a low screen has no room for it: GD.Lay)
-	C.NextF = U.Frame({ Parent = C.Low, Position = UDim2.fromOffset(0, 62), Size = UDim2.new(1, 0, 0, 0), ZIndex = 11 })
-	U.Text({ Parent = C.NextF, Text = "UP NEXT", Font = T.Black, TextSize = 10, TextColor3 = T.Muted, Position = UDim2.fromOffset(16, 188), Size = UDim2.fromOffset(100, 12), ZIndex = 11 })
+	C.NextF = U.Frame({ Parent = C.Low, Position = UDim2.fromOffset(0, 292), Size = UDim2.new(1, 0, 0, 78), ZIndex = 11 })
+	local un = U.Titled(U.Text({ Parent = C.NextF, Text = "Up next", TextSize = 15, TextColor3 = T.AccentHi, Position = UDim2.fromOffset(18, 3), Size = UDim2.fromOffset(0, 18), AutomaticSize = Enum.AutomaticSize.X, TextTruncate = Enum.TextTruncate.None }))
+	local ul = U.Frame({ Parent = C.NextF, BackgroundColor3 = T.Sub, BackgroundTransparency = 0.75, Position = UDim2.fromOffset(76, 12), Size = UDim2.new(1, -96, 0, 1) })
+	U.After(un, ul, 10)
+	un:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() ul.Size = UDim2.new(1, -ul.Position.X.Offset - 20, 0, 1) end)
+	U.Gem(U.Frame({ Parent = C.NextF, AnchorPoint = mid, BackgroundColor3 = T.Accent, BackgroundTransparency = 0, Position = UDim2.new(1, -20, 0, 12), Size = UDim2.fromOffset(5, 5) }))
 	C.Next = {}
 	for i = 1, 2 do
-		local y = 203 + (i - 1) * 24
-		local pic = U.Frame({ Parent = C.NextF, Position = UDim2.fromOffset(17, y), Size = UDim2.fromOffset(18, 18), ZIndex = 11 })
-		local txt = U.Text({ Parent = C.NextF, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(42, y), Size = UDim2.new(1, -56, 0, 18), ZIndex = 11 })
-		C.Next[i] = { Pic = pic, Text = txt }
+		local y = 27 + (i - 1) * 26
+		C.Next[i] = { Y = y, Pic = U.Frame({ Parent = C.NextF, Position = UDim2.fromOffset(20, y), Size = UDim2.fromOffset(21, 21) }),
+			Text = U.Text({ Parent = C.NextF, Text = "", TextColor3 = T.Text, Position = UDim2.fromOffset(52, y), Size = UDim2.fromOffset(100, 22) }),
+			Tag = U.Tag(U.Text({ Parent = C.NextF, Text = "", Font = T.Bold, TextSize = 11, TextColor3 = T.Accent, Position = UDim2.fromOffset(160, y + 2), Size = UDim2.fromOffset(30, 18), TextTruncate = Enum.TextTruncate.None }), 9),
+			Side = U.Text({ Parent = C.NextF, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -18, 0, y), Size = UDim2.fromOffset(90, 22) }) }
 	end
 	-- buttons
-	C.BtnF = U.Frame({ Parent = C.Low, Position = UDim2.fromOffset(0, 62), Size = UDim2.new(1, 0, 0, 0), ZIndex = 11 })
-	local more = U.Frame({ Parent = C.BtnF, Position = UDim2.fromOffset(14, 254), Size = UDim2.new(1, -28, 0, 30), ZIndex = 11 })
+	C.BtnF = U.Frame({ Parent = C.Low, Position = UDim2.fromOffset(0, 370), Size = UDim2.new(1, 0, 0, 0), ZIndex = 11 })
+	local more = U.Frame({ Parent = C.BtnF, Position = UDim2.fromOffset(18, 12), Size = UDim2.fromOffset(W - 36, 30), ZIndex = 11 })
 	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = more
-	C.EditB = U.Button(more, "Notes & drawings", nil, function() GD.SetEdit(not GD.Edit) end, 154, 1)
+	C.EditB = U.Button(more, "Notes & drawings", nil, function() GD.SetEdit(not GD.Edit) end, (W - 44) / 2, 1)
 	C.SpotsB = U.Button(more, "", nil, function()
 		Cfg.GuideSpots = not Cfg.GuideSpots
 		Store.Save()
 		GD.Buttons()
 		GD.PaintMarks()
-	end, 154, 2)
-	local bar = U.Frame({ Parent = C.BtnF, Position = UDim2.fromOffset(14, 292), Size = UDim2.new(1, -28, 0, 30), ZIndex = 11 })
-	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = bar
-	U.Button(bar, "Back", "ghost", function() GD.Back() end, 72, 1)
+	end, (W - 44) / 2, 2)
+	local bar = U.Frame({ Parent = C.BtnF, Position = UDim2.fromOffset(18, 50), Size = UDim2.fromOffset(W - 36, 30), ZIndex = 11 })
+	U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = bar
+	U.Button(bar, "Back", "ghost", function() GD.Back() end, 78, 1)
 	C.PauseB = U.Button(bar, "Pause", nil, function()
 		GD.Paused = not GD.Paused
 		C.PauseB.Text = GD.Paused and "Resume" or "Pause"
 		GD.Show(false)
 	end, 96, 2)
-	C.NextB = U.Button(bar, "Skip", "primary", function() GD.Next() end, W - 28 - 72 - 96 - 16, 3)
+	C.NextB = U.Button(bar, "Skip", "primary", function() GD.Next() end, W - 36 - 78 - 96 - 12, 3)
 	-- drag
 	local drag
 	head.InputBegan:Connect(function(input)
@@ -23593,7 +23962,7 @@ function GD.Detail(st)
 	if st.K == "place" then
 		if not st.Limit and st.Pin and not st.Pos then return App.Maker.OnPicture(GD.Rec, st.Pin) and "Place it where your plan shows it. Wspr remembers the spot." or "Place it where you want it. Wspr remembers the spot." end
 		if not st.Limit and st.About then return "Place it near the glowing ring, where your plan shows it." end
-		if not st.Limit then return "Place it on the glowing ring." .. (st.Goal and " Later it goes to " .. GD.LvText(st.Goal) .. "." or "") end
+		if not st.Limit then return "Place it on the glowing ring." .. (st.Goal and (auto and "\nWspr upgrades it to " .. GD.LvText(st.Goal) .. " for you." or " Later it goes to " .. GD.LvText(st.Goal) .. ".") or "") end
 		return "Can't place: " .. st.Limit .. ". Skipping it in " .. math.max(0, math.ceil(GD.LIMIT_WAIT - (os.clock() - (st.LimitAt or os.clock())))) .. "s."
 	elseif st.K == "upgrade" then
 		local e = GD.Tower(st)
@@ -23622,94 +23991,85 @@ function GD.Show(animate, how)
 		GD.ShowNote()
 		GD.PaintMarks()
 		U.Safe("plan picture", App.Maker.GuideMini, not GD.Finished and st or nil)
-		U.Tween(C.Prog, 0.45, { Size = UDim2.fromScale(math.clamp(GD.SettledN / math.max(1, #GD.Steps), 0, 1), 1) })
+		C.SetProg(GD.SettledN / math.max(1, #GD.Steps))
 		for _, c in ipairs(C.IconBox:GetChildren()) do c:Destroy() end
 		if GD.Finished or not st then
-			C.Chip.Text, C.Chip.TextColor3, C.Chip.BackgroundColor3, C.Chip.Size = "DONE", T.Good, T.Good, UDim2.fromOffset(U.TextWidth("DONE", 10, T.Black) + 20, 18)
-			C.Title.Text, C.Title.TextSize, C.Title.TextWrapped, C.Title.Position, C.Title.Size = "Strategy complete!", 18, false, UDim2.fromOffset(88, 27), UDim2.new(1, -100, 0, 22)
+			C.Chip.Text, C.Chip.TextColor3 = "DONE", T.Good:Lerp(T.White, 0.4)
+			C.Title.Text, C.Title.TextSize, C.Title.TextWrapped, C.Title.Position, C.Title.Size = "Strategy complete!", 17, false, UDim2.fromOffset(114, 43), UDim2.fromOffset(GD.CARD_W - 132, 22)
 			C.Badge.Visible, C.Meter.F.Visible, C.StepI = false, false, nil
-			C.Detail.Position, C.Detail.Size = UDim2.fromOffset(88, 51), UDim2.new(1, -100, 0, 26)
+			C.Detail.Position, C.Detail.Size = UDim2.fromOffset(114, 64), UDim2.fromOffset(GD.CARD_W - 128, 43)
 			C.Detail.Text = U.Plural(GD.DoneN, "step") .. " done out of " .. #GD.Steps .. ". GG!"
 				.. ((GD.LimitN or 0) > 0 and ("  " .. U.Plural(GD.LimitN, "tower") .. " skipped (game limit).") or "")
 				.. ((GD.Unequipped or 0) > 0 and ("  " .. U.Plural(GD.Unequipped, "tower") .. " skipped (not equipped).") or "")
-			U.Logo(C.IconBox, 42, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
+			U.Logo(C.IconBox, 44, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
 			C.Kind = T.Good
+			GD.PaintRing(C.Ring, T.Good)
+			GD.FillRing(C.Ring, 1)
 			C.NextB.Text = "Close"
 			GD.Buttons()
-			for _, row in ipairs(C.Next) do row.Pic.Visible, row.Text.Visible = false, false end
+			for i = 1, 2 do GD.SetNext(C, i, nil, i == 1 and "Nothing, that was all of it." or nil) end
 			GD.Refresh()
 			return
 		end
 		local _, col = GD.Kind(st.Aim ~= nil and "aim" or st.K)
 		C.Kind = col
 		local name = "STEP " .. GD.I
-		C.Chip.Text, C.Chip.TextColor3, C.Chip.BackgroundColor3 = name, col, col
-		C.Chip.Size = UDim2.fromOffset(math.ceil(U.TextWidth(name, 10, T.Black)) + 20, 18)
-		GD.Tile(C.IconBox, st, col, 50)
+		C.Chip.Text, C.Chip.TextColor3 = name, col:Lerp(T.White, 0.55)
+		GD.PaintRing(C.Ring, col)
+		GD.Tile(C.IconBox, st, col, C.Ring.Side)
 		C.StepI, C.StepSig = GD.I, nil   -- its words come with GD.Refresh, a few lines down
 		C.Detail.Text = GD.Detail(st)
 		C.NextB.Text = (GD.Hold or GD.Edit) and "Next" or "Skip"
 		GD.Buttons()
 		local up = GD.Upcoming(2)
-		for i, row in ipairs(C.Next) do
-			local s = up[i]
-			row.Pic.Visible, row.Text.Visible = s ~= nil, s ~= nil
-			row.Text.Position = UDim2.fromOffset(42, row.Text.Position.Y.Offset)
-			if s then
-				local _, c2 = GD.Kind(s.Aim ~= nil and "aim" or s.K)
-				if row.St ~= s then
-					row.St = s
-					for _, c in ipairs(row.Pic:GetChildren()) do c:Destroy() end
-					GD.Tile(row.Pic, s, c2, 18)
-				end
-				row.Text.Text = GD.StepText(s) .. ((s.K == "place" and not App.IsEquipped(s.Tower)) and "  (not equipped, skipped)" or "")
-				row.Text.TextSize = 12
-				while row.Text.TextSize > 9 and U.TextWidth(row.Text.Text, row.Text.TextSize, T.Regular) > 286 do row.Text.TextSize -= 1 end
-			end
-		end
-		if #up == 0 then C.Next[1].Text.Visible, C.Next[1].Text.TextSize = true, 12 C.Next[1].Text.Text, C.Next[1].Text.Position = "That's the last one!", UDim2.fromOffset(16, C.Next[1].Text.Position.Y.Offset) end
+		for i = 1, 2 do GD.SetNext(C, i, up[i], i == 1 and #up == 0 and "That's the last one!" or nil) end
 		GD.Refresh()
 	end
 	if not animate then
 		fill()
 		-- a slide it cut short would leave the step half faded out
-		U.Tween(C.MainG, 0.15, { GroupTransparency = 0, Position = UDim2.fromOffset(0, 58) })
+		U.Tween(C.MainG, 0.15, { GroupTransparency = 0, Position = UDim2.fromOffset(0, C.MainY) })
 		return
 	end
 	local C0 = C
-	local at = Vector2.new(46, 98)
+	local at = C.Eye
 	if how == "done" or how == "finish" then
 		GD.Burst(C0.Card, at, how == "finish" and 46 or 22, how == "finish" and 150 or 70)
 		GD.Float(C0.Card, at - Vector2.new(0, 20), how == "finish" and "GG!" or GD.NICE[math.random(#GD.NICE)], T.Good)
 		U.Tween(C0.Glow, 0.15, { ImageTransparency = 0.2 }, Enum.EasingStyle.Quad)
-		task.delay(0.2, function() if C0.Glow.Parent then U.Tween(C0.Glow, 0.6, { ImageTransparency = 0.55 }) end end)
+		task.delay(0.2, function() if C0.Glow.Parent then U.Tween(C0.Glow, 0.6, { ImageTransparency = 0.62 }) end end)
 	end
 	local dir = how == "back" and 1 or -1
-	U.Tween(C0.MainG, 0.13, { GroupTransparency = 1, Position = UDim2.fromOffset(dir * 22, 58) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	U.Tween(C0.MainG, 0.13, { GroupTransparency = 1, Position = UDim2.fromOffset(dir * 22, C0.MainY) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	task.delay(0.14, function()
 		if GD.ShowTok ~= tok or GD.C ~= C0 then return end
 		fill()
-		C0.MainG.Position = UDim2.fromOffset(-dir * 26, 58)
-		U.Tween(C0.MainG, 0.32, { GroupTransparency = 0, Position = UDim2.fromOffset(0, 58) })
+		C0.MainG.Position = UDim2.fromOffset(-dir * 26, C0.MainY)
+		U.Tween(C0.MainG, 0.32, { GroupTransparency = 0, Position = UDim2.fromOffset(0, C0.MainY) })
 	end)
 end
 -- four times a second: wave and cash, markers' targets
 function GD.Refresh()
 	local C = GD.C
 	if not C then return end
+	-- another theme or colour, or another window size: all of it again
+	local look = T.Hex(T.Accent) .. T.Hex(T.Ink) .. T.Hex(T.Raised)
+	if C.Theme ~= look then
+		local first = C.Theme == nil
+		C.Theme = look
+		if not first then GD.Show(false) return end
+	end
+	local view = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
+	if C.View ~= view then C.View = view GD.Lay() end
 	local st = not GD.Finished and GD.Steps[GD.I] or nil
 	local w = tonumber((App.Data or {}).Wave)
 	-- wave
-	local waveOk = true
-	if not st then
-		C.WaveT.Text = "All done"
-	elseif st.Start or not st.Wave then
-		C.WaveT.Text = "Any time"
-	else
+	local waveOk, when = true, "All done"
+	if st and (st.Start or not st.Wave) then when = "Any time"
+	elseif st then
 		waveOk = w ~= nil and w >= st.Wave
-		C.WaveT.Text = "Wave " .. st.Wave
+		when = "Wave " .. st.Wave
 	end
-	U.Look(C.WaveDot, { BackgroundColor3 = waveOk and T.Good or T.Warn }, true)
 	-- the words follow what happens: the level a tower is at, a place step at the game's limit, what Wspr is buying
 	if st then
 		local txt = GD.Detail(st)
@@ -23720,15 +24080,17 @@ function GD.Refresh()
 	-- cash
 	local cost = st and GD.Cost(st)
 	local cash = AR.Cash()
-	local frac, ready = 1, waveOk
+	local frac, ready, pay = 1, waveOk, nil
 	if st and cost and cost > 0 then
 		frac = cash and math.clamp(cash / cost, 0, 1) or 0
 		ready = ready and frac >= 1
-		C.CashT.Text = frac >= 1 and ("Ready  ·  $" .. U.Short(math.ceil(cost))) or ("$" .. U.Short(math.floor(cash or 0)) .. " / $" .. U.Short(math.ceil(cost)))
+		pay = frac >= 1 and ("Ready  ·  $" .. U.Short(math.ceil(cost))) or ("$" .. U.Short(math.floor(cash or 0)) .. " / $" .. U.Short(math.ceil(cost)))
 	else
-		C.CashT.Text = st and (st.K == "place" or st.K == "upgrade") and "Cost unknown" or "No cost"
+		pay = st and (st.K == "place" or st.K == "upgrade") and "Cost unknown" or "No cost"
 	end
-	U.Tween(C.CashFill, 0.3, { Size = UDim2.fromScale(frac, 1), BackgroundColor3 = (frac >= 1) and T.Good or (C.Kind or T.Accent) }, Enum.EasingStyle.Quad)
+	local pays = st ~= nil and cost ~= nil and cost > 0
+	C.SetWhen(when, waveOk, pays and frac or nil, pay)
+	GD.FillRing(C.Ring, frac)
 	C.Ready = ready and st ~= nil and not GD.Paused and not GD.Hold
 	-- what the marker points at, and its words
 	C.Target, C.TargetUp, C.TargetR = nil, nil, nil
@@ -23739,7 +24101,7 @@ function GD.Refresh()
 		local words, badge = GD.Words(st, lv and #lv)
 		local d = { St = st, I = GD.I, Words = words, Badge = badge, Col = select(2, GD.Kind(st.Aim ~= nil and "aim" or st.K)), Now = st.K == "upgrade" and lv or nil,
 			Goal = st.K == "place" and st.Goal or st.K == "upgrade" and GD.Target(st, lv and #lv) or nil,
-			WaveOk = waveOk, Auto = GD.AutoOn() and not GD.Edit and (st.K == "upgrade" or st.Aim ~= nil), Cost = cost and cost > 0 and cost or nil, Frac = frac }
+			WaveOk = waveOk, Auto = GD.AutoOn() and not GD.Edit and (st.K == "upgrade" or st.Aim ~= nil), Cost = pays and cost or nil, Cash = cash, Frac = frac }
 		if C.StepI == GD.I then GD.CardStep(C, st, d) end
 		if not GD.Paused then
 			if st.K == "place" then C.Target, C.TargetUp, C.TargetR = st.Pos, 7, 3.5
@@ -23772,27 +24134,34 @@ function GD.Frame(C, t, dt)
 	local cam = workspace.CurrentCamera
 	if not cam then return end
 	local col = C.Kind or T.Accent
-	-- the card: the border's colours go round, faster when you can do the step
-	C.StrokeG.Rotation = (C.StrokeG.Rotation + dt * (C.Ready and 140 or 45)) % 360
+	-- the card: the ring round the picture breathes, faster and brighter when you can do the step; its stars go round
 	local p = (math.sin(t * (C.Ready and 6 or 3)) + 1) / 2
-	local hs = 56 + p * (C.Ready and 8 or 3)
-	C.Halo.Size = UDim2.fromOffset(hs, hs)
-	C.Halo.BackgroundColor3, C.HaloS.Color = col, col
-	C.HaloS.Transparency = C.Ready and 0.45 + p * 0.45 or 1   -- one frame is enough, unless you can do the step
-	C.Halo.BackgroundTransparency = C.Ready and (0.7 + p * 0.15) or 0.88
-	C.Shine.Offset = Vector2.new(((t * 0.7) % 2) - 1, 0)
-	C.Shine.Enabled = C.Ready and true or false
+	local move, glow = Cfg.Motion ~= false, C.Ready and 0.15 + p * 0.4 or 0.55 + p * 0.1
+	C.Ring.Halo.ImageTransparency = glow
+	if move then
+		C.Ring.Stars.Rotation = t * (C.Ready and 24 or 9) % 360
+		C.Arrows.Position = UDim2.fromOffset(t * 12 % 17 - 17, 1)
+		-- (the circle in the glass is slow: a step 20 times a second is as smooth)
+		if C.Rune and not C.Small and t - (C.RuneT or 0) > 0.05 then
+			C.RuneT = t
+			C.Rune[1].Rotation, C.Rune[2].Rotation = 9 + t * 3.6 % 360, 9 - t * 2.4 % 360
+		end
+	end
+	C.Cash.Glint.Visible = C.Ready == true and move == true
+	if C.Ready and move then C.Cash.GlintG.Offset = Vector2.new(t * 0.6 % 2.4 - 1.2, 0) end
 	-- markers
 	GD.PaintMarker(C.Main, C.MarkCol or col)
 	-- what's in the way: the card, and the plan's picture beside it
 	local B, at, sz = C.Boxes or { {} }, C.Card.Position, C.Card.Size
 	C.Boxes = B
-	B[1][1], B[1][2], B[1][3], B[1][4] = at.X.Offset, at.Y.Offset, at.X.Offset + sz.X.Offset, at.Y.Offset + sz.Y.Offset
+	B[1][1], B[1][2], B[1][3], B[1][4] = at.X.Offset, at.Y.Offset, at.X.Offset + sz.X.Offset * C.Scale.Scale, at.Y.Offset + sz.Y.Offset * C.Scale.Scale
 	local mini = App.Maker.MiniF
 	if mini and mini.Parent then
-		local w, x = mini.Size.X.Offset, mini.AnchorPoint.X == 1 and at.X.Offset - 10 or B[1][3] + 10 + mini.Size.X.Offset
+		local k = C.Scale.Scale
+		local w = mini.Size.X.Offset * k
+		local x = mini.AnchorPoint.X == 1 and at.X.Offset - 10 * k or B[1][3] + 10 * k + w
 		B[2] = B[2] or {}
-		B[2][1], B[2][2], B[2][3], B[2][4] = x - w, at.Y.Offset, x, at.Y.Offset + mini.Size.Y.Offset
+		B[2][1], B[2][2], B[2][3], B[2][4] = x - w, at.Y.Offset, x, at.Y.Offset + mini.Size.Y.Offset * k
 	else B[2] = nil end
 	GD.PlaceMarker(C.Main, cam, C.Target, C.TargetR or 3.5, t, C.TargetUp, B)
 	GD.LiftSpots(C.Main, dt)
@@ -23807,11 +24176,17 @@ function GD.Frame(C, t, dt)
 	GD.PaintSeal(C.NextSeal, T.Accent)
 	GD.TurnSeal(C.NextSeal, GD.NextPos and not App.Planner.W.Hidden and GD.NextPos + Vector3.new(0, 0.12, 0) or nil, 1.8, dt, false, GD.NextPos)
 	GD.TurnStaffs(dt)
-	if Cfg.Motion ~= false then   -- the light round the sign's edge
-		M.Sign.StrokeG.Rotation = (M.Sign.StrokeG.Rotation + dt * (C.Ready and 150 or 60)) % 360
+	-- the sign: light runs round its edge, and now and then a glint over it when you can do the step
+	local N = M.Sign
+	if move then
+		N.EdgeG.Rotation = (N.EdgeG.Rotation + dt * (C.Ready and 150 or 60)) % 360
+		N.Ring.Stars.Rotation = C.Ring.Stars.Rotation
+		if C.Ready then N.GlintG.Offset = Vector2.new(t * 0.55 % 3 - 1.2, 0) end
 	end
-	C.Main.Sign.GemS.Scale = 1 + (C.Ready and p * 0.12 or 0)
-	C.Main.Sign.Stroke.Transparency = C.Ready and p * 0.35 or 0.15
+	N.Glint.Visible = C.Ready == true and move == true
+	N.Ring.Halo.ImageTransparency = glow
+	N.Light.ImageTransparency = C.Ready and 0.3 + p * 0.35 or 0.6
+	N.GemS.Scale = 1 + (C.Ready and p * 0.04 or 0)
 	if GD.Glow and GD.Glow.Enabled then
 		GD.Glow.FillTransparency = 0.6 + p * 0.25
 		GD.Glow.OutlineTransparency = p * 0.3
@@ -23820,7 +24195,8 @@ end
 -- ---------- notes and drawings: what you add to a guide's steps yourself ----------
 -- They're kept in the strategy: rec.Steps[i].Note, and rec.World, things drawn on the real map with the planner's
 -- tools (S = the recorded step it's shown on; without it, it's shown all through the guide). A shared code has both.
-GD.CARD_H, GD.MAX_NOTE, GD.MAX_SPOTS = 398, 300, 80
+GD.CARD_W, GD.CARD_H, GD.SMALL_H = 368, 470, 134   -- the card, and the folded one
+GD.MAX_NOTE, GD.MAX_SPOTS = 300, 80
 function GD.CleanNote(v)
 	v = App.Planner.Text(v, GD.MAX_NOTE)
 	return v and string.find(v, "%S") and v or nil
@@ -23930,31 +24306,48 @@ end
 function GD.Lay()
 	local C = GD.C
 	if not (C and C.Low) then return end
-	local h = 0
-	local small = Cfg.GuideSmall and not GD.Edit
-	C.Low.Visible, C.WaveChip.Visible, C.CashTrack.Visible = not small, not small, not small
-	if small then
-		C.NoteB.Visible, C.NoteF.Visible = false, false
-		h = 146 - GD.CARD_H
-	elseif C.NoteB.Visible then h = C.NoteB.Size.Y.Offset + 8
-	elseif C.NoteF.Visible then
-		h = U.TextHeight(C.NoteT.Text, 13, T.Font, 344 - 28 - 30) + 16
-		C.NoteF.Size = UDim2.new(1, -28, 0, h)
-		h += 8
-	end
-	-- a low screen (a phone): "up next" makes room for the buttons
+	local W, small = GD.CARD_W, Cfg.GuideSmall and not GD.Edit and true or false
 	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
-	local low = not small and vp and vp.Y > 0 and GD.CARD_H + h > vp.Y - 8
+	if vp and vp.Y <= 0 then vp = nil end
+	local h, note, low = GD.SMALL_H, 0, false
+	if small then C.NoteB.Visible, C.NoteF.Visible = false, false
+	else
+		if C.NoteB.Visible then note = C.NoteB.Size.Y.Offset + 8
+		elseif C.NoteF.Visible then
+			note = U.TextHeight(C.NoteT.Text, 13, T.Font, W - 36 - 30) + 16
+			C.NoteF.Size = UDim2.fromOffset(W - 36, note)
+			note += 8
+		end
+		h = GD.CARD_H + note
+		-- a low screen (a phone): "up next" makes room for the buttons
+		low = vp ~= nil and h > vp.Y - 8
+		if low then h -= 78 end
+	end
+	-- and if that's still too tall, the whole card gets a bit smaller
+	local k = vp and math.clamp(math.floor((vp.Y - 8) / h * 50) / 50, 0.6, 1) or 1
+	local sig = table.concat({ h, note, k, tostring(small), tostring(low), vp and vp.Y or 0 }, "|")
+	if C.LaySig == sig then return end
+	C.LaySig = sig
+	-- folded: just the step, with its wave and its cash in one line
+	C.Small, C.MainY, C.Eye = small, small and -2 or 76, Vector2.new(60, small and 54 or 132)
+	for _, f in ipairs(C.Frames.Big) do f.Visible = not small end
+	for _, f in ipairs(C.Frames.Small) do f.Visible = small end
+	for _, f in ipairs({ C.Low, C.WaveChip, C.Cash.F, C.Top }) do f.Visible = not small end
+	C.Row.Visible = small
+	C.Head.Size = UDim2.new(1, 0, 0, small and h or 64)
+	for i, b in ipairs({ C.CloseB, C.Fold }) do b.Position = UDim2.new(1, i == 1 and (small and -26 or -30) or (small and -54 or -63), 0, small and 24 or 36) end
+	C.CloseS.Scale, C.FoldS.Scale = small and 0.8 or 1, small and 0.8 or 1
+	GD.PutMeter(C)
 	C.NextF.Visible = not low
-	C.BtnF.Position = UDim2.fromOffset(0, low and 0 or 62)
-	if low then h -= 62 end
-	if C.NoteH == h then return end
-	C.NoteH = h
-	C.Low.Position = UDim2.fromOffset(0, small and 0 or (low and h + 62 or h))
-	U.Tween(C.Card, C.Laid and 0.3 or 0, { Size = UDim2.fromOffset(344, GD.CARD_H + h) })
+	C.BtnF.Position = UDim2.fromOffset(0, low and 292 or 370)
+	C.Low.Position = UDim2.fromOffset(0, note)
+	local time = C.Laid and 0.3 or 0
+	U.Tween(C.Card, time, { Size = UDim2.fromOffset(W, h) })
+	U.Tween(C.Scale, time, { Scale = k })
+	U.Tween(C.MainG, time, { Position = UDim2.fromOffset(0, C.MainY) })
 	C.Laid = true
 	-- grown past the bottom of the screen: up a little, and back where you put it when it's smaller again
-	local at = vp and Vector2.new(C.Home.X, math.max(0, math.min(C.Home.Y, vp.Y - GD.CARD_H - h - 4))) or C.Home
+	local at = vp and Vector2.new(C.Home.X, math.max(0, math.min(C.Home.Y, vp.Y - h * k - 4))) or C.Home
 	if C.At ~= at then
 		C.At = at
 		U.Tween(C.Card, 0.2, { Position = UDim2.fromOffset(at.X, at.Y) })
@@ -23967,18 +24360,17 @@ function GD.Buttons()
 	C.SpotsB.Text = Cfg.GuideSpots and "Hide tower spots" or "Show all spots"
 	C.PauseB.Visible = not GD.Edit
 	C.AutoSet(Cfg.GuideAuto)
-	U.Look(C.AutoB, { BackgroundColor3 = Cfg.GuideAuto and T.Raised:Lerp(T.Accent, 0.28) or T.Raised }, true)
-	U.Look(C.AutoS, { Color = Cfg.GuideAuto and T.AccentHi or T.White, Transparency = Cfg.GuideAuto and 0.5 or 0.89 }, true)
+	C.AutoLook(Cfg.GuideAuto, true)
 	C.AutoD.Text = GD.AutoText()
 	U.Look(C.AutoD, { TextColor3 = Cfg.GuideAuto and T.Sub:Lerp(T.White, 0.5) or T.Sub }, true)
-	C.NextB.Size = UDim2.fromOffset(344 - 28 - 72 - 8 - (GD.Edit and 0 or 104), 30)
+	C.NextB.Size = UDim2.fromOffset(GD.CARD_W - 36 - 78 - 6 - (GD.Edit and 0 or 102), 30)
 	C.Name.Text = GD.Edit and "Back and Next pick the step" or GD.Title
 	-- a long name gets smaller letters, then a second line, so all of it shows
-	local z = 11
+	local z = 12
 	while z > 9 and U.TextWidth(C.Name.Text, z, T.Regular) > 214 do z -= 1 end
 	local two = U.TextWidth(C.Name.Text, z, T.Regular) > 214
 	C.Name.TextSize, C.Name.TextWrapped = z, two
-	C.Name.Position, C.Name.Size = UDim2.fromOffset(48, two and 23 or 25), UDim2.new(1, -126, 0, two and 21 or 13)
+	C.Name.Position, C.Name.Size = UDim2.fromOffset(64, two and 39 or 41), UDim2.fromOffset(218, two and 22 or 15)
 end
 -- writing and drawing: the card stays on the step you pick, and the planner's toolbar draws on the map
 function GD.SetEdit(on, closing)
@@ -24066,29 +24458,35 @@ function GD.Spot(parent, signs, s, i, first)
 	local name, goal = tostring(s.Tower), s.Goal and GD.LvText(s.Goal) or ""
 	local wave = s.Wave and not s.Start and "Wave " .. s.Wave or "Any time"
 	local sub = (first and "Next" or "Step " .. i) .. "  ·  " .. wave
-	local nw, gw = math.ceil(U.TextWidth(name, 12, T.Bold)) + 2, goal ~= "" and math.ceil(U.TextWidth(goal, 12, T.Black)) + 2 or 0
-	local w, h, stem = 36 + math.ceil(math.max(nw + (gw > 0 and 5 + gw or 0), U.TextWidth(sub, 10, T.Font) + 2)) + 11, 35, 14
+	local nw, gw = math.ceil(U.TextWidth(name, 13, T.Font)) + 2, goal ~= "" and math.ceil(U.TextWidth(goal, 12, T.Bold)) + 2 or 0
+	local w, h, stem = 44 + math.ceil(math.max(nw + (gw > 0 and 6 + gw or 0), U.TextWidth(sub, 11, T.Regular) + 2)) + 14, 36, 16
 	local g, piece = W.Board(signs, a, w, 2 * (h + stem))
 	local foot = W.Board(f, a, 2, 2)
 	U.Corner(4).Parent = U.Frame({ Parent = foot, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = col, BackgroundTransparency = 0.1, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(8, 6), ZIndex = 1 })
 	local pole = U.Frame({ Parent = foot, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = col, BackgroundTransparency = 0.25, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(2, stem), ZIndex = 1 })
 	U.Corner(1).Parent = pole
-	local p = U.Frame({ Parent = g, AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = T.Card, BackgroundTransparency = 0.08, Position = UDim2.new(0.5, 0, 0.5, -stem), Size = UDim2.fromOffset(w, h), ZIndex = 2 })   -- (see GD.LiftSpots)
+	local p = U.Frame({ Parent = g, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0.5, -stem), Size = UDim2.fromOffset(w, h), ZIndex = 2 })   -- (see GD.LiftSpots)
 	local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
 	local base = vp and (vp.X < 900 or vp.Y < 500) and 0.8 or 1
 	local k = base * GD.FarSize(a)
 	local sc = U.New("UIScale", { Parent = p, Scale = k })
-	U.Corner(10).Parent = p
-	U.New("UIStroke", { Parent = p, Color = col, Thickness = first and 1.6 or 1.2, Transparency = first and 0.1 or 0.45 })
-	local gem = U.Frame({ Parent = p, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 18, 0.5, 0), Size = UDim2.fromOffset(25, 25), ZIndex = 3 })
-	GD.Tile(gem, s, col, 25)
-	local words = {}
+	-- the board, the tower's picture in its frame at the left end, and the point it stands on
+	local board = U.Frame({ Parent = p, Name = "Board", Position = UDim2.fromOffset(15, 0), Size = UDim2.new(1, -15, 1, 0), ZIndex = 1 })
+	local body, fill = U.Skin(board, "sign", 9, { Name = "Body" })
+	fill(T.White, 0.05)
+	U.New("UIGradient", { Parent = body, Rotation = 90, Color = ColorSequence.new(T.GlassTop:Lerp(T.Card, 0.3), T.GlassBottom) })
+	local _, edge = U.Skin(board, "signline", 9, { Name = "Edge", ZIndex = 1 })
+	edge(col, first and 0.1 or 0.35)
+	U.Pic(p, "tip", { Name = "Tip", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 1), Size = UDim2.fromOffset(10, 7), ImageColor3 = col })
+	local gem = U.Frame({ Parent = p, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 20, 0.5, 0), Size = UDim2.fromOffset(34, 34), ZIndex = 3 })
+	GD.Tile(gem, s, col, 34)
+	local words = { board }
 	local function word(t, font, size, c, x, y, tw)
 		table.insert(words, U.Text({ Parent = p, Text = t, Font = font, TextSize = size, TextColor3 = c, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(tw, size + 3), ZIndex = 3, TextTruncate = Enum.TextTruncate.None }))
 	end
-	word(name, T.Bold, 12, T.Text, 36, 4, nw)
-	if gw > 0 then word(goal, T.Black, 12, T.AccentHi, 41 + nw, 4, gw) end
-	word(sub, T.Font, 10, T.Sub, 36, 19, w - 40)
+	word(name, T.Font, 13, T.Text, 44, 3, nw)
+	if gw > 0 then word(goal, T.Bold, 12, T.AccentHi, 50 + nw, 4, gw) end
+	word(sub, T.Regular, 11, T.Sub, 44, 19, w - 52)
 	return f, { G = g, Piece = piece, P = p, Pole = pole, Words = words, At = a, Sc = sc, Base = base, Full = w, W = w * k, H = h * k, Stem = stem * k, Lift = 0, To = 0, Moved = true }
 end
 -- signs that would cover each other stand higher, like flags: the one nearest to you stays low. Worked out again only
@@ -24103,7 +24501,10 @@ function GD.LiftSpots(M, dt)
 		local list, taken = {}, {}
 		if M.Root.Visible then
 			local k, x, y = N.Scale.Scale, N.F.Position.X.Offset, N.F.Position.Y.Offset
-			table.insert(taken, { x - N.W * k / 2, y - N.H * k, x + N.W * k / 2, y + 4 })
+			-- the board, and the ring at its left end, which is taller
+			local l, up = x - N.W * k / 2, N.Up * k
+			table.insert(taken, { l + 40 * k, y - N.H * k, x + N.W * k / 2, y + 4 })
+			table.insert(taken, { l, y - N.H * k - up, l + 92 * k, y + up })
 			if M.On then
 				table.insert(taken, { M.Box[1], M.Box[2], M.Box[3], M.Box[4] })
 			end
@@ -24114,7 +24515,7 @@ function GD.LiftSpots(M, dt)
 			if s and s.G.Visible then
 				s.X, s.Y = s.G.Position.X.Offset, s.G.Position.Y.Offset
 				local k = s.Base * GD.FarSize(s.At)
-				if s.Sc.Scale ~= k then s.Sc.Scale, s.H, s.Stem, s.Moved = k, 35 * k, 14 * k, true end
+				if s.Sc.Scale ~= k then s.Sc.Scale, s.H, s.Stem, s.Moved = k, 36 * k, 16 * k, true end
 				table.insert(list, s)
 			end
 		end
@@ -24125,7 +24526,7 @@ function GD.LiftSpots(M, dt)
 			local low, small, hit
 			for try = 1, 2 do
 				small = try == 2
-				s.W = (small and 36 or s.Full) * s.Sc.Scale
+				s.W = (small and 40 or s.Full) * s.Sc.Scale
 				low, hit = s.Y - s.Stem, true
 				local x1, x2 = s.X - s.W / 2 - 3, s.X + s.W / 2 + 3
 				while hit and s.Y - low < most and low - s.H > 0 do
@@ -24141,7 +24542,7 @@ function GD.LiftSpots(M, dt)
 			s.To = s.Y - s.Stem - low
 			if s.Small ~= small then
 				s.Small = small
-				s.P.Size = UDim2.fromOffset(small and 36 or s.Full, 35)
+				s.P.Size = UDim2.fromOffset(small and 40 or s.Full, 36)
 				for _, t in ipairs(s.Words) do t.Visible = not small end
 			end
 			if s.G.ZIndex ~= 200 - i then s.G.ZIndex = 200 - i end
@@ -28850,16 +29251,18 @@ function SM.GuideMini(st)
 	if st.Pos and not st.About then return end
 	local cam = workspace.CurrentCamera
 	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-	local x = C.At and C.At.X or vp.X - 362
+	local x, k = C.At and C.At.X or vp.X - GD.CARD_W - 18, C.Scale.Scale
 	local left = x >= 200
-	local w = math.min(280, left and x - 30 or vp.X - x - 344 - 30)
+	local w = math.min(280, math.floor((left and x - 30 or vp.X - x - GD.CARD_W * k - 30) / k))
 	if w < 120 then return end
-	local f = U.Frame({ Parent = C.Card, Name = "Mini", BackgroundColor3 = T.Card, BackgroundTransparency = 0.04, AnchorPoint = Vector2.new(left and 1 or 0, 0), Position = UDim2.new(left and 0 or 1, left and -10 or 10, 0, 0), ZIndex = 10, Active = true })
+	local f = U.Frame({ Parent = C.Card, Name = "Mini", AnchorPoint = Vector2.new(left and 1 or 0, 0), Position = UDim2.new(left and 0 or 1, left and -10 or 10, 0, 0), ZIndex = 10, Active = true })
 	local pic = SM.Mini(f, GD.Rec, st.Pin, w - 16, 190)
 	if not pic then f:Destroy() return end
 	SM.MiniF = f
-	U.Corner(12).Parent = f
-	U.Stroke(0.88).Parent = f
+	local _, fill = U.Skin(f, "cut", 10)
+	local _, line = U.Skin(f, "line", 10, { Name = "Line" })
+	fill(T.Card, 0.04)
+	line(T.AccentHi, 0.45)
 	pic.Position = UDim2.fromOffset(8, 28)
 	local pw, ph = pic.Size.X.Offset, pic.Size.Y.Offset
 	U.Text({ Parent = f, Text = "On your plan", Font = T.Bold, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(10, 6), Size = UDim2.new(1, -20, 0, 18) })

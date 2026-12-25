@@ -60,6 +60,20 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.42.0
+The guide card and the signs have the Runic look too.
+
+**New**
+- **The guide card:** the step's tower sits in a ring of runes that fills up as you earn the money, with the step, the level and the wave next to it. The bar below shows how much you have and what it costs, and says **Ready** when you can go.
+- **The signs on the map** have the same look. The one for your step has the ring, the level and the cost; the ones for later towers are small, with the tower's picture.
+- **Off the screen?** A small rune compass at the edge points to the spot, with the sign next to it.
+- **Folded, the card is one slim strip** with everything you need: tower, level, wave and money. Drag it anywhere.
+- It all follows your theme's color, also when you change it during a guide.
+- The new look needs a few small pictures. They download once. Without them you get plain shapes.
+
+**Fixed**
+- The sign no longer slides under the guide card when a spot is off the screen or behind the card.
+
 ### 1.41.0
 Wspr notices when Tower Defense X is updated.
 
