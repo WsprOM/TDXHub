@@ -60,6 +60,22 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.44.0
+The status card and every pop-up in the Runic look. With this the redesign is complete.
+
+**New**
+- **The status card** has the frame of the small guide card, with your wave, cash and towers in one strip. Every row has its own sign: green is on, gray is off or has nothing to do, yellow is waiting. A sign glows for as long as Wspr is replacing a tower or recording.
+- **Messages** have a sign and a light in the color of what they say: green when something worked, yellow or red when something needs you. A line with a star runs back while the message is up, so you see how long it stays.
+- **Small labels, help cards and menus**, the search results, the ability bar, the drawing toolbar and the boxes in the strategy maker match the rest now.
+
+**Changed**
+- When you make the status card more see-through, its small words get brighter, so they stay readable on a light map.
+- **There is only one Wspr now.** The separate test version is gone: the normal load line always has the newest one. If you still run an old test version, it changes to the normal one by itself.
+- **Save a test report by itself** is off until you switch it on. If you had it on, it stays on.
+
+**Fixed**
+- The first test report of a match could make the game stutter once for a moment. It's now made in many small pieces, and the report names the piece that took longest.
+
 ### 1.43.0
 Minimized, Wspr is a glowing rune stone.
 
