@@ -60,6 +60,17 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.38.1
+Dates in words, and a battle log you can read by day.
+
+**Changed**
+- **Dates have the month's name:** "December 25 at 03:17" instead of "2026-12-25 03:17". The year is only there when it isn't this one. This goes for the battle log, the names of strategies (also the ones you already have), what you taught Wspr, and the reports.
+- **The Battle log is grouped by day:** Today, Yesterday, then the date, each with its number of battles. In a match the ones on your map still come first.
+- A battle's line is shorter: when it started, how long it lasted, the wave, the result and what you did. Things you didn't do aren't listed as 0.
+- Search finds dates too: type "december 24" or "yesterday".
+- A strategy whose name doesn't say when it was made has the date at the end of its line.
+- Test reports are saved as "December 25, 2026 at 03-17-43.txt". Older reports keep their name.
+
 ### 1.38.0
 Repairs the base for you in the Xenon Invasion event, while you stand next to it.
 

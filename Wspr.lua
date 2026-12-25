@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.38.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.38.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -791,6 +791,26 @@ end
 function U.Safe(label, cb, ...)
 	local ok, err = pcall(cb, ...)
 	if not ok then Con.Log("WARN", label .. " failed: " .. tostring(err)) end
+end
+-- dates are saved as "2026-12-25 03:17" (that sorts, and older versions read it) and shown with the month's name:
+-- "December 25 at 03:17", with the year when it isn't this one, or always (full)
+U.MONTHS = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
+function U.Date(v, full)
+	local y, m, d, t = string.match(tostring(v or ""), "^(%d%d%d%d)%-(%d%d)%-(%d%d)%s*(.*)$")
+	local month = U.MONTHS[tonumber(m)]
+	if not month then return tostring(v or "") end
+	return month .. " " .. tonumber(d) .. ((full or y ~= os.date("%Y")) and (", " .. y) or "") .. (t ~= "" and (" at " .. t) or "")
+end
+-- the day alone, as a heading: "Today  ·  December 25"
+function U.Day(v)
+	local day = string.match(tostring(v or ""), "^%d%d%d%d%-%d%d%-%d%d")
+	if not day then return "No date" end
+	local near = day == os.date("%Y-%m-%d") and "Today  ·  " or day == os.date("%Y-%m-%d", os.time() - 86400) and "Yesterday  ·  " or ""
+	return near .. U.Date(day)
+end
+-- the same inside a longer text, like the name of a strategy
+function U.DatesIn(text)
+	return (string.gsub(text, "%d%d%d%d%-%d%d%-%d%d %d%d:%d%d", function(v) return U.Date(v) end))
 end
 function U.Ago(t)
 	local d = math.max(0, os.clock() - t)
@@ -4028,7 +4048,7 @@ function SR.SpeedStatus()
 	end
 	local f = SR.SpeedFmt()
 	if not f then return "Built in for TDX: solo and party 0.5x / 1.5x (and the party vote) work with no learning (you need the speed gamepass). Learn only if the game changes its speed button." end
-	return "Learned " .. tostring(f.Learned) .. ": " .. SR.CallText(f.Choice) .. (f.Vote and ("  then the vote  " .. SR.CallText(f.Vote)) or "  (no vote seen: press Learn again and vote too)")
+	return "Learned " .. U.Date(f.Learned) .. ": " .. SR.CallText(f.Choice) .. (f.Vote and ("  then the vote  " .. SR.CallText(f.Vote)) or "  (no vote seen: press Learn again and vote too)")
 end
 -- a tower auto-replace put back gets a new hash: keep it tied to the same step
 function SR.Remap(old, new)
@@ -4149,7 +4169,7 @@ function SR.Stop(name)
 	local waves = 0
 	for _, s in ipairs(rec.Steps) do if type(s.Wave) == "number" and s.Wave > waves then waves = s.Wave end end
 	rec.Waves = waves
-	rec.Name = (name and name ~= "") and name or (rec.Map .. "  ·  " .. rec.Created)
+	rec.Name = (name and name ~= "") and name or (rec.Map .. "  ·  " .. U.Date(rec.Created))
 	SR.Load()
 	table.insert(SR.Saved, 1, rec)
 	SR.Write()
@@ -4166,7 +4186,10 @@ function SR.Load()
 	local ok, data = pcall(function() return S.HttpService:JSONDecode(readfile(SR.File)) end)
 	if ok and type(data) == "table" and type(data.Strategies) == "table" then
 		for _, r in ipairs(data.Strategies) do
-			if type(r) == "table" and type(r.Steps) == "table" and type(r.Name) == "string" then table.insert(SR.Saved, r) end
+			if type(r) == "table" and type(r.Steps) == "table" and type(r.Name) == "string" then
+				r.Name = U.DatesIn(r.Name)
+				table.insert(SR.Saved, r)
+			end
 		end
 	elseif not ok then
 		Con.Log("WARN", "couldn't read " .. SR.File .. ": " .. tostring(data))
@@ -4198,7 +4221,7 @@ function SR.Autosave()
 	SR.Load()
 	local snap = table.clone(SR.Rec)
 	snap.Started = nil
-	snap.Name = snap.Map .. "  ·  " .. snap.Created .. "  (auto-saved)"
+	snap.Name = snap.Map .. "  ·  " .. U.Date(snap.Created) .. "  (auto-saved)"
 	snap.Unfinished = true
 	local list = { snap }
 	for _, r in ipairs(SR.Saved) do table.insert(list, r) end
@@ -4692,7 +4715,7 @@ function SR.Decode(code)
 		return string.sub(v, 1, max)
 	end
 	local rec = { Version = 1, Steps = {}, Imported = true }
-	rec.Name = text(data.n, 60) or "Imported strategy"
+	rec.Name = U.DatesIn(text(data.n, 60) or "Imported strategy")
 	if rec.Name == "" then rec.Name = "Imported strategy" end
 	rec.Map = text(data.m, 60) or "unknown map"
 	rec.Created = text(data.c, 20) or ""
@@ -5102,10 +5125,16 @@ function BL.Counts(b)
 end
 function BL.Summary(b)
 	local c = BL.Counts(b)
-	local parts = { tostring(b.Created or "?"), BL.Clock(b.Duration), "wave " .. tostring(b.Waves or "?") }
+	local at = string.match(tostring(b.Created or ""), "%d%d:%d%d$")   -- (the day is the heading above it)
+	local parts = { (BL.R and BL.R.Rec == b and "running for " or "lasted ") .. BL.Clock(b.Duration), "wave " .. tostring(b.Waves or "?") }
+	if at then table.insert(parts, 1, "at " .. at) end
+	parts[1] = string.upper(string.sub(parts[1], 1, 1)) .. string.sub(parts[1], 2)
 	if b.Result then table.insert(parts, b.Result) end
-	table.insert(parts, string.format("%s, %s, %s", U.Plural(c.place, "tower"), U.Plural(c.upgrade, "upgrade"), U.Plural(c.sell, "sell")) 
-		.. (c.act > 0 and (", " .. U.Plural(c.act, "ability", "abilities")) or "") .. (c.aim > 0 and (", " .. U.Plural(c.aim, "targeting change")) or ""))
+	local did = {}
+	for _, x in ipairs({ { c.place, "tower" }, { c.upgrade, "upgrade" }, { c.sell, "sell" }, { c.act, "ability", "abilities" }, { c.aim, "targeting change" } }) do
+		if x[1] > 0 then table.insert(did, U.Plural(x[1], x[2], x[3])) end
+	end
+	table.insert(parts, #did > 0 and table.concat(did, ", ") or "nothing placed")
 	local sp = type(b.SpeedLog) == "table" and b.SpeedLog[#b.SpeedLog]
 	if sp then table.insert(parts, "speed " .. SR.SpeedText(sp.V)) end
 	return table.concat(parts, "  ·  ")
@@ -5122,7 +5151,7 @@ function BL.ToStrategy(b)
 	for _, st in ipairs(steps) do if type(st.Wave) == "number" and st.Wave > waves then waves = st.Wave end end
 	local rec = { Version = 1, Map = b.Map, Mode = b.Mode, Join = b.Join, Place = b.Place, Created = b.Created, Steps = steps, Waves = waves, FromBattle = true,
 		Loadout = type(b.Loadout) == "table" and table.clone(b.Loadout) or nil }
-	rec.Name = SR.FreeName(BL.Title(b) .. "  ·  " .. tostring(b.Created or ""))
+	rec.Name = SR.FreeName(BL.Title(b) .. "  ·  " .. U.Date(b.Created))
 	table.insert(SR.Saved, 1, rec)
 	SR.Write()
 	Con.Event("info", "Saved a battle as the strategy " .. rec.Name)
@@ -5131,7 +5160,7 @@ end
 -- a code for a battle, the same kind as a strategy's
 function BL.Export(b)
 	local rec = table.clone(b)
-	rec.Name = BL.Title(b) .. "  ·  " .. tostring(b.Created or "")
+	rec.Name = BL.Title(b) .. "  ·  " .. U.Date(b.Created)
 	return SR.Export(rec)
 end
 
@@ -11114,7 +11143,7 @@ function App.HereMap()
 end
 -- the search box and the map button in a section's header
 function App.ListTools(key, slot, frame)
-	local L = { Q = "", Rows = {}, Heads = {}, F = frame }
+	local L = { Q = "", Rows = {}, Heads = {}, Days = {}, F = frame }
 	App.Lists[key] = L
 	slot.Size = UDim2.fromOffset(390, 26)
 	slot.Parent.Size = UDim2.new(1, 0, 0, 30)
@@ -11150,7 +11179,7 @@ function App.ListSort(list, mapOf, starOf)
 end
 function App.ListClear(L)
 	for _, c in ipairs(L.F:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
-	L.Rows, L.Heads, L.None = {}, {}, nil
+	L.Rows, L.Heads, L.Days, L.None = {}, {}, {}, nil
 end
 -- after the rows are made: the two headings, then the filters
 function App.ListDone(key)
@@ -11161,12 +11190,28 @@ function App.ListDone(key)
 			L.Heads[g] = U.Text({ Parent = L.F, Text = text, Font = T.Bold, TextSize = 12, TextColor3 = g == 1 and T.AccentHi or T.Muted, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = (g - 1) * 5000 })
 		end
 	end
+	-- a heading per day, for the lists that say which day a row is from: its name, a line, how many
+	local last
+	for _, r in ipairs(L.Rows) do
+		if r.Day then
+			if not (last and last.G == r.G and last.Day == r.Day) then
+				local h = U.Frame({ Parent = L.F, Name = "Day", Size = UDim2.new(1, 0, 0, 24), LayoutOrder = r.F.LayoutOrder - 1 })
+				local x = U.TextWidth(r.Day, 12, T.Font) + 8
+				U.Text({ Parent = h, Text = r.Day, Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(4, 0), Size = UDim2.new(0, x, 1, 0) })
+				U.Line(h, false, { Position = UDim2.new(0, x + 10, 0.5, 0), Size = UDim2.new(1, -x - 90, 0, 1) })
+				last = { G = r.G, Day = r.Day, F = h, N = U.Text({ Parent = h, Text = "", Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right,
+					AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -4, 0, 0), Size = UDim2.new(0, 70, 1, 0) }) }
+				table.insert(L.Days, last)
+			end
+			r.Under = last
+		end
+	end
 	App.ListShow(key)
 end
 -- only what matches the search and the map
 function App.ListShow(key)
 	local L = App.Lists[key]
-	local maps, has, n, shown = {}, { 0, 0 }, 0, 0
+	local maps, has, days, n, shown = {}, { 0, 0 }, {}, 0, 0
 	for _, r in ipairs(L.Rows) do if not maps[r.Map] then maps[r.Map] = r.MapName n += 1 end end
 	if L.Map and not maps[L.Map] then L.Map = nil end
 	for _, r in ipairs(L.Rows) do
@@ -11174,11 +11219,19 @@ function App.ListShow(key)
 		for w in string.gmatch(L.Q, "%S+") do ok = ok and string.find(r.Key, w, 1, true) ~= nil end
 		r.F.Visible = ok
 		if r.Extra then r.Extra.Visible = ok end
-		if ok then shown += 1 has[r.G] += 1 end
+		if ok then
+			shown += 1
+			has[r.G] += 1
+			if r.Under then days[r.Under] = (days[r.Under] or 0) + 1 end
+		end
 	end
 	local two = false
 	for _, r in ipairs(L.Rows) do if r.G == 2 then two = true end end
 	for g, h in pairs(L.Heads) do h.Visible = two and has[g] > 0 end
+	for _, d in ipairs(L.Days) do
+		d.F.Visible = days[d] ~= nil
+		d.N.Text = U.Plural(days[d] or 0, "battle")
+	end
 	local text = L.Map and maps[L.Map] or "All maps"
 	L.MapB.Text = text
 	L.MapB.Size = UDim2.fromOffset(U.TextWidth(text, 13, T.Font) + 24, 26)
@@ -11221,7 +11274,7 @@ function App.ListRow(key, o)
 	if under then tw = W - x - 12 end
 	local name = U.Text({ Parent = row, Text = o.Name, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top })
 	local sub = U.Text({ Parent = row, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top })
-	local r = { F = row, Name = name, Sub = sub, G = o.G, Map = App.Maps.Norm(App.Maps.Display(o.Map)), MapName = tostring(App.Maps.Display(o.Map)) }
+	local r = { F = row, Name = name, Sub = sub, G = o.G, Day = o.Day, Map = App.Maps.Norm(App.Maps.Display(o.Map)), MapName = tostring(App.Maps.Display(o.Map)) }
 	function r.SetSub(text)
 		if sub.Text == text and r.H then return end
 		sub.Text = text
@@ -12888,7 +12941,7 @@ function App.ABBlock(c, parent, order, t, x)
 		local call, teaching = AB.AimCalls()[key], AB.AimTeach and AB.AimTeach.Key == key
 		if not call or Cfg.DevMode then
 			local row = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = 3 })
-			local txt = teaching and "Watching: use it by hand on any tower now." or (call and "Learned " .. (call.Learned or "") .. "." or "Use it once by hand on any tower: Wspr sees how it's sent.")
+			local txt = teaching and "Watching: use it by hand on any tower now." or (call and "Learned " .. U.Date(call.Learned) .. "." or "Use it once by hand on any tower: Wspr sees how it's sent.")
 			U.Text({ Parent = row, Text = txt, Font = T.Regular, TextSize = 12, TextColor3 = teaching and T.Accent or (call and T.Good or T.Warn), TextWrapped = true, Size = UDim2.new(1, -100, 1, 0) })
 			local b = U.Button(row, teaching and "Cancel" or (call and "Relearn" or "Learn"), "ghost", function()
 				if teaching then
@@ -13598,7 +13651,8 @@ App.PageUpdate.Strategy = function()
 		end
 		row = App.ListRow("Strategy", { G = e.G, Order = i, Left = 36, Map = r.Map, Star = r.Star == true, Find = table.concat(towers, " "), Buttons = buttons,
 			Name = r.Name .. (r.Imported and "  ·  imported" or "") .. (r.FromBattle and "  ·  from a battle" or "") .. (r.Unfinished and "  ·  unfinished" or ""),
-			Sub = string.format("%s%s  ·  %s, %s%s  ·  up to wave %s", tostring(App.Maps.Display(r.Map)), r.Mode and ("  ·  " .. r.Mode) or "", U.Plural(places, "tower"), U.Plural(ups, "upgrade"), sells > 0 and (", " .. U.Plural(sells, "sell")) or "", tostring(r.Waves or "?")) .. (blank > 0 and ("  ·  " .. U.Plural(blank, "spot") .. " not known yet") or ""),
+			Sub = string.format("%s%s  ·  %s, %s%s  ·  up to wave %s", tostring(App.Maps.Display(r.Map)), r.Mode and ("  ·  " .. r.Mode) or "", U.Plural(places, "tower"), U.Plural(ups, "upgrade"), sells > 0 and (", " .. U.Plural(sells, "sell")) or "", tostring(r.Waves or "?")) .. (blank > 0 and ("  ·  " .. U.Plural(blank, "spot") .. " not known yet") or "")
+				.. ((type(r.Created) == "string" and r.Created ~= "" and not string.find(r.Name, U.Date(string.sub(r.Created, 1, 10)), 1, true)) and ("  ·  " .. U.Date(string.sub(r.Created, 1, 10))) or ""),
 			OnStar = function()
 				r.Star = not r.Star or nil
 				SR.Write()
@@ -17118,7 +17172,7 @@ function App.BLRenderDetails(b)
 	local function kv(k, v) order += 1 U.KV(App.BLDet, k, v, order) end
 	kv("Map", tostring(b.Map or "?"))
 	kv("Mode", b.Mode or "not shown by the game")
-	kv("Started", tostring(b.Created or "?") .. (live and "  (being recorded)" or ""))
+	kv("Started", (b.Created and U.Date(b.Created, true) or "?") .. (live and "  (being recorded)" or ""))
 	kv("Length", BL.Clock(b.Duration))
 	kv("Reached", "wave " .. tostring(b.Waves or "?") .. (b.Result and ("  ·  " .. b.Result) or ""))
 	if b.Hp then kv("Base health at the end", U.Short(b.Hp) .. (b.Max and (" / " .. U.Short(b.Max)) or "")) end
@@ -17230,7 +17284,8 @@ function App.BLRenderList(all)
 		end
 		local towers = {}
 		for _, st in ipairs(b.Steps) do if st.K == "place" then table.insert(towers, tostring(st.Tower)) end end
-		local r = App.ListRow("Battles", { G = e.G, Order = i, Left = 28, Map = b.Map or "unknown map", Color = live and T.Accent or nil, Find = table.concat(towers, " "), Buttons = buttons,
+		local r = App.ListRow("Battles", { G = e.G, Order = i, Left = 28, Map = b.Map or "unknown map", Color = live and T.Accent or nil, Buttons = buttons,
+			Day = U.Day(b.Created), Find = table.concat(towers, " ") .. " " .. U.Day(b.Created) .. " " .. U.Date(b.Created, true) .. " " .. tostring(b.Created or ""),
 			Name = BL.Title(b) .. (live and "  ·  now" or ""), Sub = BL.Summary(b) })
 		local dot = U.Frame({ Parent = r.F, BackgroundColor3 = live and T.Bad or (b.Result == "won" and T.Good or (b.Result == "lost" and T.Warn or T.Muted)), BackgroundTransparency = 0, Position = UDim2.new(0, 12, 0.5, -4), Size = UDim2.fromOffset(8, 8) })
 		U.Corner(UDim.new(1, 0)).Parent = dot
@@ -17243,7 +17298,7 @@ App.PageUpdate["Battle log"] = function()
 	local all = BL.All()
 	local keys = {}
 	for _, b in ipairs(all) do table.insert(keys, tostring(b.Id)) end
-	local sig = table.concat(keys, "|") .. "|" .. App.BLList.AbsoluteSize.X .. "|" .. tostring((App.HereMap()))
+	local sig = table.concat(keys, "|") .. "|" .. App.BLList.AbsoluteSize.X .. "|" .. tostring((App.HereMap())) .. "|" .. os.date("%Y-%m-%d")
 	if sig ~= App.BLSig then
 		App.BLSig = sig
 		App.BLRenderList(all)
@@ -17576,7 +17631,7 @@ function App.AJRender()
 		if type(c) ~= "table" then status = "not taught yet"
 		elseif c.Built and c ~= own then status = "built into Wspr  ·  " .. AJ.Describe(label)
 		elseif c.From then status = "worked out from " .. c.From .. "  ·  " .. AJ.Describe(label)
-		else status = "taught " .. tostring(c.At or "") .. "  ·  " .. AJ.Describe(label) end
+		else status = "taught " .. U.Date(c.At) .. "  ·  " .. AJ.Describe(label) end
 		U.Text({ Parent = row, Text = status, Font = T.Regular, TextSize = 12, TextColor3 = type(c) == "table" and T.Sub or T.Muted, Position = UDim2.fromOffset(36, 25), Size = UDim2.new(1, -220, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })
 		row.MouseButton1Click:Connect(function()
 			Cfg.JoinPick = label
@@ -20139,7 +20194,7 @@ end
 --// ==========================================================
 -- adds the lines to out. rest: called between the parts (the test report waits a frame there)
 function App.ReportLines(out, rest)
-	table.insert(out, "Wspr " .. VERSION .. " report  " .. os.date("%Y-%m-%d %H:%M:%S") .. "  place " .. game.PlaceId)
+	table.insert(out, "Wspr " .. VERSION .. " report  " .. U.Date(os.date("%Y-%m-%d %H:%M:%S"), true) .. "  place " .. game.PlaceId)
 	local pf = Perf.Summary()
 	table.insert(out, string.format("performance (last %ds): %.2f ms per frame, %.1f ms per second, slowest %.1f ms, %d requests sent",
 		pf.Secs, pf.PerFrame, pf.PerSec, pf.Worst, pf.Sent))
@@ -20438,7 +20493,7 @@ function TR.Look(now)
 end
 function TR.Text(rest)
 	local rec, d = BL.R and BL.R.Rec, App.Data or {}
-	local out = { "WSPR TEST REPORT  ·  version " .. VERSION .. (G.WsprBranch and ("  ·  test version " .. G.WsprBranch) or "") .. "  ·  saved " .. os.date("%Y-%m-%d %H:%M:%S") }
+	local out = { "WSPR TEST REPORT  ·  version " .. VERSION .. (G.WsprBranch and ("  ·  test version " .. G.WsprBranch) or "") .. "  ·  saved " .. U.Date(os.date("%Y-%m-%d %H:%M:%S"), true) }
 	local function add(v) table.insert(out, v) end
 	pcall(TR.Guide)
 	add(string.format("match: %s  ·  %s  ·  wave %s  ·  %s  ·  %s played  ·  base %s of %s", tostring(rec and rec.Map or SR.MapName()), tostring(rec and rec.Mode or "mode not known"), TR.Wave(),
@@ -20484,21 +20539,31 @@ function TR.Text(rest)
 	return table.concat(out, "\n")
 end
 -- this match's file. The oldest ones go, so there are never more than KEEP (only files named like these are touched)
+-- when a report was saved, from its file's name, so they can be put in order (nil: not one of Wspr's).
+-- "December 25, 2026 at 03-17-43.txt", or "2026-12-25_03-17-43.txt" as it was up to 1.38.0
+function TR.When(name)
+	local d, t = string.match(name, "^(%d%d%d%d%-%d%d%-%d%d)_(%d%d%-%d%d%-%d%d)%.txt$")
+	if d then return d .. " " .. t end
+	local month, day, y, at = string.match(name, "^(%a+) (%d+), (%d%d%d%d) at (%d%d%-%d%d%-%d%d)%.txt$")
+	local m = month and table.find(U.MONTHS, month)
+	return m and string.format("%s-%02d-%02d %s", y, m, tonumber(day), at) or nil
+end
 function TR.Open()
 	if TR.File then return end
 	if typeof(makefolder) ~= "function" then TR.File = "Wspr_report.txt" return end
 	pcall(makefolder, "Wspr")
 	pcall(makefolder, TR.Dir)
 	if typeof(listfiles) ~= "function" or typeof(delfile) ~= "function" then TR.File = TR.Dir .. "/latest.txt" return end
-	TR.File = TR.Dir .. "/" .. os.date("%Y-%m-%d_%H-%M-%S") .. ".txt"
+	TR.File = TR.Dir .. "/" .. U.Date(os.date("%Y-%m-%d %H-%M-%S"), true) .. ".txt"
 	pcall(function()
 		local names = {}
 		for _, p in ipairs(listfiles(TR.Dir)) do
-			local n = string.match(tostring(p), "(%d%d%d%d%-%d%d%-%d%d_%d%d%-%d%d%-%d%d%.txt)$")
-			if n then table.insert(names, n) end
+			local n = string.match(tostring(p), "([^/\\]+)$")
+			local when = n and TR.When(n)
+			if when then table.insert(names, { n, when }) end
 		end
-		table.sort(names)
-		for i = 1, #names - (TR.KEEP - 1) do pcall(delfile, TR.Dir .. "/" .. names[i]) end
+		table.sort(names, function(a, b) return a[2] < b[2] end)
+		for i = 1, #names - (TR.KEEP - 1) do pcall(delfile, TR.Dir .. "/" .. names[i][1]) end
 	end)
 end
 TR.OLD = "a newer one is being saved"
