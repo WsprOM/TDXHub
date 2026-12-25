@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.39.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.40.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -16042,7 +16042,8 @@ do
 			local L, k = t.L, vy / 1080
 			local wide = t.W * math.clamp(5 * k * math.max(Z + az * t.L / 2, 1) / (t.W * f), 1, 1.7)
 			bx, by, bz = bx * wide, by * wide, bz * wide
-			lo, hi = 1.1 + 0.5 * k, 3.4 * k
+			lo = 1.1 + 0.5 * k
+			hi = math.max(lo, 3.4 * k)   -- (on a phone's screen the most would be less than the least)
 			local all = t.Geo or t.CF ~= W.LastCF or t.LastF ~= f or t.LastVP ~= W.LastVP
 			t.Geo, t.CF, t.LastF, t.LastVP = false, W.LastCF, f, W.LastVP
 			if all then
@@ -16054,6 +16055,13 @@ do
 					else show(p, false) if p.Glow then show(p.Glow, false) end end
 				end
 				if t.Id then for _, p in ipairs(t.Kites) do flat(p, p.S1, p.S2, 0, 1) end end
+			end
+			-- the runes move all the time
+			for _, m in ipairs(t.M) do
+				for _, p in ipairs(m.P) do
+					if p.Q > 0.02 and not p.None then bar(p, p.S1, p.V1, p.S1 + (p.S2 - p.S1) * p.Q, p.V1 + (p.V2 - p.V1) * p.Q)
+					else show(p, false) if p.Glow then show(p.Glow, false) end end
+				end
 			end
 			for _, x in ipairs(t.X) do
 				for i = 1, 4 do
@@ -22420,29 +22428,50 @@ function GD.TurnSeal(t, pos, r, dt, fast, key)
 end
 -- the line between the guide's towers: a thin staff on the ground with runes grown onto it, dotted breaks and a spearhead
 -- at each end. It's bright from the tower you placed last to the one you place now, and calm on to the next ones. A light
--- runs along it and wakes the runes; when a tower stands, that light writes the next line over the calm one.
+-- runs along it: each rune it passes turns over and is another one after that. In between they sway and glow a little by
+-- themselves, and sparks wind round the staff. When a tower stands, the light writes the next line over the calm one.
 -- Everything on it is a straight stroke. A place on it: how far along (studs), and how far beside it (1 = half its width)
 GD.LINE = { core = { 4, 0, 24, 10 }, stroke = { 36, 0, 48, 32 }, glow = { 92, 0, 96, 48 }, flow = { 0, 52, 192, 48 }, kite = { 2, 102, 116, 56 }, dot = { 192, 0, 40, 40 }, star = { 124, 102, 80, 80 } }
 GD.LinePic = { Url = string.gsub(App.SOURCE, "Wspr%.lua$", "brand/line1.png"), File = "Wspr/line1.png", Wait = {} }   -- a new name for a new picture
-GD.STAFF_W, GD.STAFF_TIP, GD.STAFF_MOST = 0.42, 4.2, 9
+GD.STAFF_W, GD.STAFF_TIP, GD.STAFF_MOST = 0.42, 4.2, 14
 -- the runes: how long each is, and its strokes (along, beside, along, beside), all in half widths. spin: a crystal that turns
 GD.STAVE = {
-	{ 2.2, "spin" }, { 3.5, { 0, 0, 1.2, 1, 0, 0, 1.2, -1, 1.2, -1, 3.5, -1, 1.2, 1, 3.5, 1, 1.2, -1, 3.5, 1, 1.2, 1, 3.5, -1 } }, { 1.9, { 0, -0.75, 1.9, 0.65 } },
-	{ 2.5, { 0, 0, 0.85, 0.8, 0.85, 0.8, 1.7, 0, 0.7, -0.8, 2.45, 0.9, 1.4, -0.8, 2.45, 0.25 } }, { 2.5, { 0, -0.68, 2.5, -0.68, 0, 0.62, 2.5, 0.62, 0.8, -0.68, 1.7, 0.62 } }, { 3.2, { 0, -0.8, 2.4, 1, 0.8, -0.9, 3.2, 1 } },
-	{ 1.8, { 1.1, 0, 0, 1, 1.8, 0, 0.75, 1 } }, { 4.2, { 0, 0, 0.8, 0.9, 0.8, 0.9, 1.6, 0, 1.6, 0, 2.4, 0.95, 0.7, -0.68, 2.9, -0.68, 2.6, 0, 3.4, -0.9, 3.4, -0.9, 4.2, 0 } },
-	{ 3.2, { 0, 0, 0.75, 0.9, 0.75, 0.9, 1.5, 0, 1.5, 0, 2.4, 1, 2.2, 0, 3.2, 1 } }
+	{ 2.2, "spin" }, { 3.5, { 0, 0, 1.2, 1, 0, 0, 1.2, -1, 1.2, -1, 3.5, -1, 1.2, 1, 3.5, 1, 1.2, -1, 3.5, 1, 1.2, 1, 3.5, -1 } }, { 2.1, { 0.8, 0, 2.1, 1, 0.8, 0, 2.1, -1, 0, -0.45, 0, 0.45 } },
+	{ 2.5, { 0, 0, 0.85, 0.8, 0.85, 0.8, 1.7, 0, 0.7, -0.8, 2.45, 0.9, 1.4, -0.8, 2.45, 0.25 } }, { 2.5, { 0, -0.68, 2.5, -0.68, 0, 0.62, 2.5, 0.62, 0.8, -0.68, 1.7, 0.62 } }, { 2.5, { 0, 0.85, 1.7, -0.8, 0, -0.85, 1.7, 0.8, 1.7, -0.8, 2.5, 0, 1.7, 0.8, 2.5, 0 } },
+	{ 2.2, "spin" }, { 3.2, { 0, -0.8, 2.4, 1, 0.8, -0.9, 3.2, 1 } }, { 1.7, { 0, -0.75, 1.7, 0.75, 0, 0.75, 1.7, -0.75, 0.85, -1, 0.85, 1 } },
+	{ 2.6, { 0, 0, 0.9, 0.9, 0, 0, 0.9, -0.9, 0.9, 0.9, 1.8, 0, 0.9, -0.9, 1.8, 0, 1.8, 0, 2.6, 0.9, 1.8, 0, 2.6, -0.9 } }, { 2.2, { 0.7, 0, 1.3, 0.9, 0.7, 0, 1.3, -0.9, 1.3, 0.9, 2.2, 0.9, 1.3, -0.9, 2.2, -0.9, 0, -0.5, 0, 0.5 } }, { 2.2, { 0, 0.85, 0, -0.85, 0, 0.85, 2.2, -0.85, 0, -0.85, 2.2, 0.85, 2.2, 0.85, 2.2, -0.85 } },
+	{ 2.2, "spin" }, { 2.8, { 0, 0.85, 1.4, -0.85, 0, -0.85, 1.4, 0.85, 1.4, 0.85, 2.8, -0.85, 1.4, -0.85, 2.8, 0.85 } }, { 1.6, { 1.6, 0, 0.5, 0.95, 1.6, 0, 0.5, -0.95, 0.8, 0, 0, 0.6, 0.8, 0, 0, -0.6 } },
+	{ 2.4, { 0, 0, 0.5, 0.95, 0.5, 0.95, 1.9, -0.95, 1.9, -0.95, 2.4, 0 } }, { 2.4, { 0, 0, 0.6, 0.85, 0.6, 0.85, 1.8, 0.85, 1.8, 0.85, 2.4, 0, 0, 0, 0.6, -0.85, 0.6, -0.85, 1.8, -0.85, 1.8, -0.85, 2.4, 0 } }, { 1.4, { 0, -0.5, 0, 0.5, 0.7, -0.95, 0.7, 0.95, 1.4, -0.5, 1.4, 0.5 } },
+	{ 2.2, "spin" }, { 2.2, { 0, 0.9, 0.7, 0, 0, -0.9, 0.7, 0, 0.75, 0.9, 1.45, 0, 0.75, -0.9, 1.45, 0, 1.5, 0.9, 2.2, 0, 1.5, -0.9, 2.2, 0 } }, { 2.6, { 0, 0.6, 0.8, 0, 0, -0.6, 0.8, 0, 1.2, 0.95, 2.6, 0, 1.2, -0.95, 2.6, 0, 1.2, 0.95, 1.2, -0.95 } },
+	{ 2.6, { 0, 0, 1.3, 0.95, 1.3, 0.95, 2.6, 0, 0, 0, 1.3, -0.95, 1.3, -0.95, 2.6, 0, 1.3, -0.45, 1.3, 0.45 } }, { 1.6, { 0, -0.9, 0, 0.9, 1.6, -0.9, 1.6, 0.9, 0, 0.55, 1.6, -0.55 } }, { 2.6, { 0.7, 0.85, 0, 0, 0.7, -0.85, 0, 0, 1.9, 0.85, 2.6, 0, 1.9, -0.85, 2.6, 0, 1.3, -0.6, 1.3, 0.6 } }
 }
+-- what each one turns into when the light passes: two others that are about as long. GD.STAVE_LEN: the room for all three
+GD.STAVE_NEXT, GD.STAVE_LEN = {}, {}
+for k, a in ipairs(GD.STAVE) do
+	local set, long = { k }, a[1]
+	for _, most in ipairs({ 0.4, 0.8 }) do
+		for i = 1, #GD.STAVE - 1 do
+			local j = (k + i * 5 - 1) % #GD.STAVE + 1
+			local b = GD.STAVE[j]
+			if a[2] ~= "spin" and b[2] ~= "spin" and #set < 3 and math.abs(a[1] - b[1]) <= most and not table.find(set, j) then
+				table.insert(set, j)
+				long = math.max(long, b[1])
+			end
+		end
+	end
+	GD.STAVE_NEXT[k], GD.STAVE_LEN[k] = set, long
+end
 function GD.Smooth(x) x = math.clamp(x, 0, 1) return x * x * (3 - 2 * x) end
 -- what fits on a line this long (all in half widths): the runes, where the staff goes on and where the dots are. They stay
 -- together in threes; on a long line it's the staff between those that gets longer
 function GD.StaffPlan(long, id)
-	local tip = long < 24 and math.min(3.3, long * 0.36) or GD.STAFF_TIP
-	local room, gap, stop = long - 2 * tip, 0.5, 1.9
-	local list, used, breaks, i = {}, 0.9, 0, id * 3
+	local tip = math.clamp(long * 0.3, 1.2, long < 24 and 3 or GD.STAFF_TIP)
+	local room, gap, stop = long - 2 * tip, 0.45, 1.9
+	local list, used, breaks, i = {}, 0.8, 0, id * 3
 	while #list < GD.STAFF_MOST do
 		local k = i % #GD.STAVE + 1
 		local new = #list > 0 and i % 3 == 0
-		local add = GD.STAVE[k][1] + (#list == 0 and 0 or new and stop or gap)
+		local add = GD.STAVE_LEN[k] + (#list == 0 and 0 or new and stop or gap)
 		if used + add > room then break end
 		table.insert(list, { K = k, New = new })
 		used, breaks, i = used + add, breaks + (new and 1 or 0), i + 1
@@ -22450,7 +22479,7 @@ function GD.StaffPlan(long, id)
 	local free = room - used
 	local inner = math.min(0.7, free / (#list + 1))
 	local outer = (free - inner * math.max(0, #list - 1 - breaks)) / (breaks * 2 + 2)
-	local u, staff, dots = tip + 0.45 + outer, { tip }, {}
+	local u, staff, dots = tip + 0.4 + outer, { tip }, {}
 	for n, x in ipairs(list) do
 		if x.New then
 			u += outer
@@ -22460,7 +22489,7 @@ function GD.StaffPlan(long, id)
 			u += stop + outer
 		elseif n > 1 then u += gap + inner end
 		x.U = u
-		u += GD.STAVE[x.K][1]
+		u += GD.STAVE_LEN[x.K]
 	end
 	table.insert(staff, long - tip)
 	return tip, list, staff, dots
@@ -22473,7 +22502,7 @@ function GD.NewStaff(parent, a, b, o)
 	if flat < 1 or L < 2 then return nil end   -- (their circles nearly touch: no room for one)
 	local w = GD.STAFF_W
 	local t = { K = "staff", L = L, W = w, Ra = o.Ra, Bright = o.Bright, Plain = o.Plain, Dx = d.X / far, Dy = d.Y / far, Dz = d.Z / far, Nx = -d.Z / flat, Nz = d.X / flat,
-		P = a + d * (o.Ra / far), From = a, To = b, V = false, Fade = 0, Age = 0, Tick = 1, Clock = 0, Orbit = 0, Turn = 0, S = {}, X = {}, O = {}, All = {} }
+		P = a + d * (o.Ra / far), From = a, To = b, V = false, Fade = 0, Age = 0, Tick = 1, Clock = 0, Orbit = 0, Turn = 0, S = {}, X = {}, M = {}, O = {}, All = {} }
 	t.F = U.Frame({ Parent = parent, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 0 })
 	local function pic(name, z, tr)
 		local r = GD.LINE[name]
@@ -22513,12 +22542,21 @@ function GD.NewStaff(parent, a, b, o)
 		crystal(0, tip * 0.762, tip, 0, 0)
 		crystal(L - tip, L - tip * 0.762, L, L - tip, 2)
 	end
-	for _, x in ipairs(list) do
+	for n, x in ipairs(list) do
 		local s, r = x.U * w, GD.STAVE[x.K]
 		if r[2] == "spin" then crystal(s, s + 1.1 * w, s + 2.2 * w, s, x.U)
-		else for i = 1, #r[2], 4 do table.insert(t.S, stroke(s + r[2][i] * w, r[2][i + 1], s + r[2][i + 2] * w, r[2][i + 3], { At = s + r[2][i] * w })) end end
+		else
+			-- as many strokes as the one with the most of those it turns into
+			local m, most = { S = s + GD.STAVE_LEN[x.K] * w / 2, Set = GD.STAVE_NEXT[x.K], Off = n * 2.1 + (o.Id or 0), P = {} }, 0
+			for _, k in ipairs(m.Set) do most = math.max(most, #GD.STAVE[k][2] / 4) end
+			for i = 1, most do m.P[i] = stroke(m.S, 0, m.S, 0) end
+			GD.StaffRune(t, m, 1)
+			table.insert(t.M, m)
+		end
 	end
 	for _, u in ipairs(dots) do for k = 0, 2 do local p = pic("dot", 5, 0.2) p.S, p.Ang, p.H = u * w, k * math.pi * 2 / 3, -1 table.insert(t.O, p) end end
+	-- sparks that wind round the staff, to the next tower
+	if not o.Plain then for k = 1, t.Bright and math.clamp(math.floor(L / 5), 2, 6) or math.clamp(math.floor(L / 9), 1, 3) do local p = pic("dot", 5, 0) p.Fly, p.S, p.H = k, 0, -1 table.insert(t.O, p) end end
 	if not o.Plain then
 		t.Flow = pic("flow", 5, 0)
 		if t.Bright then t.Hit, t.Star = pic("glow", 3, 1), pic("star", 6, 1) end
@@ -22534,7 +22572,21 @@ function GD.NewStaff(parent, a, b, o)
 	if id then fill(id) end
 	return App.Planner.W.Seal(t)
 end
--- its colours: the theme's own, and white where the light is (in twelve steps)
+-- which rune stands there now: 1 to 3 of those it turns into
+function GD.StaffRune(t, m, n)
+	local r, w = GD.STAVE[m.Set[n]], t.W
+	local s, q = m.S - r[1] * w / 2, r[2]
+	m.N = n
+	for i, p in ipairs(m.P) do
+		local k = i * 4 - 3
+		p.None = q[k] == nil
+		if not p.None then
+			p.R1, p.W1, p.R2, p.W2 = s + q[k] * w, q[k + 1], s + q[k + 2] * w, q[k + 3]
+			p.S1, p.V1, p.S2, p.V2, p.S, p.At = p.R1, p.W1, p.R2, p.W2, (p.R1 + p.R2) / 2, math.min(p.R1, p.R2)
+		end
+	end
+end
+-- its colours: the theme's own, and white where the light is (in 24 steps)
 function GD.PaintStaff(t, col)
 	if t.Col == col then return end
 	t.Col, t.Paint = col, true
@@ -22542,9 +22594,10 @@ function GD.PaintStaff(t, col)
 	local main = Color3.fromHSV(h, s, math.max(v, 0.92))
 	local line = main:Lerp(T.White, t.Bright and 0.42 or 0.24)
 	t.Pal = {}
-	for i = 0, 12 do t.Pal[i] = line:Lerp(T.White, i / 12) end
+	for i = 0, 24 do t.Pal[i] = line:Lerp(T.White, i / 24) end
 	if t.Dark then t.Dark.F.ImageColor3 = Color3.new(0, 0, 0) end
 	for _, p in ipairs(t.S) do if p.Glow then p.Glow.F.ImageColor3 = main end end
+	for _, m in ipairs(t.M) do for _, p in ipairs(m.P) do if p.Glow then p.Glow.F.ImageColor3 = main end end end
 	for _, p in ipairs(t.Kites) do p.F.ImageColor3 = main end
 	if t.Flow then t.Flow.F.ImageColor3 = T.White end
 	if t.Hit then t.Hit.F.ImageColor3, t.Star.F.ImageColor3 = main, T.White end
@@ -22591,7 +22644,7 @@ function GD.TurnStaff(t, dt)
 	t.Tick, t.Calm, t.New, W.Stale = 0, still, true, true
 	if t.Off then return false end
 	local front, gone = t.Front or 1e4, t.Gone0 or -1e4
-	local head, power = -99, t.Bright and 1 or 0.5
+	local head, power, round = -99, t.Bright and 1 or 0.5, 0
 	if still then t.Turn, t.Orbit = math.pi / 4, 0.4
 	else
 		t.Turn = (t.Turn + tick * 0.8) % (math.pi * 2)
@@ -22599,7 +22652,7 @@ function GD.TurnStaff(t, dt)
 		if front > L + 9 then t.Clock += tick end
 		-- the light goes from one end to the other, then there's a pause. Faster on a long line
 		local speed = (t.Bright and 7.5 or 5.2) * math.sqrt(math.max(1, L / 14))
-		head = (t.Clock * speed) % (L + 9) - 1.5
+		head, round = (t.Clock * speed) % (L + 9) - 1.5, math.floor(t.Clock * speed / (L + 9))
 	end
 	t.Head = head
 	-- how bright it is there: up fast, and down slowly behind the light
@@ -22613,23 +22666,25 @@ function GD.TurnStaff(t, dt)
 		if t.Front then h = math.max(h, lamp(front, s)) end
 		return h * power
 	end
+	-- and a soft glow of their own, that wanders along the line
+	local function glow(s) return (still and 0.14 or 0.06 + 0.3 * (0.5 + 0.5 * math.sin(t.Age * 1.9 - s * 1.1)) ^ 2) * power end
 	local writing, paint = t.Front ~= nil or t.Gone0 ~= nil or t.Mid, t.Paint
 	t.Mid = t.Front ~= nil or t.Gone0 ~= nil
 	t.Paint = false
 	if writing or paint then t.Geo = true end
 	local function heat(p, h)
-		local k = math.floor(h * 12 + 0.5)
+		local k = math.floor(h * 24 + 0.5)
 		if p.H ~= k or paint then
 			p.H = k
 			if t.Id then p.F.ImageColor3 = t.Pal[k] else p.F.BackgroundColor3 = t.Pal[k] end
-			if p.Glow then GD.StaffShow(t, p.Glow, t.Fade * (p.Seen or 1) * (0.33 + 0.67 * k / 12)) end
+			if p.Glow then GD.StaffShow(t, p.Glow, t.Fade * (p.Seen or 1) * (0.33 + 0.67 * k / 24)) end
 		end
 	end
 	local function seen(p, a)
 		if p.Seen == a and not paint then return end
 		p.Seen = a
 		GD.StaffShow(t, p, t.Fade * a)
-		if p.Glow then GD.StaffShow(t, p.Glow, t.Fade * a * (0.33 + 0.67 * math.max(p.H, 0) / 12)) end
+		if p.Glow then GD.StaffShow(t, p.Glow, t.Fade * a * (0.33 + 0.67 * math.max(p.H, 0) / 24)) end
 	end
 	local function born(p)   -- how much of a stroke is written, and how much of it the next line has left
 		local g = smooth((front - (p.At or p.S)) / 3.4)
@@ -22642,11 +22697,34 @@ function GD.TurnStaff(t, dt)
 			if writing or paint then
 				p.A1, p.A2 = math.max(p.S1, gone), math.min(p.S2, front)
 				seen(p, 1)
-				heat(p, 0)
 			end
+			heat(p, glow(p.S) * 0.6)
 		else
 			if writing or paint then seen(p, born(p)) end
-			heat(p, hot(p.S))
+			heat(p, math.max(hot(p.S), glow(p.S)))
+		end
+	end
+	-- the runes: they sway, each in its own time. Where the light comes by they turn over, and on their edge, when they're
+	-- nothing but a line, another one takes their place
+	local flip = 4.2 * math.sqrt(math.max(1, L / 14))
+	for _, m in ipairs(t.M) do
+		local flat, lean, slide, new = 1, 0, 0, false
+		if not still then
+			local a = smooth((head - m.S + 0.9) / flip)
+			local n = (round + (a >= 0.5 and 1 or 0)) % #m.Set + 1
+			if n ~= m.N then GD.StaffRune(t, m, n) new = true end
+			flat = new and 0 or math.abs(math.cos(a * math.pi)) * (0.87 + 0.13 * math.sin(t.Age * 1.5 + m.Off))   -- (quite shut in the frame it changes in, also when the game is slow)
+			lean = 0.24 * t.W * math.sin(t.Age * 1.1 + m.Off * 1.7)
+			slide = 0.1 * t.W * math.sin(t.Age * 0.8 + m.Off * 2.3)
+		end
+		for _, p in ipairs(m.P) do
+			if p.None then
+				if p.Seen ~= 0 or paint then seen(p, 0) end
+			else
+				p.S1, p.V1, p.S2, p.V2 = p.R1 + p.W1 * lean + slide, p.W1 * flat, p.R2 + p.W2 * lean + slide, p.W2 * flat
+				if writing or paint or new then seen(p, born(p)) end
+				heat(p, math.max(hot(p.S), glow(p.S)))
+			end
 		end
 	end
 	for _, x in ipairs(t.X) do
@@ -22661,17 +22739,28 @@ function GD.TurnStaff(t, dt)
 			if writing or paint then p.At, q.At = x.At, x.At p.B, q.B = born(p), born(q) end
 			seen(p, see * (p.B or 1))
 			seen(q, see * (q.B or 1))
-			heat(p, hot(p.S))
-			heat(q, p.H / 12)
+			heat(p, math.max(hot(p.S), glow(p.S)))
+			heat(q, p.H / 24)
 		end
 	end
+	local flies = #t.O > 0 and t.O[#t.O].Fly or 1
 	for _, p in ipairs(t.O) do
-		local a = t.Orbit + p.Ang
-		local z, h = math.sin(a), hot(p.S)
-		p.Along, p.Beside, p.Big = p.S + z * 0.07, math.cos(a) * 0.72, 0.2 * (1 + 0.28 * z) * (1 + 0.3 * h)
-		if writing or paint then p.B = math.min(smooth((front - p.S) / 3.4), smooth((p.S - gone) / 1.6)) end
-		seen(p, math.floor((0.62 + 0.38 * z) * 10 + 0.5) / 10 * (p.B or 1))
-		heat(p, h)
+		if p.Fly then
+			-- a spark: along the staff, round and round it. In front of it it's bigger and brighter
+			local s = ((still and 0 or t.Age * (t.Bright and 1.7 or 1.2)) + p.Fly * (L + 1) / flies) % (L + 1) - 0.5
+			local a = s * 2.6 + p.Fly * 2.4
+			local z = math.sin(a)
+			p.S, p.Along, p.Beside, p.Big = s, s, math.cos(a) * 0.95, 0.13 + 0.05 * z
+			seen(p, math.floor((0.55 + 0.4 * z) * (t.Bright and 1 or 0.6) * smooth(math.min(s, L - s) / 1.6) * smooth((front - s) / 3.4) * smooth((s - gone) / 1.6) * 20 + 0.5) / 20)
+			heat(p, math.max(hot(s), 0.45))
+		else
+			local a = t.Orbit + p.Ang
+			local z, h = math.sin(a), math.max(hot(p.S), glow(p.S))
+			p.Along, p.Beside, p.Big = p.S + z * 0.07, math.cos(a) * 0.72, 0.2 * (1 + 0.28 * z) * (1 + 0.3 * h)
+			if writing or paint then p.B = math.min(smooth((front - p.S) / 3.4), smooth((p.S - gone) / 1.6)) end
+			seen(p, math.floor((0.62 + 0.38 * z) * 10 + 0.5) / 10 * (p.B or 1))
+			heat(p, h)
+		end
 	end
 	for i, p in ipairs(t.Kites) do
 		if writing or paint then p.B = math.min(smooth((front - (i == 2 and 0 or L - 1.8)) / 3.4), smooth((p.S - gone) / 1.6)) end

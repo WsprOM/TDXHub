@@ -60,6 +60,18 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.40.0
+The rune line between the guide's towers comes alive.
+
+**New**
+- **The symbols in the middle move:** each one sways in its own time and glows softly by itself, not only when the light passes.
+- **They change:** when the light passes, a symbol turns over and becomes another one.
+- **Sparks** wind around the line towards the next tower.
+- **More symbols:** 20 instead of 8, and more of them on a long line. Four of the plainest old ones, like a single slash, made way for new ones.
+
+**Fixed**
+- On a very small screen, like a phone, the line wasn't drawn. Now it is.
+
 ### 1.39.1
 The wave buttons of wave skip do what you click.
 
