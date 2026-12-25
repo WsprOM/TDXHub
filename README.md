@@ -60,6 +60,19 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.39.1
+The wave buttons of wave skip do what you click.
+
+**Fixed**
+- **Picking waves works:** a click changes the wave you click, and only that one. Before, the buttons moved up a little when you picked a wave, so Wspr thought you were dragging and took other waves along. Depending on the order the game reports a click in, a pick could also undo itself.
+- Dragging over several waves starts once you really move the mouse, and it always stops when you let go, also outside the game's window.
+- On maps with something to repair, like Xenon Invasion, the wave buttons no longer jump each time something is damaged or repaired.
+- Dragging from "51 and up" to an earlier wave keeps all the waves after 51.
+
+**Changed**
+- Waves you haven't picked are easier to read, and a wave lights up when the mouse is on it.
+- When you've picked waves while wave skip is off, Wspr says so under the buttons.
+
 ### 1.39.0
 A thin line of runes on the ground shows the way from tower to tower in a guide.
 

@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.39.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.39.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -9496,6 +9496,19 @@ function U.Panel(parent, order, gap, pad)
 	U.List(Enum.FillDirection.Vertical, gap or 12).Parent = c
 	return c
 end
+-- for a text that changes all the time with things to click below it: it keeps the most lines it had, so nothing below jumps
+function U.Steady(o)
+	local least, wide = o.Size.Y.Offset, nil
+	o:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		local a, k = o.AbsoluteSize, math.max(App.Scale.Scale, 0.01)
+		if a.X < 10 then return end
+		local w, h = a.X / k, math.floor(a.Y / k + 0.5)
+		if wide and math.abs(w - wide) > 12 then h = least end   -- the window has another size: start over
+		wide = w
+		if h ~= o.Size.Y.Offset and (h == least or h > o.Size.Y.Offset + 1) then o.Size = UDim2.new(1, 0, 0, h) end
+	end)
+	return o
+end
 function U.Label(parent, text, size, color, font, order, props)
 	props = props or {}
 	props.Parent = parent
@@ -17823,8 +17836,8 @@ do
 	App.MCash = U.Stat(tiles, "Cash", 2, nil, "g2")
 	App.MBase = U.Stat(tiles, "Base health", 3, nil, "g3")
 
-	-- what a feature is doing now, and what's next: a dot and two lines
-	local function doing(parent, order)
+	-- what a feature is doing now, and what's next: a dot and two lines (one: just the first)
+	local function doing(parent, order, one)
 		local box = U.Frame({ Parent = parent, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.45, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order })
 		U.Corner(9).Parent = box
 		U.Pad(10, 14, 10, 32).Parent = box
@@ -17833,8 +17846,8 @@ do
 		U.Gem(dot)
 		local col = U.Frame({ Parent = box, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
 		U.List(Enum.FillDirection.Vertical, 3).Parent = col
-		local now = U.Text({ Parent = col, Text = "", Font = T.Bold, TextSize = 14, TextColor3 = T.Text, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 1 })
-		local nxt = U.Text({ Parent = col, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })
+		local now = U.Steady(U.Text({ Parent = col, Text = "", Font = T.Bold, TextSize = 14, TextColor3 = T.Text, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 1 }))
+		local nxt = not one and U.Steady(U.Text({ Parent = col, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2 })) or nil
 		return dot, now, nxt
 	end
 
@@ -17866,7 +17879,7 @@ do
 	local vs = U.Panel(sc, 2, 10)
 	U.Section(vs, "Wave skip", 0):SetAttribute("WsprFindMore", "auto skip vote waves")
 	App.OptionSwitch(vs, "Vote to skip waves", "When the game asks to skip a wave, Wspr votes yes. The next wave starts early.", "AutoSkip", 1, function() pcall(App.PageUpdate.Match) end)
-	App.VSDot, App.VSNow, App.VSNext = doing(vs, 2)
+	App.VSDot, App.VSNow = doing(vs, 2, true)
 	local modeRow = U.Frame({ Parent = vs, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
 	App.VS_LABEL = { all = "Every wave", only = "Only these waves", except = "Every wave except these" }
 	App.VS_MODE = { ["Every wave"] = "all", ["Only these waves"] = "only", ["Every wave except these"] = "except" }
@@ -17882,15 +17895,35 @@ do
 	local ends = U.Frame({ Parent = vs, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = 6 })
 	U.List(Enum.FillDirection.Horizontal, 5).Parent = ends
 	App.VSChips, App.VSTop = {}, 50
-	-- hold and drag: everything between the first one and the one you're on
-	local function reach(d, id)
+	-- A press changes the wave at once. With the button held, everything between that wave and the one the mouse is on goes
+	-- along, but only once the mouse has really moved: a hand is never quite still
+	local uis = S.UserInputService
+	local function reach(d, id, last)
 		if d.At == id then return end
 		d.At = id
 		VS.SetRule(d.Mode, d.Waves)
-		local a, b = d.From, id
-		if a > b then a, b = b, a end
-		VS.Pick(a, b, d.Skip)
+		VS.Pick(math.min(d.From, id), math.max(d.Last, last), d.Skip)
 		pcall(App.PageUpdate.Match)
+	end
+	-- the game doesn't always tell when the button is let go (outside its window), so it's asked too
+	function App.VSHeld()
+		local ok, down = pcall(uis.IsMouseButtonPressed, uis, Enum.UserInputType.MouseButton1)
+		return not ok or down == true
+	end
+	function App.VSEnd()
+		if not App.VSDrag then return end
+		App.VSDrag, App.VSUp = nil, os.clock()
+		pcall(App.PageUpdate.Match)
+	end
+	local function over(id, last)
+		local d = App.VSDrag
+		if not d then return end
+		if not App.VSHeld() then App.VSEnd() return end
+		if not d.Far then
+			if (uis:GetMouseLocation() - d.P).Magnitude < d.Least then return end
+			d.Far = true
+		end
+		reach(d, id, last)
 	end
 	local function chip(id, last, label, parent, size)
 		local b = U.Text({ Class = "TextButton", Parent = parent, Text = label, Font = T.Font, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = T.Raised, BackgroundTransparency = 0,
@@ -17901,21 +17934,35 @@ do
 		b.InputBegan:Connect(function(input)
 			if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
 			local mode, waves = VS.Rule()
-			App.VSDrag = { From = id, Mode = mode, Waves = waves, Skip = not VS.Wants(id) }
-			reach(App.VSDrag, last)
-			App.VSDrag.At = id
+			App.VSHit, App.VSUp = id, nil
+			App.VSDrag = { From = id, Last = last, Mode = mode, Waves = waves, Skip = not VS.Wants(id), P = uis:GetMouseLocation(), Least = math.max(8, b.AbsoluteSize.Y * 0.35) }
+			reach(App.VSDrag, id, last)
 		end)
-		b.MouseEnter:Connect(function() if App.VSDrag then reach(App.VSDrag, last) end end)
-		-- a tap on a touch screen (a mouse click has done it already)
+		b.InputChanged:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseMovement then over(id, last) end end)
+		b.MouseEnter:Connect(function()
+			local was = App.VSHover
+			App.VSHover = id
+			App.PaintWave(id)
+			if was and was ~= id then App.PaintWave(was) end
+			over(id, last)
+		end)
+		b.MouseLeave:Connect(function()
+			if App.VSHover == id then App.VSHover = nil App.PaintWave(id) end
+		end)
+		-- a finger or a controller: a click without a press before it. With a mouse the press has done it already, whichever of
+		-- the two (the click, or the button let go) the game tells about first
 		b.MouseButton1Click:Connect(function()
-			if App.VSDragT and os.clock() - App.VSDragT < 0.4 then return end
+			if App.VSHit == id and (App.VSUp == nil or os.clock() - App.VSUp < 0.5) then
+				App.VSOrder, App.VSHit = App.VSUp == nil and "click first" or "release first", nil
+				return
+			end
 			VS.Pick(id, last, not VS.Wants(id))
 			pcall(App.PageUpdate.Match)
 		end)
 		App.VSChips[id] = { B = b, Ring = ring }
 	end
-	On(S.UserInputService.InputEnded, function(input)
-		if App.VSDrag and input.UserInputType == Enum.UserInputType.MouseButton1 then App.VSDrag, App.VSDragT = nil, os.clock() end
+	On(uis.InputEnded, function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then App.VSEnd() end
 	end)
 	for i = 1, App.VSTop do chip(i, i, tostring(i), grid) end
 	chip(0, 0, "Before wave 1", ends, UDim2.fromOffset(112, 28))
@@ -17940,9 +17987,11 @@ do
 		App.VSField.Text = ""
 		saveWaves()
 	end, nil, 2)
+	-- what the picked waves come down to. Below them: above, it would move them away from under the mouse
+	App.VSNext = U.Steady(U.Text({ Parent = vs, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 8 }))
 	-- a list for this map only
 	do
-		local row, slot = U.OptionRow(vs, "Different waves on this map", "Boss waves aren't the same everywhere. On: this map keeps its own waves, and the list for the other maps stays as it is.", 8, 44)
+		local row, slot = U.OptionRow(vs, "Different waves on this map", "Boss waves aren't the same everywhere. On: this map keeps its own waves, and the list for the other maps stays as it is.", 9, 44)
 		App.VSOwnRow = row
 		App.VSOwn = U.Switch(slot, false, function(v)
 			VS.SetOwn(v)
@@ -17951,8 +18000,8 @@ do
 			pcall(App.PageUpdate.Match)
 		end)
 	end
-	App.OptionSwitch(vs, "Wait while a tower is being replaced", "Wspr doesn't vote until your dead tower is back. For when auto-replace is on.", "SkipHold", 9, function() pcall(App.PageUpdate.Match) end)
-	App.VSFrom = U.KV(vs, "Skip vote", "", 10)
+	App.OptionSwitch(vs, "Wait while a tower is being replaced", "Wspr doesn't vote until your dead tower is back. For when auto-replace is on.", "SkipHold", 10, function() pcall(App.PageUpdate.Match) end)
+	App.VSFrom = U.KV(vs, "Skip vote", "", 11)
 	Theme.Paint(grid, function() App.VSSig = nil end)
 
 	-- leaving the match (a red button: not at the top)
@@ -18090,30 +18139,39 @@ function App.ShowWaveSources()
 	end
 end
 App.VS_COLOR = { off = "Muted", play = "Sub", wait = "Accent", voted = "Good", hold = "Warn", none = "Warn" }
+-- one wave's button: green when it's skipped, a ring round the wave you're in
+function App.PaintWave(id)
+	local c, w = App.VSChips[id], App.VSWave
+	if not c then return end
+	local skip, on = VS.Wants(id), App.VSHover == id
+	c.B.BackgroundColor3 = skip and T.Good or on and T.Hover or T.Raised
+	c.B.BackgroundTransparency = skip and (on and 0.5 or 0.68) or 0
+	c.B.TextColor3 = (skip or on) and T.Text or T.Sub
+	c.Ring.Transparency = w ~= nil and (w == id or id > App.VSTop and w > App.VSTop) and 0 or 1
+end
 function App.PaintSkip(w)
+	if App.VSDrag and not App.VSHeld() then App.VSDrag, App.VSUp = nil, os.clock() end
 	local mode, waves, map = VS.Rule()
-	local here = VS.Map()
+	local here, held = VS.Map(), App.VSDrag ~= nil
 	App.VSNow.Text = Cfg.AutoSkip and VS.Why or "Off: you vote yourself"
 	App.VSDot.BackgroundColor3 = T[App.VS_COLOR[Cfg.AutoSkip and VS.State or "off"] or "Sub"]
-	local sig = table.concat({ mode, waves, tostring(map), tostring(here), tostring(w), VS.Skipped, tostring(Cfg.AutoSkip) }, "|")
+	local sig = table.concat({ mode, waves, tostring(map), tostring(here), tostring(w), VS.Skipped, tostring(Cfg.AutoSkip), tostring(held) }, "|")
 	if sig == App.VSSig then return end
-	App.VSSig = sig
-	local bits = {}
+	App.VSSig, App.VSWave = sig, w
+	for id in pairs(App.VSChips) do App.PaintWave(id) end
+	App.VSSetMode(App.VS_LABEL[mode])
+	-- with the mouse button down only the waves change: nothing may move away from under it
+	if held then return end
+	local bits, off = {}, not Cfg.AutoSkip
 	if mode == "only" and waves == "" then table.insert(bits, "No waves picked yet: click the ones to skip")
-	elseif Cfg.AutoSkip then table.insert(bits, VS.Ahead(w)) end
+	elseif not off then table.insert(bits, VS.Ahead(w))
+	elseif mode ~= "all" then table.insert(bits, 'Wave skip is off. Turn on "Vote to skip waves" at the top of this card to use these waves') end
 	if VS.Skipped > 0 then table.insert(bits, "Skipped this match: " .. VS.Text(VS.Ranges(VS.Got))) end
 	App.VSNext.Text = table.concat(bits, "  ·  ")
+	App.VSNext.TextColor3 = off and mode ~= "all" and T.Warn or T.Sub
 	App.VSNext.Visible = #bits > 0
 	App.VSHead.Text = '<font color="' .. T.Hex(T.Good) .. '"><b>Green</b></font> waves are skipped. Click a wave to change it, or hold and drag over several.'
 		.. (map and (" These are for <b>" .. U.Esc(map) .. "</b> only.") or "")
-	for id, c in pairs(App.VSChips) do
-		local skip = VS.Wants(id)
-		c.B.BackgroundColor3 = skip and T.Good or T.Raised
-		c.B.BackgroundTransparency = skip and 0.78 or 0
-		c.B.TextColor3 = skip and T.Text or T.Muted
-		c.Ring.Transparency = w ~= nil and (w == id or id > App.VSTop and w > App.VSTop) and 0 or 1
-	end
-	App.VSSetMode(App.VS_LABEL[mode])
 	App.VSList.Visible = mode ~= "all"
 	if not App.VSField:IsFocused() then App.VSField.Text = waves end
 	App.VSOwnRow.Visible = here ~= nil
@@ -18128,15 +18186,15 @@ function App.PaintRepair()
 	local more = any and RP.Rest() or not any and "This map has nothing to repair. Xenon Invasion does." or nil
 	if any and RP.Done > 0 then more = (more and more .. "  ·  " or "") .. "Repaired this match: " .. U.Plural(RP.Done, "time") end
 	App.RPNext.Text = more or ""
-	App.RPNext.Visible = more ~= nil
+	App.RPNext.Visible = any or more ~= nil   -- (on a map like that the line stays, so what's below doesn't jump each time something is hit)
 	App.RPMore.Visible = any or Cfg.AutoRepair
 	for k, set in pairs(App.RPSets) do set(RP.Wants(k)) end
 end
 App.PageUpdate.Match = function()
 	local d = App.Data
-	App.PaintRepair()
-	-- wave skip
+	-- wave skip. While you hold the mouse button on a wave, nothing above it changes
 	App.PaintSkip(tonumber(d.Wave))
+	if not App.VSDrag then App.PaintRepair() end
 	local vote, from = VS.Call()
 	App.VSFrom.Text = vote and "Ready" or "Press the game's skip button once"
 	App.MWave.Value.Text = d.Wave ~= nil and tostring(d.Wave) or "–"
@@ -20452,8 +20510,8 @@ function App.ReportLines(out, rest)
 	table.insert(out, string.format("PLANNER  plans=%d  map pictures: %d loaded, %d failed  can-load=%s  on the map=%s", #App.Planner.Plans, App.Planner.Pic.Got, App.Planner.Pic.Failed, tostring(App.AssetFn() ~= nil), App.Planner.W.Up() and (#(App.Planner.W.Plan.World or {}) .. " drawings") or "off"))
 	local _, vsFrom = VS.Call()
 	local vsMode, vsWaves, vsMap = VS.Rule()
-	table.insert(out, string.format("WAVE SKIP  on=%s  mode=%s  waves=%s%s  votes=%d  skipped=%d  wait-for-replace=%s  vote=%s  (%s)", tostring(Cfg.AutoSkip), vsMode, vsWaves ~= "" and vsWaves or "-",
-		vsMap and "  (own list for " .. vsMap .. ")" or "", VS.Votes, VS.Skipped, tostring(Cfg.SkipHold), vsFrom, tostring(VS.Why)))
+	table.insert(out, string.format("WAVE SKIP  on=%s  mode=%s  waves=%s%s  votes=%d  skipped=%d  wait-for-replace=%s  vote=%s  clicks=%s  (%s)", tostring(Cfg.AutoSkip), vsMode, vsWaves ~= "" and vsWaves or "-",
+		vsMap and "  (own list for " .. vsMap .. ")" or "", VS.Votes, VS.Skipped, tostring(Cfg.SkipHold), vsFrom, App.VSOrder or "none yet", tostring(VS.Why)))
 	for _, l in ipairs(VS.Log) do table.insert(out, "  " .. l) end
 	pcall(App.RP.Report, out)
 	for i, g in ipairs(VS.PromptList or {}) do
