@@ -60,6 +60,18 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.44.1
+Minimizing can't leave an empty box behind any more.
+
+**Fixed**
+- **After a match, minimizing in the lobby could make Wspr disappear and leave an empty box that you couldn't move or click.** The window was hidden first, and when something went wrong on the way to the rune stone, nothing brought it back. Now Wspr checks twice a second that either the window or the stone is there, and puts it right by itself.
+- The show and hide key (`RightShift`) always brings Wspr back too.
+- If the pictures of the rune stone don't show, a plain button with a W stands there instead, so there is always something to click.
+- Hiding Wspr with the key while you pick a tower could leave the window gone.
+
+**New**
+- If minimizing goes wrong again, the reason is written down in **Copy report**. With **Save a test report by itself** on, it's also saved as a report, now in the lobby too.
+
 ### 1.44.0
 The status card and every pop-up in the Runic look. With this the redesign is complete.
 

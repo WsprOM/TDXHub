@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.44.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.44.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -19830,6 +19830,20 @@ function App.Stone.State()
 	local n, all = GD.SettledN, math.max(1, #GD.Steps)
 	return "guide", T.Accent, math.clamp(math.floor(12 * n / all), n > 0 and 1 or 0, 12), st and string.format("Guide: %d of %d steps done", n, all) or "Guide: all done"
 end
+-- it's up, but its picture doesn't show: then a plain glass button with a W stands there, so there's always something to click. (Only believed
+-- when Roblox says that the window's own picture is there)
+function App.Stone.IsBlank()
+	local X = App.Stone
+	if not App.HudBar.Visible then X.SeenAt = nil return X.Blank == true end
+	X.SeenAt = X.SeenAt or os.clock()
+	local ok, there, sure = pcall(function() return X.B.W.IsLoaded, App.WinSkin.IsLoaded end)
+	if ok and there == false then
+		if sure == true and os.clock() - X.SeenAt > 1 then X.Blank = true end
+	else
+		X.Blank = nil
+	end
+	return X.Blank == true
+end
 -- twice a second while it's there
 function App.Stone.Look(now)
 	local X = App.Stone
@@ -19918,6 +19932,7 @@ do
 		App.HudDot.Position = UDim2.fromOffset(App.MINI - 8, 9)
 		App.Stone.B = App.Stone.New(App.HudBar, App.Stone.R, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, App.MINI / 2, 0.5, 0), ZIndex = 20 })
 		App.Stone.B.Fit = U.New("UIScale", { Parent = App.Stone.B.F })
+		App.Stone.Letter = U.Text({ Parent = App.HudBar, Text = "W", Font = T.Black, TextSize = 24, TextColor3 = T.White, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(App.MINI, App.MINI), Visible = false, ZIndex = 20 })
 		App.HudBar:GetPropertyChangedSignal("Visible"):Connect(function() App.Stone.Look(true) end)
 		pcall(function() App.HudBar.Destroying:Connect(function() for _, t in ipairs(App.Stone.Moves or {}) do t:Cancel() end end) end)
 		if App.UpdateMiniHud then App.UpdateMiniHud(true) end
@@ -19936,8 +19951,80 @@ end
 -- a glass shape that flies from one rectangle to another (the window into the square, and back). At the end
 -- it fades away over what it turned into, so the swap doesn't pop. logo: Wspr's stone grows in its middle on the way
 -- (the glass is gone by the time it arrives, then it is the stone); "out": the stone shrinks away in it
-function App.Morph(fromPos, fromSize, toPos, toSize, fromR, toR, t, arrive, logo)
-	local gh = U.Frame({ Parent = App.Root, BackgroundColor3 = T.GlassBottom or T.Card, BackgroundTransparency = 0.04, Position = UDim2.fromOffset(fromPos.X, fromPos.Y), Size = UDim2.fromOffset(fromSize.X, fromSize.Y), ZIndex = 30 })
+-- It's only a picture of the change: when it can't be made, or doesn't arrive, App.Settle puts the real thing there
+App.Ghosts = {}
+App.FOLD = 1.5   -- seconds after which the window or the stone has to be there
+App.FoldLog = {}
+function App.Morph(...)
+	App.FoldAt = os.clock()
+	App.DropGhosts()   -- (one that's still on its way: you clicked again)
+	local ok, err = pcall(App.Fly, ...)
+	if not ok then App.Settle("the shape: " .. tostring(err)) end
+end
+function App.DropGhosts()
+	for gh in pairs(App.Ghosts) do
+		App.Ghosts[gh] = nil
+		pcall(function() gh:Destroy() end)
+	end
+end
+-- what has to be on the screen now, straight away and without anything moving. why: what went wrong
+function App.Settle(why)
+	App.FoldAt = nil
+	local say = why and App.FoldSay()   -- (as it was)
+	App.DropGhosts()
+	if why then
+		table.insert(App.FoldLog, os.date("%H:%M:%S") .. "  " .. (App.Minimized and "folding" or "opening") .. "  ·  " .. why .. "  ·  " .. say)
+		if #App.FoldLog > 12 then table.remove(App.FoldLog, 1) end
+		App.TR.Trouble = true   -- (saves a report in the lobby too)
+		Con.Log("WARN", (App.Minimized and "minimising" or "opening the window") .. " didn't end as it should, put right: " .. why)
+	end
+	if App.Minimized then
+		App.Holder.Visible = false
+		App.HudBarScale.Scale = 1
+		App.HudBar.Visible = true
+		pcall(App.UpdateMiniHud, true)
+		pcall(App.ClampMiniHud)
+	elseif App.Mode == nil then
+		App.HudBar.Visible = false
+		App.Scale.Scale = App.BaseScale or 1
+		App.Holder.Visible = true
+	end
+end
+-- where everything is, for the report
+function App.FoldSay()
+	local n = 0
+	for _ in pairs(App.Ghosts) do n += 1 end
+	local function at(o) return o.Visible and string.format("%dx%d at %d, %d", o.AbsoluteSize.X, o.AbsoluteSize.Y, o.AbsolutePosition.X, o.AbsolutePosition.Y) or "hidden" end
+	local said = "?"
+	pcall(function()
+		local B = App.Stone.B
+		said = string.format("minimised=%s  window %s  stone %s  shapes on their way %d  stone picture %s", tostring(App.Minimized or false), at(App.Holder), at(App.HudBar), n,
+			B and (App.Stone.Blank and "not showing" or "there") or "not there yet")
+	end)
+	return said
+end
+-- twice a second: is the window or the stone there? (the loading screen shows the window when it opens)
+function App.FoldCheck()
+	if not Live.Booted or App.FoldAt and os.clock() - App.FoldAt < App.FOLD then return end
+	if not App.Shown then
+		App.BootedAt = App.BootedAt or os.clock()
+		if os.clock() - App.BootedAt < 8 then return end
+		App.Shown = true
+		pcall(App.Boot.Drop)
+	end
+	App.FoldAt = nil
+	local why = {}
+	if next(App.Ghosts) then table.insert(why, "the shape was still there") end
+	if App.Minimized and App.Holder.Visible then table.insert(why, "the window was still there") end
+	if App.Minimized and not App.HudBar.Visible then table.insert(why, "the stone wasn't there") end
+	if not App.Minimized and App.Mode == nil and not App.Holder.Visible then table.insert(why, "the window wasn't there") end
+	if not App.Minimized and App.HudBar.Visible then table.insert(why, "the stone was still there") end
+	if #why > 0 then App.Settle(table.concat(why, ", ")) end
+end
+function App.Fly(fromPos, fromSize, toPos, toSize, fromR, toR, t, arrive, logo)
+	local gh = U.Frame({ BackgroundColor3 = T.GlassBottom or T.Card, BackgroundTransparency = 0.04, Position = UDim2.fromOffset(fromPos.X, fromPos.Y), Size = UDim2.fromOffset(fromSize.X, fromSize.Y), ZIndex = 30 })
+	App.Ghosts[gh] = true
+	gh.Parent = App.Root
 	gh:SetAttribute("WsprFixed", true)
 	local c = U.New("UICorner", { Parent = gh, CornerRadius = UDim.new(0, fromR) })
 	local st = U.Stroke(0.35, T.Accent, 1.5)
@@ -19970,11 +20057,15 @@ function App.Morph(fromPos, fromSize, toPos, toSize, fromR, toR, t, arrive, logo
 	U.Tween(gh, t, { Position = UDim2.fromOffset(toPos.X, toPos.Y), Size = UDim2.fromOffset(toSize.X, toSize.Y) }, q, o)
 	U.Tween(c, t, { CornerRadius = UDim.new(0, toR) }, q, o)
 	task.delay(t * 0.85, function()
+		if not App.Ghosts[gh] then return end   -- (you clicked again meanwhile, or it was put right)
 		if arrive then U.Safe("morph", arrive) end
 		if spot then spot:Destroy() end
 		U.Tween(gh, 0.18, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 		U.Tween(st, 0.18, { Transparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-		task.delay(0.2, function() gh:Destroy() end)
+		task.delay(0.2, function()
+			App.Ghosts[gh] = nil
+			gh:Destroy()
+		end)
 	end)
 end
 -- the window was hidden with a key: what was there shrinks a little and fades
@@ -20011,7 +20102,7 @@ function App.Minimize()
 	if U.HintF then U.HintF.Visible = false end
 	local ap, as = App.WindowRect()
 	if App.Holder.Visible and App.Holder.AbsoluteSize.X > 0 then ap, as = App.Holder.AbsolutePosition - App.ToastTop.AbsolutePosition, App.Holder.AbsoluteSize end
-	App.Minimized = true
+	App.Minimized, App.FoldAt = true, os.clock()
 	App.Holder.Visible = false
 	pcall(App.UpdateMiniHud, true)   -- the right width first (it's wider while teaching auto join)
 	local x, y = App.MiniHudHome()
@@ -20028,7 +20119,7 @@ function App.Restore()
 	if not App.Minimized then return end
 	if App.JoinMin then App.JoinWasOpened = true end
 	App.JoinMin = nil
-	App.Minimized = false
+	App.Minimized, App.FoldAt = false, os.clock()
 	App.MiniDrag = nil
 	local bp, bs = App.HudBar.AbsolutePosition - App.ToastTop.AbsolutePosition, App.HudBar.AbsoluteSize
 	local wasBar = App.HudBar.Visible and bs.X > 0
@@ -20041,7 +20132,7 @@ function App.Restore()
 		App.Scale.Scale = (App.BaseScale or 1) * 0.97
 		U.Tween(App.Scale, 0.26, { Scale = App.BaseScale or 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 	end
-	if not wasBar then open() return end
+	if not wasBar then App.DropGhosts() open() return end
 	local wp, ws = App.WindowRect()
 	App.Morph(bp, bs, wp, ws, App.MINI_R, U.RADIUS.Window, 0.4, open, App.Stone.B and not App.HudWideNow and "out" or nil)
 end
@@ -20135,7 +20226,10 @@ function App.UpdateMiniHud(force)
 	App.HudWideNow = text ~= nil
 	if stone then
 		-- the stone stands by itself; the glass behind it is only there while it's a bar
-		App.HudBar.BackgroundTransparency, App.HudRing.Enabled, stone.Fit.Scale = text and 0.04 or 1, text ~= nil, text and 0.78 or 1
+		local blank = App.Stone.IsBlank()
+		local square = text ~= nil or blank
+		App.HudBar.BackgroundTransparency, App.HudRing.Enabled, stone.Fit.Scale = square and 0.04 or 1, square, text and 0.78 or 1
+		App.Stone.Letter.Visible = blank
 		App.Stone.Look(force)
 	end
 	App.HudBarText.Visible, App.HudActs.Visible = text ~= nil, text ~= nil
@@ -20731,6 +20825,7 @@ end
 end
 function App.UpdateHud()
 	App.RbxMenuLook()   -- (twice a second, in case Roblox didn't say so)
+	App.FoldCheck()
 	if App.Minimized then pcall(App.UpdateMiniHud) end
 	local peek = App.HudPeek ~= nil and os.clock() < App.HudPeek
 	if Live.Lobby and not peek then
@@ -21032,7 +21127,7 @@ function App.BeginPick()
 end
 function App.EndPick()
 	App.Mode = nil
-	if not App.Minimized then App.Holder.Visible = App.Visible end
+	if not App.Minimized then App.Holder.Visible = true end   -- (hidden with the key meanwhile: it's there again when you show Wspr)
 end
 
 --// ==========================================================
@@ -21203,6 +21298,8 @@ function App.ReportLines(out, rest)
 			fit and string.format("  lined up: %.5f %.5f %.2f %.2f from %d", fit.A, fit.B, fit.C, fit.D, fit.N) or "", GD.Err and ("  problem=" .. tostring(GD.Err)) or ""))
 	end
 	table.insert(out, string.format("GAME CALLS  access lost and put back: %d times  (can put back: %s)", Hash.IdLost or 0, tostring(Hash.Id() ~= nil)))
+	table.insert(out, "WINDOW  " .. App.FoldSay())
+	for _, l in ipairs(App.FoldLog) do table.insert(out, "  " .. l) end
 	rest("guide")
 	local blr = BL.R and BL.R.Rec
 	table.insert(out, string.format("BATTLE LOG  on=%s  saved=%d  keep=%s%s", tostring(Cfg.BattleLog), #BL.List, tostring(Cfg.BattleKeep),
@@ -21264,7 +21361,7 @@ end
 do
 local TR = { Dir = "Wspr/reports", KEEP = 10, EVERY = 45, MAX = 1500, Lines = {}, Gone = 0, Errs = {}, ErrBy = {}, Mins = {}, Said = {}, Rev = 0, Run = 0 }
 App.TR = TR
-function TR.On() return Cfg.TestReport and Store.Can and not Live.Lobby and true or false end
+function TR.On() return Cfg.TestReport and Store.Can and (not Live.Lobby or TR.Trouble) and true or false end   -- (in the lobby: only when something went wrong)
 function TR.Wave() return tostring((App.Data or {}).Wave or "-") end
 -- one thing that happened. The same thing again and again is one line with a count
 function TR.Note(kind, text)
@@ -21521,6 +21618,7 @@ function App.SetVisible(v)
 	if was and not v then U.Safe("hide", App.Puff) end
 	App.Visible = v
 	App.Root.Enabled = v
+	if v and not was then App.FoldAt = nil App.FoldCheck() end   -- (this key always brings Wspr back, whatever it was doing)
 	if v and not was and not App.Minimized and Live.Booted then
 		App.Scale.Scale = (App.BaseScale or 1) * 0.94
 		U.Tween(App.Scale, 0.36, { Scale = App.BaseScale or 1 }, Enum.EasingStyle.Back)
@@ -21757,6 +21855,7 @@ function App.LobbyTick()
 	pcall(App.JoinCheck)
 	U.Safe("the game's build", App.GV.Tick)
 	pcall(App.UpdateHud)
+	pcall(App.TR.Tick)
 	local sep = '<font color="' .. T.Hex(T.Muted) .. '">   ·   </font>'
 	App.StatusL.Text = "Lobby" .. sep .. U.Esc(AJ.Why or "")
 	local col = AJ.Teaching and T.Warn or (Cfg.AutoJoin and T.Good or T.Muted)
@@ -29786,6 +29885,7 @@ else
 	pcall(App.Tick)
 end
 App.Boot.Done(function()
+	App.Shown = true
 	if App.Mode == nil and not App.Minimized then App.Holder.Visible = true end
 	App.Scale.Scale = (App.BaseScale or 1) * 0.94
 	U.Tween(App.Scale, 0.36, { Scale = App.BaseScale or 1 }, Enum.EasingStyle.Back)
