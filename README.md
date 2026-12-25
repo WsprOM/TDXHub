@@ -60,6 +60,19 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.39.0
+A thin line of runes on the ground shows the way from tower to tower in a guide.
+
+**New**
+- **Rune line:** in a guide, a slim line of runes connects the towers. It's bright from the tower you placed last to the spot you place now, and calmer on to the next two. A light runs along it and wakes the runes, the crystals on it turn, and it has your theme's color.
+- When you place a tower, the light writes the next line, and the old one fades.
+- It starts at the tower where it really stands, also when that isn't exactly the guide's spot, and it goes up and down hills.
+- With "Show all spots" on, the towers further ahead are connected by a plain line, so you see the whole order at once.
+- To switch it off: Strategy > Strategies > "Rune line in guides". With Animations off it stands still.
+
+**Changed**
+- The guide's circles need about half the work they did while you move the camera, so with the line the guide is about as light as before.
+
 ### 1.38.1
 Dates in words, and a battle log you can read by day.
 

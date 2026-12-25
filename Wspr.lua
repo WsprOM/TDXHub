@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.38.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.39.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -100,7 +100,7 @@ local Cfg = {
 	Theme = "Runic Violet", Look = 1, Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, BigMinimize = false, DevMode = false, UpgradeQueue = true, ChainAbilities = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false, SkipMaps = {}, SkipHold = false,
 	AutoRepair = false, RepairWarn = true, RepairSkip = {},
-	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideAuto = false, GuideAbilities = false, PlanPos = false, GuideKey = "RightBracket",
+	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideLine = true, GuideAuto = false, GuideAbilities = false, PlanPos = false, GuideKey = "RightBracket",
 	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyGuideAuto = false, KeyDraw = false, KeyHide = false, KeyVote = false, HideVote = false, HudHide = {}, HudScale = 1, HudClear = "Off",
 	Dust = "Calm", RuneCircle = true, Motion = true, Intro = true, GuideSmall = false,
 	TestReport = type(G.WsprBranch) == "string",   -- (on by itself in a test version)
@@ -13470,11 +13470,13 @@ do
 	App.OptionSwitch(saved, "Auto upgrade in guides", "You place the towers, Wspr buys their levels and sets their targeting, in the strategy's order. Also on the guide's card.", "GuideAuto", 1)
 	U.Divider(saved, 2)
 	App.OptionSwitch(saved, "Ability steps in guides", "Off: the guide leaves abilities out, use them whenever you like. On: it asks for each one the strategy has. Counts from the next guide you start.", "GuideAbilities", 3, function() App.SRSavedSig = nil pcall(App.PageUpdate.Strategy) end)
-	App.SRSaved = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 4 })
+	U.Divider(saved, 4)
+	App.OptionSwitch(saved, "Rune line in guides", "A thin line of runes on the ground, from the tower you placed last to the next spots. With Animations off it stands still.", "GuideLine", 5, function() if GD.On then U.Safe("guide line", GD.Staffs) end end)
+	App.SRSaved = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 6 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.SRSaved
 	App.ListTools("Strategy", stools, App.SRSaved)
 	-- import a friend's code
-	local imp = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 5 })
+	local imp = U.Frame({ Parent = saved, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 7 })
 	App.SRCode = U.Field(imp, "Paste a strategy code from a friend", 200, 1)
 	App.SRCode.Size = UDim2.new(1, -100, 0, 30)
 	local function doImport()
@@ -15802,6 +15804,14 @@ do
 		if p < 0 then return math.max(t0, q / p), t1 end
 		return t0, math.min(t1, q / p)
 	end
+	-- puts a piece there (its middle, long, wide, turned). Changes nobody can see, under a twentieth of a pixel, aren't told to
+	-- Roblox: that saves it a lot of work while the camera moves
+	local function lay(p, x, y, w, h, deg)
+		if p.Sx ~= sx or p.Sy ~= sy then p.Sx, p.Sy, p.Px, p.Pw, p.Pr = sx, sy, nil, nil, nil end
+		if p.Px == nil or abs(x - p.Px) > 0.05 or abs(y - p.Py) > 0.05 then p.Px, p.Py = x, y p.F.Position = UDim2.fromScale(x / sx, y / sy) end
+		if p.Pw == nil or abs(w - p.Pw) > 0.06 or abs(h - p.Ph) > 0.04 then p.Pw, p.Ph = w, h p.F.Size = UDim2.fromScale(w / sx, h / sy) end
+		if p.Pr == nil or abs(deg - p.Pr) > 5 / (w + 20) then p.Pr = deg p.F.Rotation = deg end
+	end
 	local function line(t)
 		local ax, ay, az = see(t.A, t.D)
 		local bx, by, bz = see(t.B, t.D)
@@ -15915,9 +15925,7 @@ do
 			local m, n, c = ax * ax + bx * bx, ay * ay + by * by, -(ax * ay + bx * by)
 			local mean, off = (m + n) / 2, sqrt(((m - n) / 2) ^ 2 + c * c)
 			local s = size * 2 * f / z
-			p.F.Position = UDim2.fromScale((mx + (x - k * r * vr) * g / z * f) / sx, (my - (y - k * r * vu) * g / z * f) / sy)
-			p.F.Size = UDim2.fromScale(sqrt(mean + off) * s / sx, sqrt(math.max(0, mean - off)) * s / sy)
-			p.F.Rotation = math.deg(math.atan2(2 * c, m - n) / 2)
+			lay(p, mx + (x - k * r * vr) * g / z * f, my - (y - k * r * vu) * g / z * f, sqrt(mean + off) * s, sqrt(math.max(0, mean - off)) * s, math.deg(math.atan2(2 * c, m - n) / 2))
 		end
 		if t.CF ~= W.LastCF or t.LastP ~= t.P or t.LastR ~= R or t.LastZ ~= f then
 			t.CF, t.LastP, t.LastR, t.LastZ = W.LastCF, t.P, R, f
@@ -15953,13 +15961,104 @@ do
 				local ix, iy = (nx * rx + nz * rz - X / Z * nl) / Z * f, (nx * ux + nz * uz - Y / Z * nl) / Z * f
 				local wide = long > 0.01 and abs(dx * -iy - dy * ix) / long * 2 or 0
 				if bare then wide = math.max(1.5, wide * p.Thin) end
-				p.F.Position = UDim2.fromScale((mx + (x1 + x2) / 2) / sx, (my - (y1 + y2) / 2) / sy)
-				p.F.Size = UDim2.fromScale((long + p.Lap) / sx, wide / sy)
-				p.F.Rotation = math.deg(math.atan2(dy, dx))
+				lay(p, mx + (x1 + x2) / 2, my - (y1 + y2) / 2, long + p.Lap, wide, math.deg(math.atan2(dy, dx)))
 			end
 		end
 		show(t, true)
 	end
+	-- the line between the guide's towers (GD.NewStaff makes one): strokes lying on the ground, from one place on it to another
+	PUT.staff = (function()
+		local X, Y, Z, ax, ay, az, bx, by, bz, lo, hi, pics   -- where it starts, a stud along it and half its width beside it, as the camera has them
+		-- one stroke, cut off at the edges of the screen. th: how thick it is (nil: like all of them)
+		local function bar(p, s1, v1, s2, v2, th)
+			local x1, y1, z1 = X + ax * s1 + bx * v1, Y + ay * s1 + by * v1, Z + az * s1 + bz * v1
+			local x2, y2, z2 = X + ax * s2 + bx * v2, Y + ay * s2 + by * v2, Z + az * s2 + bz * v2
+			local glow = p.Glow
+			local t0, t1 = 0, 1
+			if p.Out or z1 <= NEAR and z2 <= NEAR then t1 = -1
+			else
+				if z1 < NEAR then local k = (NEAR - z1) / (z2 - z1) x1, y1, z1 = x1 + (x2 - x1) * k, y1 + (y2 - y1) * k, NEAR
+				elseif z2 < NEAR then local k = (NEAR - z2) / (z1 - z2) x2, y2, z2 = x2 + (x1 - x2) * k, y2 + (y1 - y2) * k, NEAR end
+				x1, y1, x2, y2 = mx + x1 / z1 * f, my - y1 / z1 * f, mx + x2 / z2 * f, my - y2 / z2 * f
+				local dx, dy = x2 - x1, y2 - y1
+				t0, t1 = clip(-dx, x1 + 60, t0, t1)
+				t0, t1 = clip(dx, vx + 60 - x1, t0, t1)
+				t0, t1 = clip(-dy, y1 + 60, t0, t1)
+				t0, t1 = clip(dy, vy + 60 - y1, t0, t1)
+				x1, y1, x2, y2 = x1 + dx * t0, y1 + dy * t0, x1 + dx * t1, y1 + dy * t1
+			end
+			if t0 >= t1 then
+				show(p, false)
+				if glow then show(glow, false) end
+				return
+			end
+			local dx, dy, z = x2 - x1, y2 - y1, (z1 + z2) / 2
+			local long, turn = math.sqrt(dx * dx + dy * dy), math.deg(math.atan2(dy, dx))
+			local x, y = (x1 + x2) / 2, (y1 + y2) / 2
+			th = th and th * f / z or math.clamp(0.08 * f / z, lo, hi)
+			lay(p, x, y, long + (p.C and th * 0.5 or 0), p.C and pics and th / p.C or th, turn)
+			show(p, true)
+			if glow then
+				if glow.Out then show(glow, false) return end
+				lay(glow, x, y, long + th * 4.6, th * 8.2, turn)
+				show(glow, true)
+			end
+		end
+		-- a small picture lying flat on it, from s1 to s2, its middle v beside the staff
+		local function flat(p, s1, s2, v, wide)
+			local z1, z2 = Z + az * s1 + bz * v, Z + az * s2 + bz * v
+			if p.Out or z1 <= NEAR or z2 <= NEAR then show(p, false) return end
+			local x1, y1 = (X + ax * s1 + bx * v) / z1 * f, (Y + ay * s1 + by * v) / z1 * f
+			local x2, y2 = (X + ax * s2 + bx * v) / z2 * f, (Y + ay * s2 + by * v) / z2 * f
+			local dx, dy, z = x2 - x1, y1 - y2, (z1 + z2) / 2
+			local long = math.sqrt(dx * dx + dy * dy)
+			if long < 0.01 then show(p, false) return end
+			-- how wide it looks from here, straight across
+			local gx, gy = (x1 + x2) / 2, (y1 + y2) / 2
+			local ix, iy = (bx * f - gx * bz) / z * wide, (by * f - gy * bz) / z * wide
+			lay(p, mx + gx, my - gy, long, abs(dx * iy + dy * ix) / long * 2, math.deg(math.atan2(dy, dx)))
+			show(p, true)
+		end
+		return function(t)
+			if t.Off then show(t, false) return end
+			X, Y, Z = see(t.P)
+			pics = t.Id ~= nil
+			ax, ay, az = t.Dx * rx + t.Dy * ry + t.Dz * rz, t.Dx * ux + t.Dy * uy + t.Dz * uz, t.Dx * lx + t.Dy * ly + t.Dz * lz
+			bx, by, bz = t.Nx * rx + t.Nz * rz, t.Nx * ux + t.Nz * uz, t.Nx * lx + t.Nz * lz
+			-- from far away it gets a little wider, so the runes don't run into each other
+			local L, k = t.L, vy / 1080
+			local wide = t.W * math.clamp(5 * k * math.max(Z + az * t.L / 2, 1) / (t.W * f), 1, 1.7)
+			bx, by, bz = bx * wide, by * wide, bz * wide
+			lo, hi = 1.1 + 0.5 * k, 3.4 * k
+			local all = t.Geo or t.CF ~= W.LastCF or t.LastF ~= f or t.LastVP ~= W.LastVP
+			t.Geo, t.CF, t.LastF, t.LastVP = false, W.LastCF, f, W.LastVP
+			if all then
+				if t.Dark then bar(t.Dark, -0.4, 0, L + 0.4, 0, 3) end
+				for _, p in ipairs(t.S) do
+					if p.Staff then
+						if (p.A2 or p.S2) - (p.A1 or p.S1) > 0.02 then bar(p, p.A1 or p.S1, 0, p.A2 or p.S2, 0) else show(p, false) if p.Glow then show(p.Glow, false) end end
+					elseif p.Q > 0.02 then bar(p, p.S1, p.V1, p.S1 + (p.S2 - p.S1) * p.Q, p.V1 + (p.V2 - p.V1) * p.Q)
+					else show(p, false) if p.Glow then show(p.Glow, false) end end
+				end
+				if t.Id then for _, p in ipairs(t.Kites) do flat(p, p.S1, p.S2, 0, 1) end end
+			end
+			for _, x in ipairs(t.X) do
+				for i = 1, 4 do
+					local p = x[i]
+					if p.Q > 0.02 then bar(p, p.S1, p.V1, p.S1 + (p.S2 - p.S1) * p.Q, p.V1 + (p.V2 - p.V1) * p.Q) else show(p, false) end
+				end
+			end
+			if t.Id then
+				for _, p in ipairs(t.O) do if p.Along then flat(p, p.Along - p.Big, p.Along + p.Big, p.Beside, p.Big / t.W) end end
+				if t.Flow then flat(t.Flow, t.Flow.A1 or 0, t.Flow.A2 or 0, 0, 0.5 / t.W) end
+				if t.Star then
+					flat(t.Star, L - 0.1 - (t.Star.Big or 0), L - 0.1 + (t.Star.Big or 0), 0, 0.6 * (t.Star.Big or 0) / t.W)
+					flat(t.Hit, L - 2.4, L + 0.6, 0, 1.1 / t.W)
+				end
+			end
+			show(t, true)
+		end
+	end)()
 	-- puts every piece where the camera sees its place. With the camera still, only the ones that changed
 	function W.Project()
 		local cam = workspace.CurrentCamera
@@ -22261,6 +22360,361 @@ function GD.TurnSeal(t, pos, r, dt, fast, key)
 		end
 	end
 end
+-- the line between the guide's towers: a thin staff on the ground with runes grown onto it, dotted breaks and a spearhead
+-- at each end. It's bright from the tower you placed last to the one you place now, and calm on to the next ones. A light
+-- runs along it and wakes the runes; when a tower stands, that light writes the next line over the calm one.
+-- Everything on it is a straight stroke. A place on it: how far along (studs), and how far beside it (1 = half its width)
+GD.LINE = { core = { 4, 0, 24, 10 }, stroke = { 36, 0, 48, 32 }, glow = { 92, 0, 96, 48 }, flow = { 0, 52, 192, 48 }, kite = { 2, 102, 116, 56 }, dot = { 192, 0, 40, 40 }, star = { 124, 102, 80, 80 } }
+GD.LinePic = { Url = string.gsub(App.SOURCE, "Wspr%.lua$", "brand/line1.png"), File = "Wspr/line1.png", Wait = {} }   -- a new name for a new picture
+GD.STAFF_W, GD.STAFF_TIP, GD.STAFF_MOST = 0.42, 4.2, 9
+-- the runes: how long each is, and its strokes (along, beside, along, beside), all in half widths. spin: a crystal that turns
+GD.STAVE = {
+	{ 2.2, "spin" }, { 3.5, { 0, 0, 1.2, 1, 0, 0, 1.2, -1, 1.2, -1, 3.5, -1, 1.2, 1, 3.5, 1, 1.2, -1, 3.5, 1, 1.2, 1, 3.5, -1 } }, { 1.9, { 0, -0.75, 1.9, 0.65 } },
+	{ 2.5, { 0, 0, 0.85, 0.8, 0.85, 0.8, 1.7, 0, 0.7, -0.8, 2.45, 0.9, 1.4, -0.8, 2.45, 0.25 } }, { 2.5, { 0, -0.68, 2.5, -0.68, 0, 0.62, 2.5, 0.62, 0.8, -0.68, 1.7, 0.62 } }, { 3.2, { 0, -0.8, 2.4, 1, 0.8, -0.9, 3.2, 1 } },
+	{ 1.8, { 1.1, 0, 0, 1, 1.8, 0, 0.75, 1 } }, { 4.2, { 0, 0, 0.8, 0.9, 0.8, 0.9, 1.6, 0, 1.6, 0, 2.4, 0.95, 0.7, -0.68, 2.9, -0.68, 2.6, 0, 3.4, -0.9, 3.4, -0.9, 4.2, 0 } },
+	{ 3.2, { 0, 0, 0.75, 0.9, 0.75, 0.9, 1.5, 0, 1.5, 0, 2.4, 1, 2.2, 0, 3.2, 1 } }
+}
+function GD.Smooth(x) x = math.clamp(x, 0, 1) return x * x * (3 - 2 * x) end
+-- what fits on a line this long (all in half widths): the runes, where the staff goes on and where the dots are. They stay
+-- together in threes; on a long line it's the staff between those that gets longer
+function GD.StaffPlan(long, id)
+	local tip = long < 24 and math.min(3.3, long * 0.36) or GD.STAFF_TIP
+	local room, gap, stop = long - 2 * tip, 0.5, 1.9
+	local list, used, breaks, i = {}, 0.9, 0, id * 3
+	while #list < GD.STAFF_MOST do
+		local k = i % #GD.STAVE + 1
+		local new = #list > 0 and i % 3 == 0
+		local add = GD.STAVE[k][1] + (#list == 0 and 0 or new and stop or gap)
+		if used + add > room then break end
+		table.insert(list, { K = k, New = new })
+		used, breaks, i = used + add, breaks + (new and 1 or 0), i + 1
+	end
+	local free = room - used
+	local inner = math.min(0.7, free / (#list + 1))
+	local outer = (free - inner * math.max(0, #list - 1 - breaks)) / (breaks * 2 + 2)
+	local u, staff, dots = tip + 0.45 + outer, { tip }, {}
+	for n, x in ipairs(list) do
+		if x.New then
+			u += outer
+			table.insert(dots, u + stop / 2)
+			table.insert(staff, u + stop / 2 - 0.72)
+			table.insert(staff, u + stop / 2 + 0.72)
+			u += stop + outer
+		elseif n > 1 then u += gap + inner end
+		x.U = u
+		u += GD.STAVE[x.K][1]
+	end
+	table.insert(staff, long - tip)
+	return tip, list, staff, dots
+end
+-- a, b: where the towers stand. o: { Ra, Rb = how much room their circles take, Bright, Plain = only the staff (far ahead) }
+function GD.NewStaff(parent, a, b, o)
+	local d = b - a
+	local flat, far = math.sqrt(d.X * d.X + d.Z * d.Z), d.Magnitude
+	local L = far - o.Ra - o.Rb
+	if flat < 1 or L < 2 then return nil end   -- (their circles nearly touch: no room for one)
+	local w = GD.STAFF_W
+	local t = { K = "staff", L = L, W = w, Ra = o.Ra, Bright = o.Bright, Plain = o.Plain, Dx = d.X / far, Dy = d.Y / far, Dz = d.Z / far, Nx = -d.Z / flat, Nz = d.X / flat,
+		P = a + d * (o.Ra / far), From = a, To = b, V = false, Fade = 0, Age = 0, Tick = 1, Clock = 0, Orbit = 0, Turn = 0, S = {}, X = {}, O = {}, All = {} }
+	t.F = U.Frame({ Parent = parent, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 0 })
+	local function pic(name, z, tr)
+		local r = GD.LINE[name]
+		local p = { K = name, Tr = tr, V = false, F = U.New("ImageLabel", { Parent = t.F, Name = name, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, BorderSizePixel = 0, Image = "", ImageTransparency = 1, Visible = false,
+			ImageRectOffset = Vector2.new(r[1], r[2]), ImageRectSize = Vector2.new(r[3], r[4]), ZIndex = z }) }
+		table.insert(t.All, p)
+		return p
+	end
+	-- one stroke. The bright line's have a glow of their own under them, on the others it's in the same picture
+	local function stroke(s1, v1, s2, v2, more)
+		local p = pic(t.Bright and "core" or "stroke", 4, t.Bright and 0.05 or 0.44)
+		p.S1, p.V1, p.S2, p.V2, p.S, p.Q, p.H, p.C = s1, v1, s2, v2, (s1 + s2) / 2, 1, -1, t.Bright and 0.61 or 0.1225
+		if t.Bright and not (more and more.Bare) then p.Glow = pic("glow", 2, 0.1) end
+		if more then for k, x in pairs(more) do p[k] = x end end
+		return p
+	end
+	local tip, list, staff, dots = GD.StaffPlan(L / w, o.Id or 0)
+	tip *= w
+	if o.Plain then staff, list, dots = { 0, (L - tip) / w }, {}, {} else t.Dark = pic("glow", 1, t.Bright and 0.45 or 0.6) end
+	for i = 1, #staff, 2 do if staff[i + 1] - staff[i] > 0.05 then table.insert(t.S, stroke(staff[i] * w, 0, staff[i + 1] * w, 0, { Staff = true })) end end
+	-- a crystal: its outline, and two edges that go round it. s0 to s2 is all of it, at s1 it's widest. Two halves, one after the other
+	local function crystal(s0, s1, s2, at, late)
+		for _, v in ipairs({ -1, 1 }) do
+			table.insert(t.S, stroke(s0, 0, s1, v, { At = at, Half = 1 }))
+			table.insert(t.S, stroke(s1, v, s2, 0, { At = at, Half = 2 }))
+		end
+		local x = { Off = late, At = at }
+		for i = 1, 4 do x[i] = stroke(s0, 0, s0, 0, { Bare = true, Half = i % 2 == 1 and 1 or 2, S = (s0 + s2) / 2 }) end
+		x[1].S2, x[2].S1, x[2].S2, x[3].S2, x[4].S1, x[4].S2 = s1, s1, s2, s1, s1, s2
+		table.insert(t.X, x)
+	end
+	t.Kites = { pic("kite", 3, o.Plain and 0.44 or 0.35) }
+	t.Kites[1].S1, t.Kites[1].S2, t.Kites[1].S = L - tip, L, L - 0.8
+	if not o.Plain then
+		t.Kites[2] = pic("kite", 3, 0.35)
+		t.Kites[2].S1, t.Kites[2].S2, t.Kites[2].S = tip, 0, 0.6
+		crystal(0, tip * 0.762, tip, 0, 0)
+		crystal(L - tip, L - tip * 0.762, L, L - tip, 2)
+	end
+	for _, x in ipairs(list) do
+		local s, r = x.U * w, GD.STAVE[x.K]
+		if r[2] == "spin" then crystal(s, s + 1.1 * w, s + 2.2 * w, s, x.U)
+		else for i = 1, #r[2], 4 do table.insert(t.S, stroke(s + r[2][i] * w, r[2][i + 1], s + r[2][i + 2] * w, r[2][i + 3], { At = s + r[2][i] * w })) end end
+	end
+	for _, u in ipairs(dots) do for k = 0, 2 do local p = pic("dot", 5, 0.2) p.S, p.Ang, p.H = u * w, k * math.pi * 2 / 3, -1 table.insert(t.O, p) end end
+	if not o.Plain then
+		t.Flow = pic("flow", 5, 0)
+		if t.Bright then t.Hit, t.Star = pic("glow", 3, 1), pic("star", 6, 1) end
+	end
+	-- plain bars for the strokes until the picture is there, and where it can't load
+	local function fill(id)
+		if not t.F.Parent then return end
+		t.Id, t.New, App.Planner.W.Stale = id, true, true
+		for _, p in ipairs(t.All) do p.F.Image, p.F.BackgroundTransparency, p.Was = id, 1, nil end
+		t.Paint = true
+	end
+	local id = App.OnePic(GD.LinePic, fill)
+	if id then fill(id) end
+	return App.Planner.W.Seal(t)
+end
+-- its colours: the theme's own, and white where the light is (in twelve steps)
+function GD.PaintStaff(t, col)
+	if t.Col == col then return end
+	t.Col, t.Paint = col, true
+	local h, s, v = col:ToHSV()
+	local main = Color3.fromHSV(h, s, math.max(v, 0.92))
+	local line = main:Lerp(T.White, t.Bright and 0.42 or 0.24)
+	t.Pal = {}
+	for i = 0, 12 do t.Pal[i] = line:Lerp(T.White, i / 12) end
+	if t.Dark then t.Dark.F.ImageColor3 = Color3.new(0, 0, 0) end
+	for _, p in ipairs(t.S) do if p.Glow then p.Glow.F.ImageColor3 = main end end
+	for _, p in ipairs(t.Kites) do p.F.ImageColor3 = main end
+	if t.Flow then t.Flow.F.ImageColor3 = T.White end
+	if t.Hit then t.Hit.F.ImageColor3, t.Star.F.ImageColor3 = main, T.White end
+end
+-- how see-through a piece is: a: how much of it is there (0 to 1). Only told to Roblox when it changes
+function GD.StaffShow(t, p, a)
+	local tr = math.floor((1 - (1 - p.Tr) * math.clamp(a, 0, 1)) * 40 + 0.5) / 40
+	if p.Was == tr then return end
+	p.Was, p.Out = tr, tr >= 1
+	if t.Id then p.F.ImageTransparency = tr
+	elseif p.C then p.F.BackgroundTransparency = tr end
+end
+-- every frame: the light, the crystals and the writing. True when the line is gone for good
+function GD.TurnStaff(t, dt)
+	local W, L, still, smooth = App.Planner.W, t.L, Cfg.Motion == false or t.Plain, GD.Smooth
+	local off = W.Hidden and true or false
+	if t.Off ~= off then t.Off, t.New, W.Stale = off, true, true end
+	t.Age += dt
+	-- a new one is written from the tower on. t.Front: how far it is
+	local long = math.clamp((L + 3.6) / 13, 0.6, 1.6)
+	if still or not t.Write then t.Front, t.Write = nil, false
+	else
+		if t.Age < long then t.Front = smooth(t.Age / long) * (L + 3.6) else t.Front = math.max(t.Front or 0, L + 3.6) + dt * 12 end
+		if t.Front > L + 14 then t.Front, t.Write = nil, false end
+	end
+	-- the calm line under it goes where the light has been
+	if t.Eat then
+		local n = t.Eat
+		if n.Dead or n.Front == nil or n.Front > n.L + 3 then return true end
+		t.Gone0 = n.Front + n.Ra - t.Ra
+	end
+	local want = t.Bye and 0 or 1
+	if t.Fade ~= want then
+		if Cfg.Motion == false then t.Fade = want else t.Fade = math.clamp(t.Fade + (t.Bye and -dt / 0.8 or dt / (t.Write and 0.12 or 0.5)), 0, 1) end
+		t.Paint = true
+	end
+	if t.Bye and t.Fade <= 0 then return true end
+	t.Tick += dt
+	-- 60 times a second is smooth enough, and half of that when the game itself is slow
+	t.Dt = (t.Dt or dt) + (dt - (t.Dt or dt)) * 0.05
+	if still and t.Calm and not t.Paint then return false end
+	if t.Tick < (t.Dt > 0.024 and 1 / 33 or 1 / 65) and not t.Paint then return false end
+	local tick = math.min(t.Tick, 0.1)
+	t.Tick, t.Calm, t.New, W.Stale = 0, still, true, true
+	if t.Off then return false end
+	local front, gone = t.Front or 1e4, t.Gone0 or -1e4
+	local head, power = -99, t.Bright and 1 or 0.5
+	if still then t.Turn, t.Orbit = math.pi / 4, 0.4
+	else
+		t.Turn = (t.Turn + tick * 0.8) % (math.pi * 2)
+		t.Orbit = (t.Orbit + tick * 1.5) % (math.pi * 2)
+		if front > L + 9 then t.Clock += tick end
+		-- the light goes from one end to the other, then there's a pause. Faster on a long line
+		local speed = (t.Bright and 7.5 or 5.2) * math.sqrt(math.max(1, L / 14))
+		head = (t.Clock * speed) % (L + 9) - 1.5
+	end
+	t.Head = head
+	-- how bright it is there: up fast, and down slowly behind the light
+	local tail = 2.3 * math.sqrt(math.max(1, L / 14))
+	local function lamp(at, s)
+		local d = at - s
+		return d < -2 and 0 or d < 0 and math.exp(-d * d / 0.45) or d > tail * 4 and 0 or math.exp(-d / tail)
+	end
+	local function hot(s)
+		local h = lamp(head, s)
+		if t.Front then h = math.max(h, lamp(front, s)) end
+		return h * power
+	end
+	local writing, paint = t.Front ~= nil or t.Gone0 ~= nil or t.Mid, t.Paint
+	t.Mid = t.Front ~= nil or t.Gone0 ~= nil
+	t.Paint = false
+	if writing or paint then t.Geo = true end
+	local function heat(p, h)
+		local k = math.floor(h * 12 + 0.5)
+		if p.H ~= k or paint then
+			p.H = k
+			if t.Id then p.F.ImageColor3 = t.Pal[k] else p.F.BackgroundColor3 = t.Pal[k] end
+			if p.Glow then GD.StaffShow(t, p.Glow, t.Fade * (p.Seen or 1) * (0.33 + 0.67 * k / 12)) end
+		end
+	end
+	local function seen(p, a)
+		if p.Seen == a and not paint then return end
+		p.Seen = a
+		GD.StaffShow(t, p, t.Fade * a)
+		if p.Glow then GD.StaffShow(t, p.Glow, t.Fade * a * (0.33 + 0.67 * math.max(p.H, 0) / 12)) end
+	end
+	local function born(p)   -- how much of a stroke is written, and how much of it the next line has left
+		local g = smooth((front - (p.At or p.S)) / 3.4)
+		if p.Half then g = math.clamp(g * 2 - (p.Half - 1), 0, 1) end
+		if p.Q ~= g then p.Q = g end
+		return math.min(smooth(g * 1.25), smooth((p.S - gone) / 1.6))
+	end
+	for _, p in ipairs(t.S) do
+		if p.Staff then
+			if writing or paint then
+				p.A1, p.A2 = math.max(p.S1, gone), math.min(p.S2, front)
+				seen(p, 1)
+				heat(p, 0)
+			end
+		else
+			if writing or paint then seen(p, born(p)) end
+			heat(p, hot(p.S))
+		end
+	end
+	for _, x in ipairs(t.X) do
+		-- the two edges in front: they come up at one side, go across and leave at the other
+		local a = (t.Turn + x.Off) % (math.pi / 2)
+		for k = 0, 1 do
+			local v = math.cos(a + k * math.pi / 2)
+			local p, q = x[k * 2 + 1], x[k * 2 + 2]
+			p.V2, q.V1 = v, v
+			local see = 0.25 + 0.55 * math.sin(a + k * math.pi / 2)
+			see = math.floor(see * 16 + 0.5) / 16
+			if writing or paint then p.At, q.At = x.At, x.At p.B, q.B = born(p), born(q) end
+			seen(p, see * (p.B or 1))
+			seen(q, see * (q.B or 1))
+			heat(p, hot(p.S))
+			heat(q, p.H / 12)
+		end
+	end
+	for _, p in ipairs(t.O) do
+		local a = t.Orbit + p.Ang
+		local z, h = math.sin(a), hot(p.S)
+		p.Along, p.Beside, p.Big = p.S + z * 0.07, math.cos(a) * 0.72, 0.2 * (1 + 0.28 * z) * (1 + 0.3 * h)
+		if writing or paint then p.B = math.min(smooth((front - p.S) / 3.4), smooth((p.S - gone) / 1.6)) end
+		seen(p, math.floor((0.62 + 0.38 * z) * 10 + 0.5) / 10 * (p.B or 1))
+		heat(p, h)
+	end
+	for i, p in ipairs(t.Kites) do
+		if writing or paint then p.B = math.min(smooth((front - (i == 2 and 0 or L - 1.8)) / 3.4), smooth((p.S - gone) / 1.6)) end
+		seen(p, t.Plain and p.B or p.B * (0.3 + 0.7 * math.floor(hot(p.S) * 16 + 0.5) / 16))
+	end
+	if t.Dark and (writing or paint) then seen(t.Dark, math.clamp(math.min(front / L, 1 - gone / L), 0, 1)) end
+	if t.Flow then
+		local p, len = t.Flow, math.min(2.6 * math.sqrt(math.max(1, L / 14)), math.max(head, 0.1) / 2)
+		p.A1, p.A2 = head - 2 * len, head + 0.1
+		seen(p, head > 0.5 and head < L + 1.2 and (t.Bright and 1 or 0.4) * smooth((L + 1.2 - head) / 1.4) * smooth((head - 0.5) / 1.2) or 0)
+	end
+	if t.Star then
+		local h = hot(L - 0.5)
+		h = h > 0.05 and h or 0
+		seen(t.Star, h)
+		seen(t.Hit, h * 0.6)
+		t.Star.Big = 0.35 + 0.65 * h
+	end
+	return false
+end
+function GD.DropStaff(t)
+	t.Dead, t.Gone = true, true
+	App.Planner.W.Gone, App.Planner.W.Stale = true, true
+	pcall(function() t.F:Destroy() end)
+end
+-- which lines there should be: from the tower you placed last over this step's spot to the ones after it. Looked at four
+-- times a second, but only what changed is made again
+function GD.Staffs()
+	local root = GD.RingRoot
+	if not (root and root.Parent) then GD.StaffL = nil return end
+	local have, want = GD.StaffL or {}, {}
+	GD.StaffL = have
+	local st = not GD.Finished and GD.Steps[GD.I] or nil
+	if st and Cfg.GuideLine ~= false and not GD.Edit and not GD.Paused then
+		local chain, first = {}, nil
+		if st.K == "place" and st.Pos then table.insert(chain, { P = st.Pos, R = 4.2, Now = true }) first = GD.I end
+		for _, s in ipairs(GD.NextSpots or {}) do
+			table.insert(chain, { P = s[1], R = #chain == (first and 1 or 0) and 2.3 or 1.75 })
+			first = first or s[2]
+		end
+		-- the last tower before those that stands. Where it really stands, and not again for every little move it makes
+		for i = (first or 1) - 1, 1, -1 do
+			local s = GD.Steps[i]
+			if s.K == "place" and GD.Settled[i] == "done" then
+				local e = GD.Tower(s)
+				local p = e and e.M and D.Pivot(e.M)
+				if p then
+					-- (a tower's middle can be above the ground: at its own spot, the guide knows how high the ground is)
+					local g = s.Pos
+					if g and math.abs(p.Y - g.Y) < 6 and Vector2.new(p.X - g.X, p.Z - g.Z).Magnitude < 6 then p = Vector3.new(p.X, g.Y, p.Z) end
+					local old = GD.StaffFrom
+					if old and old.E == e and (old.P - p).Magnitude < 3 then p = old.P else GD.StaffFrom = { E = e, P = p } end
+					-- the step's own circle is round it while you upgrade it
+					table.insert(chain, 1, { P = p, R = st.Ref == s.Ref and st.K ~= "place" and 4.4 or 2.2 })
+					break
+				end
+			end
+		end
+		for i = 1, #chain - 1 do
+			local a, b = chain[i], chain[i + 1]
+			local key = string.format("%.1f %.1f %.1f %.1f > %.1f %.1f %.1f %.1f %s", a.P.X, a.P.Y, a.P.Z, a.R, b.P.X, b.P.Y, b.P.Z, b.R, b.Now and "now" or i > 3 and "plain" or "")
+			if not want[key] then want[key] = { a, b, i } end
+		end
+	end
+	for key, x in pairs(want) do
+		local was = have[key]
+		if was and (was.Bye or was.Eat) then have[key], have[key .. " old" .. was.N], was.Bye = nil, was, true end
+		if have[key] == nil then
+			local a, b = x[1], x[2]
+			local up = Vector3.new(0, 0.12, 0)
+			GD.StaffN = (GD.StaffN or 0) + 1
+			local ok, t = pcall(GD.NewStaff, root, a.P + up, b.P + up, { Ra = a.R, Rb = b.R, Bright = b.Now, Plain = x[3] > 3, Id = GD.StaffN })
+			if not ok then Con.Log("WARN", "guide line: " .. tostring(t)) end
+			t = ok and t or nil
+			have[key] = t or false
+			if t then
+				-- the same two towers had a calm line: the light writes this one over it. Otherwise that one fades into this one
+				t.Write, t.Front, t.N = true, 0, GD.StaffN
+				for k, o in pairs(have) do
+					if o and o ~= t and not want[k] and not o.Bye and not o.Eat and (o.To - t.To).Magnitude < 0.5 and (o.From - t.From).Magnitude < 6 then
+						if t.Bright and Cfg.Motion ~= false then o.Eat = t else t.Write, o.Bye = false, true end
+					end
+				end
+				if x[3] > 3 then t.Write = false end
+			end
+		end
+	end
+	for key, t in pairs(have) do
+		if not want[key] then
+			if t == false then have[key] = nil elseif not t.Eat then t.Bye = true end
+		end
+	end
+end
+function GD.TurnStaffs(dt)
+	for key, t in pairs(GD.StaffL or {}) do
+		if t then
+			GD.PaintStaff(t, T.Accent)
+			if GD.TurnStaff(t, dt) then GD.StaffL[key] = nil GD.DropStaff(t) end
+		end
+	end
+end
 -- one marker: the pattern on the ground, a line of light up to the sign, and the sign on top. Off screen (or under the guide's
 -- card): an arrow that way, with the sign beside it
 function GD.NewMarker(parent)
@@ -22415,6 +22869,7 @@ function GD.BuildUI()
 	ringGui.Name = "WsprRing"
 	GD.RingGui = ringGui
 	gui.Enabled, ringGui.Enabled = not App.RbxMenu, not App.RbxMenu
+	GD.RingRoot = ringRoot
 	C.Main.Seal, C.NextSeal = GD.NewSeal(ringRoot), GD.NewSeal(ringRoot, true)
 	-- the card
 	local W, H = 344, GD.CARD_H
@@ -22803,6 +23258,7 @@ function GD.Refresh()
 	end
 	GD.SetGlow(glowModel, C.Kind or T.Accent)
 	GD.PaintMarks()
+	GD.Staffs()
 	App.Planner.W.Face(GD.MarkL or {})
 end
 -- every frame
@@ -22844,6 +23300,7 @@ function GD.Frame(C, t, dt)
 	GD.TurnSeal(M.Seal, show and C.Target + Vector3.new(0, 0.12, 0) or nil, C.TargetR or 3.5, dt, C.Ready, st)
 	GD.PaintSeal(C.NextSeal, T.Accent)
 	GD.TurnSeal(C.NextSeal, GD.NextPos and not App.Planner.W.Hidden and GD.NextPos + Vector3.new(0, 0.12, 0) or nil, 1.8, dt, false, GD.NextPos)
+	GD.TurnStaffs(dt)
 	if Cfg.Motion ~= false then   -- the light round the sign's edge
 		M.Sign.StrokeG.Rotation = (M.Sign.StrokeG.Rotation + dt * (C.Ready and 150 or 60)) % 360
 	end
@@ -23071,7 +23528,7 @@ function GD.Turn(by)
 end
 function GD.DropRings()
 	local g = GD.RingGui
-	GD.RingGui, GD.NextPos = nil, nil
+	GD.RingGui, GD.NextPos, GD.RingRoot, GD.StaffL, GD.StaffFrom = nil, nil, nil, nil, nil
 	if not g then return end
 	local i = table.find(App.Guis, g)
 	if i then table.remove(App.Guis, i) end
@@ -23083,7 +23540,7 @@ function GD.ClearMarks()
 	GD.MarkF, GD.MarkL, GD.MarkSig = nil, nil, nil
 	for _, part in pairs(GD.Spots or {}) do GD.DropSpot(part) end
 	for _, f in ipairs({ GD.SpotF or false, GD.SignF or false }) do if f then pcall(function() f:Destroy() end) end end
-	GD.Spots, GD.SpotF, GD.SignF, GD.NextPos = nil, nil, nil, nil
+	GD.Spots, GD.SpotF, GD.SignF, GD.NextPos, GD.NextSpots = nil, nil, nil, nil, nil
 end
 function GD.DropSpot(part)
 	App.Planner.W.Drop(part)
@@ -23221,7 +23678,7 @@ function GD.PaintMarks()
 	if not ok then Con.Log("WARN", "guide drawings: " .. tostring(err)) end
 	-- the spots: only the ones that changed are made again (there can be 80)
 	if not (GD.SpotF and GD.SpotF.Parent) then GD.SpotF, GD.SignF, GD.Spots = W.Group("GuideSpots", nil, 2), W.Group("GuideSigns", nil, 3), {} end
-	GD.NextPos = nil
+	GD.NextPos, GD.NextSpots = nil, {}
 	local want, first, left = {}, true, Cfg.GuideSpots and GD.MAX_SPOTS or (GD.Edit and 0 or 2)
 	for i, s in ipairs(GD.Steps) do
 		if left <= 0 then break end
@@ -23229,6 +23686,7 @@ function GD.PaintMarks()
 			left -= 1
 			want[table.concat({ i, s.Pos.X, s.Pos.Y, s.Pos.Z, tostring(first) }, "|")] = { s, i, first }
 			if first then GD.NextPos = s.Pos end
+			table.insert(GD.NextSpots, { s.Pos, i })
 			first = false
 		end
 	end
