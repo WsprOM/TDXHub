@@ -60,6 +60,15 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.44.4
+Late waves run smoother again: three more causes of short stutters are gone.
+
+**Fixed**
+- **Short stutters in late waves, up to 15 thousandths of a second long.** They came from three things: looking through the game's screen (for the voting room, the skip question and the end screen), looking for the folder the towers are in, and a list of small jobs that all ran in the same picture twice a second. Now each of them does a small piece at a time. Only one piece fits in a picture, and none when Wspr already has something else to do there.
+
+**Changed**
+- Looking for the tower folder happens once a minute instead of every 5 seconds, as long as Wspr reads the towers from the game's own list.
+
 ### 1.44.3
 Late waves run smoother, and auto repair stops holding the button for scratches.
 

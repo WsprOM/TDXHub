@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.44.3"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.44.4"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -1854,8 +1854,10 @@ function D.FromPath(arr)
 	end
 	return n
 end
--- finds containers by name and by "most children carry a hash"
-function D.Scan()
+-- finds containers by name and by "most children carry a hash". bit: a bit per frame (only from a thread of its own)
+function D.Scan(bit)
+	local P = bit and Tele.Pace("tower folders")
+	local function rest() if P then Tele.Rest(P) end end
 	for c in pairs(D.Containers) do if not c.Parent then D.Containers[c] = nil end end
 	if type(Cfg.Pinned) == "table" then
 		local p = D.FromPath(Cfg.Pinned)
@@ -1879,6 +1881,7 @@ function D.Scan()
 						if k:IsA("Model") then
 							models += 1
 							if Hash.FromInstance(k) ~= nil and D.HasParts(k) then hashed += 1 end
+							rest()
 							if models >= 30 then break end
 						end
 					end
@@ -1886,6 +1889,7 @@ function D.Scan()
 				end
 				if depth < 3 and D.ContainerLike(c) then walk(c, depth + 1) end
 			end
+			rest()
 		end
 	end
 	pcall(walk, workspace, 1)
@@ -1893,9 +1897,22 @@ function D.Scan()
 		if string.find(string.lower(tag), "tower", 1, true) then
 			for _, i in ipairs(S.CollectionService:GetTagged(tag)) do
 				if i:IsDescendantOf(workspace) and i.Parent then D.Learn(i.Parent, "tag:" .. tag) end
+				rest()
 			end
 		end
 	end
+	if P then Tele.Rest(P, true) end
+end
+-- every 5 seconds while the towers are read from their folders. The game's own list has them all: then once a minute is enough
+D.EVERY, D.EVERY_LIST = 5, 60
+function D.ScanInBackground()
+	if D.Scanning then return end
+	D.Scanning = true
+	task.spawn(function()
+		local ok, err = pcall(D.Scan, true)
+		D.Scanning = false
+		if not ok then Con.Log("WARN", "tower folders: " .. tostring(err)) end
+	end)
 end
 
 --// ==========================================================
@@ -2281,7 +2298,7 @@ function Hash.DeepScanRun(quiet, modulesOnly)
 	-- nothing found: look less and less often (15s, 30s, 1 min, then every 2 min), since each look reads the
 	-- whole of the game's memory
 	if not modulesOnly then Hash.DeepEvery = Hash.HasList() and 15 or math.min(120, (Hash.DeepEvery or 15) * 2) end
-	pcall(D.Scan)
+	pcall(D.Scan, true)
 	Reg.Dirty = true
 	if not quiet then
 		App.Flash(Hash.HasList() and "Found the game's tower list" or "No tower list found yet - place a tower and try again", Hash.HasList() and T.Good or T.Warn)
@@ -2519,6 +2536,7 @@ function Reg.Rebuild()
 	end)
 	Reg.List = list
 	Reg.Set = seen
+	Reg.FromGame = fromList
 	-- the game's list went missing (new match / rebuilt table) or was never found: look again quietly
 	local now = os.clock()
 	if not Hash.Scanning then
@@ -2541,28 +2559,45 @@ Tele.Refs, Tele.LastScan = {}, -math.huge
 -- thousands in a late match), which froze a frame every few seconds. Now they skip models and parts (tower
 -- models, maps, effects: most of the game, and never where a wave or cash number lives), skip Wspr's own
 -- windows, and do a slice per frame in the background.
-Tele.SLICE = 1.5   -- the most of it in one frame (ms)
+Tele.SLICE = 1     -- the most of it in one frame (ms), for all the looks together (a slow game gets up to 2.5, else they'd never be done)
+Tele.ROOM = 1.5    -- not in a frame in which Wspr had more than this to do (ms)...
+Tele.TURNS = 40    -- ...but after this many frames without room it goes on anyway
+-- wait for a frame with room: one that isn't busy, and in which no other look had its piece yet
+function Tele.Turn()
+	for _ = 1, Tele.TURNS do
+		task.wait()
+		if not Live.Alive or not Perf.Frame then break end
+		if Tele.TurnIn ~= Perf.Frame and (Perf.FrameMs or 0) < Tele.ROOM then break end
+	end
+	Tele.TurnIn = Perf.Frame
+	return os.clock()
+end
+-- a long look: P = Tele.Pace(name), Tele.Rest(P) after every thing looked at, Tele.Rest(P, true) at the end
+function Tele.Pace(what) return { What = what, At = Tele.Turn() } end
+function Tele.Rest(P, over)
+	local ms = (os.clock() - P.At) * 1000
+	if not over and ms < math.clamp((Perf.Dt or 0) * 50, Tele.SLICE, 2.5) then return end
+	Perf.Add(ms, nil, P.What)
+	if not over then P.At = Tele.Turn() end
+end
 -- fn can say false: don't look inside this one. shown: leave out what's closed or hidden, with all that's in it
 function Tele.Walk(root, fn, maxDepth, shown)
-	local seen, t0 = 0, os.clock()
+	local P = Tele.Pace("looking through the screen")
 	local function go(node, depth)
 		local ok, kids = pcall(node.GetChildren, node)
 		if not ok then return end
-		for _, c in ipairs(kids) do
+		for i, c in ipairs(kids) do
 			if not Live.Alive then return end
-			if not (c:IsA("Model") or c:IsA("BasePart")) and not (depth == 1 and App.Own and App.Own(c)) then
-				seen += 1
-				if seen % 600 == 0 or seen % 20 == 0 and (os.clock() - t0) * 1000 >= Tele.SLICE then
-					Perf.Add((os.clock() - t0) * 1000, nil, "looking through the screen")
-					task.wait()
-					t0 = os.clock()
-				end
+			if c:IsA("Model") or c:IsA("BasePart") then
+				if i % 50 == 0 then Tele.Rest(P) end   -- (skipping thousands of them takes its time too)
+			elseif not (depth == 1 and App.Own and App.Own(c)) then
 				if not (shown and Tele.Closed(c)) and fn(c) ~= false and depth < maxDepth then go(c, depth + 1) end
+				Tele.Rest(P)
 			end
 		end
 	end
 	go(root, 1)
-	Perf.Add((os.clock() - t0) * 1000, nil, "looking through the screen")
+	Tele.Rest(P, true)
 end
 function Tele.Closed(o)
 	if o:IsA("GuiObject") then return not o.Visible end
@@ -18340,6 +18375,7 @@ function App.ShowWaveSources()
 	App.ClearWaveRows()
 	Tele.RefreshWaves()
 	Tele.Wave()
+	App.ClearWaveRows()   -- (pressed twice while it was looking: only one list)
 	if #Tele.WaveCands == 0 then
 		local f = U.Empty(App.WaveBox, "No wave sources found", "Nothing on screen or in the game data looks like a wave number.", 1, 92)
 		table.insert(App.WaveRows, f)
@@ -21808,7 +21844,26 @@ function AR.Beat()
 		U.Safe("auto-replace step", AR.Step)
 	end
 end
+-- twice a second, in parts. They used to run all in one frame: small ones each, together a short stutter in a late wave. Now
+-- a frame does as many as fit in TICK_MS, and the next frame goes on (a slow game gets more of them into a frame)
+App.TICK_MS = 1.2
 function App.Tick()
+	App.TickAt = 1
+	App.TickMore(math.huge)
+end
+function App.TickMore(most)
+	local t0 = os.clock()
+	while App.TickAt do
+		local fn = App.TickParts[App.TickAt]
+		App.TickAt = App.TickParts[App.TickAt + 1] and App.TickAt + 1 or nil
+		local ok, err = pcall(fn)
+		if not ok then Con.Log("WARN", "tick: " .. tostring(err)) end
+		if (os.clock() - t0) * 1000 >= most then return end
+	end
+end
+App.TickParts = {}
+-- what's read from the game, for all the others
+App.TickParts[1] = function()
 	local now = os.clock()
 	local wave, cash, hp, max
 	local okT = Perf.Part("wave, cash and base", function() wave, cash, hp, max = Tele.Read() end)
@@ -21823,6 +21878,9 @@ function App.Tick()
 	end
 	if #App.Goals > 0 then U.Safe("cash goals", App.CheckGoals, exact or App.Data.Cash) end
 	U.Safe("the game's build", App.GV.Tick)
+end
+-- what you see of it
+App.TickParts[2] = function()
 	local d = App.Data
 	local okH, errH = Perf.Part("status card", App.UpdateHud)
 	if not okH then Con.Log("WARN", "status card: " .. tostring(errH)) end
@@ -21841,18 +21899,28 @@ function App.Tick()
 	end
 	App.StatusR.Text = state(Cfg.AutoReplace, (Cfg.AutoReplace and #AR.Queue > 0) and "Replacing " .. #AR.Queue or "Auto-replace") .. sep
 		.. state(Cfg.AutoAbility, "Auto-ability") .. sep .. Cfg.ToggleKey .. " hides"
+end
+-- the abilities
+App.TickParts[3] = function()
 	local okAB, errAB = Perf.Part("auto-ability", AB.Step)
 	if not okAB then Con.Log("WARN", "auto-ability: " .. tostring(errAB)) end
 	local okAim, errAim = Perf.Part("ability rules", AB.AimStep)
 	if not okAim then Con.Log("WARN", "ability rules: " .. tostring(errAim)) end
+end
+App.TickParts[4] = function()
 	local okSp, errSp = Perf.Part("aimed abilities", AB.SpotStep)
 	if not okSp then Con.Log("WARN", "aimed abilities: " .. tostring(errSp)) end
+end
+App.TickParts[5] = function()
+	local now = os.clock()
 	local okTG, errTG = Perf.Part("auto targeting", AB.TG.Step)
 	if not okTG then Con.Log("WARN", "auto targeting: " .. tostring(errTG)) end
 	if not Live.Lobby and now - (App.T.Seen or -99) > 5 then
 		App.T.Seen = now
 		pcall(AB.Remember)
 	end
+end
+App.TickParts[6] = function()
 	-- the page you're looking at
 	if App.Visible and not App.Minimized then
 		local fn = App.PageUpdate[Cfg.Page]
@@ -21869,12 +21937,20 @@ function App.Tick()
 	App.NavDot("Setup", (Cfg.AutoReplace or Cfg.AutoAbility or (Cfg.AimAuto and (next(AB.TG.Picks()) or next(AB.TG.One)))) and T.Good or T.Muted)
 	App.NavDot("Strategy", SR.Recording and T.Bad or nil)
 	App.NavDot("Battle log", BL.R and T.Bad or nil)   -- red: this match is being recorded
+end
+-- what's kept of the match
+App.TickParts[7] = function()
 	Perf.Part("saving the recording", SR.Autosave)
 	Perf.Part("battle log", BL.Tick)
+end
+App.TickParts[8] = function()
 	Perf.Part("test report", App.TR.Tick)
 	pcall(SR.TeachTick)
 	local okE, errE = Perf.Part("match end", App.End.Step)
 	if not okE then Con.Log("WARN", "match end: " .. tostring(errE)) end
+end
+App.TickParts[9] = function()
+	local now = os.clock()
 	local okVS, errVS = Perf.Part("wave skip", VS.Step)
 	if not okVS then Con.Log("WARN", "wave skip: " .. tostring(errVS)) end
 	local nC = AR.Count(D.Containers)
@@ -21933,6 +22009,8 @@ function App.Beat()
 		end
 		return
 	end
+	-- the half-second step isn't done yet: its next parts, before anything else
+	if App.TickAt then App.TickMore(math.clamp((Perf.Dt or 0) * 80, App.TICK_MS, 8)) return end
 	-- one heavy job per frame: they used to all land on the same frame every second (and every 5s with the scan).
 	-- The tower list first, so the tick after it reads fresh towers; the rest wait a frame or two at most
 	-- (when the game runs very slowly both are due every frame: then they take turns)
@@ -21946,14 +22024,13 @@ function App.Beat()
 	end
 	App.T.Listed = nil
 	if now - App.T.Stats > 0.5 then
-		App.T.Stats = now
-		local ok, err = pcall(App.Tick)
-		if not ok then Con.Log("WARN", "tick: " .. tostring(err)) end
+		App.T.Stats, App.TickAt = now, 1
+		App.TickMore(math.clamp((Perf.Dt or 0) * 80, App.TICK_MS, 8))
 		return
 	end
-	if now - App.T.Scan > 5 then
+	if now - App.T.Scan > (Reg.FromGame and D.EVERY_LIST or D.EVERY) then
 		App.T.Scan = now
-		Perf.Part("tower folders", D.Scan)
+		D.ScanInBackground()
 		return
 	end
 	-- the slow fallback search through memory (getgc): only while the game's list isn't found, and not often
@@ -21965,7 +22042,7 @@ end
 On(S.RunService.Heartbeat, function(dt)
 	if not Live.Alive then return end
 	local t0 = os.clock()
-	Perf.PartIs, Perf.PartMs = nil, 0
+	Perf.PartIs, Perf.PartMs, Perf.Dt = nil, 0, tonumber(dt)
 	AR.Beat()
 	App.RP.Beat(t0)
 	local ok, err = pcall(App.Beat)
@@ -21975,7 +22052,9 @@ On(S.RunService.Heartbeat, function(dt)
 		local okF, errF = Perf.Part("reading the enemies", AB.FoeBeat, os.clock(), tonumber(dt))
 		if not okF then AB.FoeJob, AB.FoeRest = nil, t0 + 5 Con.Log("WARN", "enemies: " .. tostring(errF)) end
 	end
-	Perf.Add((os.clock() - t0) * 1000, true)
+	local ms = (os.clock() - t0) * 1000
+	Perf.Frame, Perf.FrameMs = (Perf.Frame or 0) + 1, ms
+	Perf.Add(ms, true)
 end)
 
 --// ==========================================================
