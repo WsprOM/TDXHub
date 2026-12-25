@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.44.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.44.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -1013,7 +1013,7 @@ end
 -- the pictures Wspr's look is made of (brand/r1_*.png): white art that gets the theme's colours here. kit holds many small
 -- ones: where each is in there (x, y, w, h). Until they're there, and where pictures can't load, the same things are
 -- drawn with plain shapes
-App.Art = { Wait = {}, Pre = "r1_", Names = { "cut", "line", "edge", "body", "win", "kit", "circle", "glow", "glowhex" }, KIT = {
+App.Art = { Wait = {}, Pre = "r1_", Names = { "cut", "line", "edge", "body", "win", "kit", "glow", "glowhex" }, KIT = {
 	ringS = { 0, 0, 256, 256 }, ringC = { 260, 0, 256, 256 }, coreC = { 520, 0, 256, 256 }, coreS = { 780, 0, 232, 256 }, tinyC = { 0, 260, 96, 96 }, tinyS = { 100, 260, 96, 96 },
 	knob = { 200, 260, 48, 48 }, dia = { 252, 260, 40, 40 }, diabox = { 296, 260, 84, 84 }, star = { 384, 260, 64, 64 }, spike = { 452, 260, 32, 104 }, crown = { 488, 260, 304, 44 },
 	ticks = { 796, 260, 84, 84 }, blade = { 884, 260, 124, 16 }, bar = { 884, 280, 60, 24 }, i_overview = { 0, 372, 52, 52 }, i_towers = { 56, 372, 52, 52 }, i_strategy = { 112, 372, 52, 52 },
@@ -1027,10 +1027,12 @@ App.Art2 = { Wait = {}, Pre = "r2_", Names = { "sign", "signline", "bar", "chev"
 	tip = { 240, 244, 72, 56 }, front = { 316, 244, 40, 128 }, frontL = { 360, 244, 48, 128 }, pip = { 412, 244, 44, 24 }, pipo = { 460, 244, 44, 24 }, ptrC = { 508, 244, 216, 120 },
 	ptrS = { 728, 244, 76, 76 }, i_skip = { 808, 244, 72, 72 }, i_speed = { 884, 244, 72, 72 }, oct = { 808, 320, 96, 96 }, octl = { 908, 320, 96, 96 }, octm = { 728, 324, 76, 76 }
 } }
--- the minimized Wspr
-App.Art3 = { Wait = {}, Pre = "r2_", Names = { "stone" }, Kit = "stone", KIT = {
-	rock = { 0, 0, 200, 200 }, runes = { 204, 0, 200, 200 }, stoneW = { 408, 0, 200, 200 }, stoneG = { 612, 0, 200, 200 }, sil = { 816, 0, 200, 200 }, rim = { 0, 204, 280, 280 }
+-- the minimized Wspr: drawn at exactly twice the size it's shown at, so it's sharp on a 4K screen too
+App.Art3 = { Wait = {}, Pre = "r3_", Names = { "stone" }, Kit = "stone", KIT = {
+	rock = { 0, 0, 132, 132 }, runes = { 136, 0, 132, 132 }, runesG = { 272, 0, 132, 132 }, stoneW = { 408, 0, 132, 132 }, stoneG = { 0, 136, 132, 132 }, rim = { 136, 136, 188, 188 }
 } }
+-- the big circle behind the pages. On its own, so nothing waits for it
+App.Art4 = { Wait = {}, Pre = "r3_", Names = { "ring", "core" }, KIT = {} }
 function App.Art.Load(A)
 	if A.Left then return end
 	A.Left = #A.Names
@@ -1068,6 +1070,7 @@ end
 App.Art.Load(App.Art)
 App.Art.Load(App.Art2)
 App.Art.Load(App.Art3)
+App.Art.Load(App.Art4)
 -- the ones that stretch: the part that does (from, to), and how big their cut corners are in the picture
 U.CUTS = { cut = { 24, 40, 20 }, line = { 24, 40, 20, Line = true }, hex = { 20, 44, 20, "cut" }, hexline = { 20, 44, 20, "line", Line = true }, edge = { 54, 74, 20, Line = true }, body = { 48, 64, 44 }, win = { 172, 192, 44, Line = true }, glow = { 50, 66, 20, Line = true }, glowhex = { 36, 52, 20, Line = true },
 	sign = { 20, 60, 33, Box = Rect.new(20, 40, 60, 70), Of = App.Art2 }, signline = { 20, 60, 33, Line = true, Box = Rect.new(20, 40, 60, 70), Of = App.Art2 }, bar = { 16, 60, 24, Box = Rect.new(16, 11, 60, 13), Of = App.Art2 } }
@@ -10827,7 +10830,7 @@ function App.RuneBuild()
 	if App.RuneF then App.RuneF:Destroy() App.RuneF = nil end
 	App.Rune = nil
 	Theme.Prune()
-	if not Cfg.RuneCircle or App.Art.Off then return end
+	if not Cfg.RuneCircle or App.Art4.Off then return end
 	local K, ok, f = App.RUNE, pcall(Instance.new, "CanvasGroup")
 	if not ok then return end
 	local half = math.ceil(K.R * 1.28)
@@ -10841,9 +10844,9 @@ function App.RuneBuild()
 	local r = { T = 0, F = f }
 	for i, n in ipairs({ "Ring", "Core" }) do
 		local o = U.New("ImageLabel", { Parent = f, Name = n, BackgroundTransparency = 1, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(half, K.Y), Size = UDim2.fromOffset(half * 2, half * 2),
-			ImageRectOffset = Vector2.new((i - 1) * 512, 0), ImageRectSize = Vector2.new(512, 512), ImageTransparency = K.From, ZIndex = i })
+			ImageTransparency = K.From, ZIndex = i })
 		Theme.Bind(o, "ImageColor3", function() return i == 1 and T.AccentHi:Lerp(T.White, 0.35) or T.AccentHi end)
-		App.Art.Need(function() o.Image = App.Art.circle end)
+		App.Art.Need(function() o.Image = App.Art4[i == 1 and "ring" or "core"] end, App.Art4)
 		r[n] = o
 	end
 	App.Rune = r
@@ -19746,14 +19749,16 @@ end
 -- the rune stone (brand/r2_stone.png): twelve runes round the W. It glows in the theme's color; in a guide the runes light up
 -- one by one as you get on, green means it's your turn, yellow that the game waits for your vote. Until the picture is there
 -- (and where it can't load) it's the square with the logo and its dot
-App.Stone = { R = 27, N = 0, Kind = "rest", Col = T.Accent }
--- one stone in a frame: its layers, and Lit(i, on, colour) for a rune. r: half of its width in pixels
+App.Stone = { R = 30, N = 0, Kind = "rest", Col = T.Accent }
+App.Stone.AT = { { 0, -42 }, { 30, -30 }, { 42, 0 }, { 30, 30 }, { 0, 42 }, { -30, 30 }, { -42, 0 }, { -30, -30 } }   -- where its runes are: points of the picture, from the middle
+-- one stone in a frame, and its layers. r: half of its width. (Every edge falls on a whole point of the screen: that keeps it sharp)
 function App.Stone.New(parent, r, props)
-	local mid, half, k = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), r / 88
+	local mid, half, k = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), r / 60
 	props = props or {}
 	props.Parent, props.Name, props.Size = parent, "Stone", UDim2.fromOffset(r * 2, r * 2)
-	local B = { F = U.Frame(props), Runes = {}, Cells = {} }
-	local function pic(host, name, size, z)
+	local B = { F = U.Frame(props), Runes = {}, Glows = {}, Want = {} }
+	local function pic(host, name, z, size)
+		size = size or App.Art3.KIT[name][3] * k
 		return U.Pic(host, name, { Name = name, AnchorPoint = mid, Position = half, Size = UDim2.fromOffset(size, size), ZIndex = z })
 	end
 	B.Shade = pic(B.F, "halo", 1, 1)
@@ -19761,25 +19766,46 @@ function App.Stone.New(parent, r, props)
 	-- what lifts under the mouse
 	B.Up = U.Frame({ Parent = B.F, Name = "Up", AnchorPoint = mid, Position = half, Size = UDim2.fromScale(1, 1), ZIndex = 2 })
 	B.Pop = U.New("UIScale", { Parent = B.Up })
-	B.Halo = pic(B.Up, "halo", r * 3.6, 1)
+	B.Halo = pic(B.Up, "halo", 1, r * 3.6)
 	B.HaloS = U.New("UIScale", { Parent = B.Halo })
-	B.Rim = pic(B.Up, "rim", 280 * k, 2)
-	pic(B.Up, "rock", 200 * k, 3)
-	for i = 1, 12 do
-		local a = math.rad(-90 + 30 * (i - 1))
-		local x, y = math.floor(100 + 59.4 * math.cos(a) - 16 + 0.5), math.floor(100 + 59.4 * math.sin(a) - 16 + 0.5)
-		local o = pic(B.Up, "runes", 32 * k, 4)
-		o.ImageRectOffset, o.ImageRectSize, o.ImageTransparency = o.ImageRectOffset + Vector2.new(x, y), Vector2.new(32, 32), 1
-		o.Position = UDim2.new(0.5, (x + 16 - 100) * k, 0.5, (y + 16 - 100) * k)
-		B.Runes[i] = o
+	B.Rim = pic(B.Up, "rim", 2)
+	pic(B.Up, "rock", 3)
+	-- each rune: its light, and itself on top
+	local m = App.Art3.KIT.rock[3] / 2
+	local function rune(name, at, size, z)
+		local o = pic(B.Up, name, z, size * k)
+		o.ImageRectOffset, o.ImageRectSize, o.ImageTransparency = o.ImageRectOffset + Vector2.new(m + at[1] - size / 2, m + at[2] - size / 2), Vector2.new(size, size), 1
+		o.Position = UDim2.new(0.5, at[1] * k, 0.5, at[2] * k)
+		return o
 	end
+	for i, at in ipairs(App.Stone.AT) do B.Glows[i], B.Runes[i] = rune("runesG", at, 32, 4), rune("runes", at, 28, 5) end
 	-- a soft light that goes round over the runes
-	B.Light = pic(B.Up, "runes", 200 * k, 5)
+	B.Light = pic(B.Up, "runes", 6)
 	B.LightG = U.New("UIGradient", { Parent = B.Light, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 1), NumberSequenceKeypoint.new(0.8, 0), NumberSequenceKeypoint.new(1, 0) }) })
-	B.Glow = pic(B.Up, "stoneG", 200 * k, 5)
-	B.W = pic(B.Up, "stoneW", 200 * k, 6)
+	B.Glow = pic(B.Up, "stoneG", 6)
+	B.W = pic(B.Up, "stoneW", 7)
 	B.WG = U.New("UIGradient", { Parent = B.W, Rotation = 90 })
 	return B
+end
+-- one rune: lit, softly glowing (all of them do while there's nothing to show), or only carved. wait: seconds until it changes, nil = now
+function App.Stone.Rune(B, i, on, kind, col, wait)
+	local want = tostring(on) .. kind .. T.Hex(col)
+	if B.Want[i] == want then return end
+	B.Want[i] = want
+	local rest = kind == "rest"
+	local a = { ImageTransparency = on and 0 or rest and 0.3 or 1, ImageColor3 = on and col:Lerp(T.White, 0.55) or col }
+	local g = { ImageTransparency = on and 0.35 or rest and 0.7 or 1, ImageColor3 = col }
+	if not wait or Cfg.Motion == false then
+		-- (the tween takes the place of one that's still running)
+		U.Tween(B.Runes[i], 0, a) U.Look(B.Runes[i], a)
+		U.Tween(B.Glows[i], 0, g) U.Look(B.Glows[i], g)
+		return
+	end
+	task.delay(wait, function()
+		if B.Want[i] ~= want then return end
+		U.Tween(B.Runes[i], 0.35, a, Enum.EasingStyle.Quad)
+		U.Tween(B.Glows[i], 0.35, g, Enum.EasingStyle.Quad)
+	end)
 end
 -- how each look glows: { W, light round it, light behind the stone, light far round it } at its weakest and at its brightest,
 -- and how long one breath takes
@@ -19791,11 +19817,10 @@ App.Stone.GLOW = {
 }
 function App.Stone.Paint(B, kind, col)
 	local g, hi = App.Stone.GLOW[kind], col:Lerp(T.White, 0.55)
-	B.WG.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, T.White), ColorSequenceKeypoint.new(0.45, hi), ColorSequenceKeypoint.new(0.8, col) })
+	B.WG.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, T.White), ColorSequenceKeypoint.new(0.45, hi), ColorSequenceKeypoint.new(0.8, col), ColorSequenceKeypoint.new(1, col) })
 	B.W.ImageTransparency, B.Glow.ImageColor3, B.Rim.ImageColor3, B.Halo.ImageColor3, B.Light.ImageColor3 = g[1], col, col, col, T.White
-	B.Halo.ImageTransparency, B.Light.ImageTransparency = kind == "rest" and 0.72 or 0.5, kind == "rest" and 0.78 or kind == "guide" and 0.72 or 0.3   -- (faint: a rune that isn't lit never looks lit)
+	B.Halo.ImageTransparency, B.Light.ImageTransparency = kind == "rest" and 0.72 or 0.5, kind == "guide" and 0.72 or 0.35   -- (faint in a guide: a rune that isn't lit never looks lit)
 	B.Glow.ImageTransparency, B.Rim.ImageTransparency = g[2], g[4]
-	for _, o in ipairs(B.Runes) do o.ImageColor3 = hi end
 end
 -- the engine does the moving, and only while the stone is on the screen
 function App.Stone.Breathe()
@@ -19819,16 +19844,16 @@ end
 function App.Stone.State()
 	if Live.Lobby then return "rest", T.Accent, 0 end
 	local c = VS.Cur
-	if App.VT.On then return "vote", T.Warn, 12, "The vote at the start is open" end
+	if App.VT.On then return "vote", T.Warn, #App.Stone.AT, "The vote at the start is open" end
 	-- (with wave skip on, Wspr votes, or leaves the wave alone as you picked)
 	if not Cfg.AutoSkip and c then
-		if VS.Look(c, os.clock()) and c.Asks > c.Voted and not c.No then return "vote", T.Warn, 12, "The game asks: skip this wave?" end
+		if VS.Look(c, os.clock()) and c.Asks > c.Voted and not c.No then return "vote", T.Warn, #App.Stone.AT, "The game asks: skip this wave?" end
 	end
 	local C, st = GD.C, GD.On and not GD.Finished and GD.Steps[GD.I] or nil
 	if not (GD.On and C) then return "rest", T.Accent, 0 end
-	if st and C.Ready and not GD.Edit and not (GD.AutoOn() and (st.K == "upgrade" or st.Aim ~= nil)) then return "turn", T.Good, 12, "Your turn: " .. GD.StepText(st) end
+	if st and C.Ready and not GD.Edit and not (GD.AutoOn() and (st.K == "upgrade" or st.Aim ~= nil)) then return "turn", T.Good, #App.Stone.AT, "Your turn: " .. GD.StepText(st) end
 	local n, all = GD.SettledN, math.max(1, #GD.Steps)
-	return "guide", T.Accent, math.clamp(math.floor(12 * n / all), n > 0 and 1 or 0, 12), st and string.format("Guide: %d of %d steps done", n, all) or "Guide: all done"
+	return "guide", T.Accent, math.clamp(math.floor(#App.Stone.AT * n / all), n > 0 and 1 or 0, #App.Stone.AT), st and string.format("Guide: %d of %d steps done", n, all) or "Guide: all done"
 end
 -- it's up, but its picture doesn't show: then a plain glass button with a W stands there, so there's always something to click. (Only believed
 -- when Roblox says that the window's own picture is there)
@@ -19862,19 +19887,15 @@ function App.Stone.Look(now)
 			U.Tween(B.Pop, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
 		end
 	end
-	if X.N == n then return end
 	local was = X.N
 	X.N = n
-	for i, o in ipairs(B.Runes) do
+	for i = 1, #B.Runes do
 		local on = i <= n
-		if on ~= (i <= was) then
-			local wait = on and (i - was - 1) * 0.035 or (was - i) * 0.02
-			if now or Cfg.Motion == false then o.ImageTransparency = on and 0 or 1
-			else task.delay(wait, function() if (i <= X.N) == on then U.Tween(o, 0.35, { ImageTransparency = on and 0 or 1 }, Enum.EasingStyle.Quad) end end) end
-		end
+		-- (one after the other when more or fewer are lit)
+		X.Rune(B, i, on, kind, col, not now and (on and math.max(0, i - was - 1) * 0.05 or math.max(0, was - i) * 0.03) or nil)
 	end
 end
-App.MINI, App.MINI_R = 54, 16
+App.MINI, App.MINI_R = 60, 16
 App.HudBar = U.Frame({ Parent = App.Root, BackgroundColor3 = T.White, BackgroundTransparency = 0.04, Size = UDim2.fromOffset(App.MINI, App.MINI), Visible = false, ZIndex = 20 })
 App.HudBar:SetAttribute("WsprFixed", true)
 App.HudBarC = U.New("UICorner", { Parent = App.HudBar, CornerRadius = UDim.new(0, App.MINI_R) })
@@ -20036,7 +20057,7 @@ function App.Fly(fromPos, fromSize, toPos, toSize, fromR, toR, t, arrive, logo)
 		if App.Stone.B then
 			local B = App.Stone.New(spot, App.Stone.R, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
 			App.Stone.Paint(B, App.Stone.Kind, App.Stone.Col)
-			for i = 1, App.Stone.N do B.Runes[i].ImageTransparency = 0 end
+			for i = 1, #B.Runes do App.Stone.Rune(B, i, i <= App.Stone.N, App.Stone.Kind, App.Stone.Col) end
 			if logo ~= "out" and not App.HudWideNow then
 				task.delay(t * 0.3, function()
 					U.Tween(gh, t * 0.5, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
@@ -23955,7 +23976,7 @@ function GD.PlaceMarker(M, cam, pos, r, t, up, boxes)
 end
 -- the faint rune circle in the card's glass. It turns like the one in the window, and goes with the same switch
 function GD.CardRune(C, parent)
-	if not Cfg.RuneCircle or App.Art.Off then return end
+	if not Cfg.RuneCircle or App.Art4.Off then return end
 	local ok, f = pcall(Instance.new, "CanvasGroup")
 	if not ok then return end
 	local R = 159   -- the picture's half: the circle itself is 124
@@ -23966,9 +23987,9 @@ function GD.CardRune(C, parent)
 	C.Rune = {}
 	for i = 1, 2 do
 		local o = U.New("ImageLabel", { Parent = f, Name = i == 1 and "Ring" or "Core", BackgroundTransparency = 1, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(R, 138), Size = UDim2.fromOffset(R * 2, R * 2),
-			ImageRectOffset = Vector2.new((i - 1) * 512, 0), ImageRectSize = Vector2.new(512, 512), ImageTransparency = 0.9, Rotation = 9, ZIndex = i })
+			ImageTransparency = 0.9, Rotation = 9, ZIndex = i })
 		Theme.Bind(o, "ImageColor3", function() return i == 1 and T.AccentHi:Lerp(T.White, 0.35) or T.AccentHi end)
-		App.Art.Need(function() o.Image = App.Art.circle end)
+		App.Art.Need(function() o.Image = App.Art4[i == 1 and "ring" or "core"] end, App.Art4)
 		C.Rune[i] = o
 	end
 end

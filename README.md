@@ -60,6 +60,17 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.44.2
+The rune stone finally looks the way it should.
+
+**Fixed**
+- **The minimized rune stone was plain white, with blurry runes and no moving glow.** Roblox refused one of its colour blends, so its colours never arrived. Now it takes your theme's colour: green when it's your turn, yellow while the game asks for a vote.
+- That same mistake was the real reason why minimizing left an empty box behind. 1.44.1 only cleaned up after it, now it doesn't happen any more.
+
+**Changed**
+- The rune stone is drawn again: eight big, clear runes instead of twelve tiny ones, sharp on a 4K screen too, and a little bigger (60 instead of 54). With nothing to show, all its runes glow softly. In a guide they light up one by one as you get further.
+- The big rune circle behind the pages and in the guide card has much finer lines and runes.
+
 ### 1.44.1
 Minimizing can't leave an empty box behind any more.
 
