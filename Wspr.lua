@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.40.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.41.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -119,7 +119,7 @@ local Cfg = {
 	Dust = "Calm", RuneCircle = true, Motion = true, Intro = true, GuideSmall = false,
 	TestReport = type(G.WsprBranch) == "string",   -- (on by itself in a test version)
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, SpotCalls = {}, SpotRules = {}, MySpots = {}, AbilitySeen = {}, AimAuto = true, AimPicks = {}, Profile = "Default", Profiles = {},
-	LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, AutoLobby = false, EquipCall = false, UnequipCall = false, InvOpen = false,
+	GameBuild = {}, LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, AutoLobby = false, EquipCall = false, UnequipCall = false, InvOpen = false,
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
@@ -215,6 +215,15 @@ function Store.Accept(k, v)
 		-- "sniper" -> { Name = "Sniper", To = "Strongest" }
 		if type(v) ~= "table" then return false end
 		for name, p in pairs(v) do if type(name) ~= "string" or type(p) ~= "table" or type(p.Name) ~= "string" or type(p.To) ~= "string" then return false end end
+		return true
+	end
+	if k == "GameBuild" then
+		-- place id -> { B = the newest build seen there, On = when that was first, Was = the one before (nil: none), Miss = what wasn't found }
+		if type(v) ~= "table" then return false end
+		for place, b in pairs(v) do
+			if type(place) ~= "string" or type(b) ~= "table" or type(b.B) ~= "number" or type(b.On) ~= "string" or (b.Was ~= nil and type(b.Was) ~= "number")
+				or (b.Miss ~= nil and type(b.Miss) ~= "string") then return false end
+		end
 		return true
 	end
 	if k == "AbilitySeen" then
@@ -11831,6 +11840,7 @@ do
 	App.OChips = {
 		List = U.Chip(chips, "Tower list", T.Muted, 1), Hook = U.Chip(chips, "Remote hook", T.Muted, 2),
 		Format = U.Chip(chips, "Placement", T.Muted, 3), Game = U.Chip(chips, "Game data", T.Muted, 4),
+		Build = U.Chip(chips, "Build", T.Muted, 5),
 	}
 end
 App.ACT_COLORS = { replaced = "Good", died = "Bad", sold = "Sub", upgraded = "Accent", ability = "Info", warn = "Warn", info = "Muted" }
@@ -11977,6 +11987,7 @@ App.PageUpdate.Overview = function()
 	App.OChips.Hook:Set(AR.Hooked() and "Remote hook  ·  armed" or "Remote hook  ·  unavailable", AR.Hooked() and T.Good or T.Warn)
 	App.OChips.Format:Set(AR.Tpl and ("Placement  ·  " .. (AR.TplSaved and "remembered" or "learned")) or "Placement  ·  place one tower by hand", AR.Tpl and T.Good or T.Warn)
 	App.OChips.Game:Set(AR.GameMods and "Game data  ·  connected" or "Game data  ·  not found", AR.GameMods and T.Good or T.Muted)
+	App.OChips.Build:Set(App.GV.Chip())
 end
 -- "Ready" / "8s" / "Needs aiming" for an ability group
 function App.AbilityState(g)
@@ -19261,9 +19272,9 @@ do
 			return
 		end
 		App.ResetArmed = 0
-		local keep = Cfg.PlaceFormat
+		local keep, builds = Cfg.PlaceFormat, Cfg.GameBuild
 		for k, v in pairs(DEFAULTS) do Cfg[k] = type(v) == "table" and table.clone(v) or v end
-		Cfg.PlaceFormat = keep
+		Cfg.PlaceFormat, Cfg.GameBuild = keep, builds
 		Cfg.Page = "Settings"
 		Store.Save()
 		Store.Flush()
@@ -19294,6 +19305,168 @@ end
 --// ==========================================================
 --// PAGE: ABOUT
 --// ==========================================================
+--// ==========================================================
+--// THE GAME'S BUILD: Roblox counts every update of a place, and game.PlaceVersion says which one this server runs. When it's
+--// a higher one than last time, the game was updated, and then Wspr looks if everything it needs from the game is still there.
+--// It only reads: nothing is sent.
+--// ==========================================================
+do
+local GV = { Key = tostring(game.PlaceId), Miss = {}, Seen = 0, State = "wait", TRY = 4, GIVEUP = 40 }
+App.GV = GV
+-- what Wspr needs: what it's for, the game's remote (or the one Wspr learned: a setting), or a module and what's in it
+GV.PARTS = {
+	{ "putting towers back", Remote = "PlaceTower", Learned = "PlaceFormat" },
+	{ "upgrades", Remote = "TowerUpgradeRequest" },
+	{ "selling", Remote = "SellTower", Learned = "SellFormat" },
+	{ "targeting", Remote = "ChangeQueryType" },
+	{ "abilities", Remote = "TowerUseAbilityRequest" },
+	{ "wave skip", Remote = "SkipWaveVoteCast", Learned = "SkipFormat" },
+	{ "game speed", Remote = "SoloToggleSpeedControl" },
+	{ "game speed in a party", Remote = "StartSpeedControlVoteRequest" },
+	{ "prices", Module = "ResourceManager", Mod = "RM", Fn = "GetTowerConfig" },
+	{ "cash and tower limits", Module = "PlayerClass", Mod = "PC", Fn = "GetLocalPlayerWrapper" },
+	{ "the mode", Module = "GameClass", Mod = "GC", Fn = "GetCurrentGame" },
+	{ "the tower list", Module = "TowerClass", Mod = "TC", Fn = "GetTowers" },
+}
+-- nil: it's there. Else what's wrong with it
+function GV.Wrong(p)
+	if p.Remote then
+		local fmt = p.Learned and Cfg[p.Learned]
+		local path = type(fmt) == "table" and type(fmt.Remote) == "string" and fmt.Remote or "ReplicatedStorage.Remotes." .. p.Remote
+		local o = game
+		for part in string.gmatch(path, "[^%.]+") do o = o and o:FindFirstChild(part) end
+		p.Name = string.match(path, "[^%.]+$")
+		if not o then return "gone" end
+		local calls = type(fmt) == "table" and fmt.Method
+		if not (o:IsA("RemoteEvent") or o:IsA("RemoteFunction") or o:IsA("UnreliableRemoteEvent")) then return "changed" end
+		if calls == "InvokeServer" and not o:IsA("RemoteFunction") or calls == "FireServer" and o:IsA("RemoteFunction") then return "changed" end
+		return nil
+	end
+	p.Name = p.Module
+	local ps = LP:FindFirstChildOfClass("PlayerScripts")
+	local at = ps and ps:FindFirstChild("Client")
+	if p.Mod == "RM" then
+		at = S.ReplicatedStorage:FindFirstChild("TDX_Shared")
+		at = at and at:FindFirstChild("Common")
+	elseif p.Mod == "TC" then at = at and at:FindFirstChild("GameClass") end
+	if not (at and at:FindFirstChild(p.Module)) then return "gone" end
+	-- (an executor that can't open the game's modules says nothing about the game)
+	local g = AR.GameMods or AR.GamePartial
+	local m = g and g[p.Mod]
+	if type(m) == "table" and type(m[p.Fn]) ~= "function" then return "changed" end
+	return nil
+end
+function GV.Look()
+	local miss = {}
+	for _, p in ipairs(GV.PARTS) do
+		local ok, why = pcall(GV.Wrong, p)
+		if ok and why then table.insert(miss, { For = p[1], Name = p.Name, Why = why }) end
+	end
+	GV.Miss = miss
+	return #miss == 0
+end
+-- "selling (SellTower), wave skip (SkipWaveVoteCast)"
+function GV.MissText()
+	local t = {}
+	for _, m in ipairs(GV.Miss) do table.insert(t, m.For .. " (" .. m.Name .. (m.Why == "changed" and ", changed" or "") .. ")") end
+	return table.concat(t, ", ")
+end
+function GV.Rec() return Cfg.GameBuild[GV.Key] end
+-- a message about the game: once, and when you can see it (with notifications off, that's when the window is open)
+function GV.Tell(text, kind, short)
+	Con.Event(kind, short)
+	Con.Log(kind == "warn" and "WARN" or "INFO", "game build: " .. text)
+	GV.Say, GV.SayCol = text, kind == "warn" and T.Warn or T.Good
+end
+function GV.Start()
+	local ok, v = pcall(function() return game.PlaceVersion end)
+	v = ok and tonumber(v) or 0
+	if v <= 0 then GV.State = "none" return end   -- (Roblox Studio)
+	GV.Now = v
+	local was = GV.Rec()
+	if not was then
+		Cfg.GameBuild[GV.Key] = { B = v, On = os.date("%Y-%m-%d %H:%M") }
+		Store.Save()
+	elseif v > was.B then
+		GV.From = was.B
+		Cfg.GameBuild[GV.Key] = { B = v, On = os.date("%Y-%m-%d %H:%M"), Was = was.B }
+		Store.Save()
+	elseif v < was.B then GV.Older = true end   -- a server from before the update that's still running
+	Con.Log("INFO", "game build " .. v .. (GV.From and (" (it was " .. GV.From .. ")") or "") .. (GV.Older and (", an older server: the newest one seen is " .. was.B) or "") .. "  ·  " .. (Live.Lobby and "lobby" or "match"))
+	if not Live.Lobby then return end
+	GV.State = "lobby"
+	if GV.From then GV.Tell("Tower Defense X was updated (build " .. GV.From .. " to " .. v .. "). Wspr checks itself when you're in a match.", "info", "Game updated: build " .. GV.From .. " to " .. v) end
+end
+-- the check is over: say it when the game was updated, or when something that was there is gone
+function GV.Done()
+	GV.State = #GV.Miss == 0 and "good" or "miss"
+	local names, rec = GV.MissText(), GV.Rec()
+	local new = names ~= "" and not (rec and rec.Miss == names)
+	if rec and not GV.Older and (rec.Miss or "") ~= names then
+		rec.Miss = names ~= "" and names or nil
+		Store.Save()
+	end
+	local start = GV.From and ("Tower Defense X was updated (build " .. GV.From .. " to " .. GV.Now .. "). ") or ""
+	if names == "" then
+		if GV.From then GV.Tell(start .. "Everything Wspr needs is still there.", "info", "Game updated: build " .. GV.From .. " to " .. GV.Now) end
+	elseif GV.From or new then
+		GV.Tell(start .. "Wspr can't find: " .. names .. ". That may not work until Wspr is updated.", "warn",
+			(GV.From and "Game updated, " or "Game: ") .. #GV.Miss .. (#GV.Miss == 1 and " part" or " parts") .. " missing (see About)")
+	end
+end
+function GV.Tick()
+	if GV.Say and (App.Visible or Cfg.Toasts) and Live.Booted then
+		local text, col = GV.Say, GV.SayCol
+		GV.Say = nil
+		App.Flash(text, col)
+	end
+	if Live.Lobby or GV.State ~= "wait" and GV.State ~= "miss" then return end
+	-- the game's parts come in while it loads: look again until all is there. Something that shows up late counts too
+	local now = os.clock()
+	GV.T0 = GV.T0 or now
+	if now - (GV.LookAt or -math.huge) < (GV.State == "miss" and 30 or GV.TRY) then return end
+	GV.LookAt = now
+	local all = GV.Look()
+	if GV.State == "miss" then
+		if all then GV.From = nil GV.Done() end
+	elseif all or now - GV.T0 >= GV.GIVEUP then GV.Done() end
+end
+-- for the Overview: a few words and their color
+function GV.Chip()
+	local b = "Build " .. (GV.Now or "?") .. "  ·  "
+	if not GV.Now then return "Build  ·  not known", T.Muted end
+	if GV.State == "miss" then return b .. #GV.Miss .. (#GV.Miss == 1 and " part missing" or " parts missing"), T.Warn end
+	if GV.State == "good" then return b .. (GV.From and "updated, checked" or GV.Older and "older server" or "checked"), T.Good end
+	return b .. "checking", T.Muted
+end
+-- for the About page
+function GV.BuildText(place, here)
+	local rec = Cfg.GameBuild[tostring(place)]
+	if here then return GV.Now and (GV.Now .. (GV.Older and rec and ("  ·  older server, newest " .. rec.B) or "")) or "not known" end
+	return rec and tostring(rec.B) or "not seen yet"
+end
+function GV.LastText()
+	local last
+	for _, b in pairs(Cfg.GameBuild) do if b.Was and not (last and last.On >= b.On) then last = b end end
+	return last and (U.Date(string.sub(last.On, 1, 10)) .. "  ·  build " .. last.Was .. " to " .. last.B) or "none seen yet"
+end
+function GV.CheckText()
+	if GV.State == "good" then return "All " .. #GV.PARTS .. " things Wspr needs from the game are there.", T.Sub end
+	if GV.State == "miss" then return "Wspr can't find: " .. GV.MissText() .. ". That may not work until Wspr is updated. Copy report has the details.", T.Warn end
+	if GV.State == "lobby" then return "Wspr checks what it needs from the game when you're in a match.", T.Muted end
+	if GV.State == "none" then return "Roblox doesn't say which build this is.", T.Muted end
+	return "Checking what Wspr needs from the game...", T.Muted
+end
+-- for both reports
+function GV.Line()
+	local rec = GV.Rec()
+	return "GAME BUILD  " .. tostring(GV.Now or "not known") .. "  (" .. (Live.Lobby and "lobby" or "match") .. ")" .. (GV.Older and rec and ("  older server, newest seen " .. rec.B) or "")
+		.. (rec and rec.Was and ("  updated from " .. rec.Was .. ", first seen " .. U.Date(rec.On)) or rec and ("  first seen " .. U.Date(rec.On)) or "")
+		.. "  check=" .. GV.State .. (#GV.Miss > 0 and ("  missing: " .. GV.MissText()) or "")
+end
+U.Safe("the game's build", GV.Start)
+end
+
 App.PAb = App.ScrollPage("About", "About", "")
 do
 	local sc = App.PAb.Scroll
@@ -19334,7 +19507,16 @@ do
 		function() App.AboutTR.Text = App.TR.Say() end)
 	App.AboutTR = U.Text({ Parent = help, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 5 })
 
-	local perf = U.Panel(sc, 4, 2)
+	local gv = U.Panel(sc, 4, 2)
+	U.Section(gv, "The game's build", 0)
+	App.AboutGV = {
+		Match = U.Mono((U.KV(gv, "Match", "", 1))), Lobby = U.Mono((U.KV(gv, "Lobby", "", 2))), Last = U.KV(gv, "Last update", "", 3),
+		Check = U.Text({ Parent = gv, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4 }),
+	}
+	U.Text({ Parent = gv, Text = "The number goes up with every update of Tower Defense X. When it does, Wspr tells you, and checks itself.",
+		Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 5 })
+
+	local perf = U.Panel(sc, 5, 2)
 	U.Section(perf, "Performance  ·  last minute", 0)
 	App.AboutPerf = {
 		Frame = U.Mono((U.KV(perf, "Wspr's work per frame", "measuring...", 1))),
@@ -19345,7 +19527,7 @@ do
 	U.Text({ Parent = perf, Text = "Requests are placements, upgrades and abilities. Wspr sends nothing else. Glow on many towers costs some FPS while the window is open; hiding the window turns it off.",
 		Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 5 })
 
-	local keys = U.Panel(sc, 5, 2)
+	local keys = U.Panel(sc, 6, 2)
 	U.Section(keys, "Shortcuts", 0)
 	App.AboutKeys = {
 		Toggle = U.KV(keys, "Show / hide", Cfg.ToggleKey, 1),
@@ -19355,6 +19537,11 @@ do
 end
 App.PageUpdate.About = function()
 	App.AboutTR.Text = App.TR.Say()
+	local gv = App.AboutGV
+	gv.Match.Text = App.GV.BuildText(PLACE.Match, not Live.Lobby)
+	gv.Lobby.Text = App.GV.BuildText(PLACE.Lobby, Live.Lobby)
+	gv.Last.Text = App.GV.LastText()
+	gv.Check.Text, gv.Check.TextColor3 = App.GV.CheckText()
 	local p = Perf.Summary()
 	if p.Secs < 2 then return end
 	local share = p.PerFrame / (1000 / 60) * 100
@@ -20523,6 +20710,7 @@ end
 -- adds the lines to out. rest: called between the parts (the test report waits a frame there)
 function App.ReportLines(out, rest)
 	table.insert(out, "Wspr " .. VERSION .. " report  " .. U.Date(os.date("%Y-%m-%d %H:%M:%S"), true) .. "  place " .. game.PlaceId)
+	table.insert(out, App.GV.Line())
 	local pf = Perf.Summary()
 	table.insert(out, string.format("performance (last %ds): %.2f ms per frame, %.1f ms per second, slowest %.1f ms%s, %d of %.0f ms or more, %d requests sent",
 		pf.Secs, pf.PerFrame, pf.PerSec, pf.Worst, pf.What and (" (" .. pf.What .. ")") or "", pf.Slow, Perf.SLOW, pf.Sent))
@@ -20829,6 +21017,7 @@ function TR.Text(rest)
 	pcall(TR.Guide)
 	add(string.format("match: %s  ·  %s  ·  wave %s  ·  %s  ·  %s played  ·  base %s of %s", tostring(rec and rec.Map or SR.MapName()), tostring(rec and rec.Mode or "mode not known"), TR.Wave(),
 		tostring(rec and rec.Result or "no result yet"), BL.Clock(rec and rec.Duration or 0), tostring(d.Hp), tostring(d.Max)))
+	add(App.GV.Line())
 	add("problems: " .. (#TR.Errs == 0 and "none" or #TR.Errs .. " different"))
 	add("guide: " .. (TR.StepsSay and (TR.StepsSay .. (GD.On and "" or "  (closed now)")) or "not used"))
 	do
@@ -21135,6 +21324,7 @@ function App.Tick()
 		SR.WaveNow, SR.WaveAt = wNow, now
 	end
 	if #App.Goals > 0 then U.Safe("cash goals", App.CheckGoals, exact or App.Data.Cash) end
+	U.Safe("the game's build", App.GV.Tick)
 	local d = App.Data
 	local okH, errH = Perf.Part("status card", App.UpdateHud)
 	if not okH then Con.Log("WARN", "status card: " .. tostring(errH)) end
@@ -21209,6 +21399,7 @@ function App.LobbyTick()
 	local okJ, errJ = pcall(AJ.Step)
 	if not okJ then Con.Log("WARN", "auto join: " .. tostring(errJ)) end
 	pcall(App.JoinCheck)
+	U.Safe("the game's build", App.GV.Tick)
 	pcall(App.UpdateHud)
 	local sep = '<font color="' .. T.Hex(T.Muted) .. '">   ·   </font>'
 	App.StatusL.Text = "Lobby" .. sep .. U.Esc(AJ.Why or "")

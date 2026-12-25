@@ -60,6 +60,14 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.41.0
+Wspr notices when Tower Defense X is updated.
+
+**New**
+- **The game's build:** Roblox counts every update of the game. Wspr reads that number when it loads and remembers it. When it has gone up, Wspr tells you once.
+- **Wspr checks itself:** in every match it looks if the 12 things it needs from the game are still there, like upgrades, selling, targeting and wave skip. If an update took one away, Wspr says which one, so you know what may not work.
+- You find the build on the **About** page and on the **Overview**, and it's in the report.
+
 ### 1.40.1
 Five things that went wrong in real matches.
 
