@@ -60,6 +60,20 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.48.4
+What a test in a real match showed.
+
+**Fixed**
+- **Clicks went through Wspr's window.** A click on an empty part of it also reached the game, so a tower in your hand was placed underneath. The status card had the same fault.
+- **An opened tower card was cut off** at the right, with its switches half outside the window. So was the count beside "On this plan" in the plan window.
+- **"Not placed yet" in Setup** for a tower that stands on the map but has no ability at its level yet.
+
+**Changed**
+- **Wave skip leaves the last wave alone**: there's no next one to skip to. If the game asks anyway, it still votes.
+- **Wave skip says "already voted"** when the vote came from you or from the game's own auto skip, and not from Wspr.
+- **The status card** no longer shows "0 upgrades" beside Auto-replace. Only towers that were upgraded again after a replacement are counted there.
+- **A plan with drawings from a match** says so in the plan window, instead of "Empty so far".
+
 ### 1.48.3
 Plans open again, a lost Endless match says so, and a check of everything else.
 

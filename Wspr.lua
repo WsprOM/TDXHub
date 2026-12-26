@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.48.3"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.48.4"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -5840,7 +5840,7 @@ function VS.Send(c, now, blind)
 	local fn = t.Method == "InvokeServer" and t.Remote.InvokeServer or t.Remote.FireServer
 	local again = c.Sent > 0
 	local asked = c.Asks > c.Voted
-	c.Sent, c.Last, c.Voted = c.Sent + 1, now, c.Asks
+	c.Sent, c.Last, c.Voted, c.Mine = c.Sent + 1, now, c.Asks, true
 	VS.Votes += 1
 	if not blind then
 		if c.W then VS.Done[c.W] = true end
@@ -5870,7 +5870,7 @@ function VS.Step()
 	if c.No then VS.Say("play", name .. ": not skipped, you voted no") return end
 	local fresh, since = up and c.Asks > c.Voted, now - c.Last
 	if not fresh and since < VS.AGAIN then
-		if not (c.Asks == 0 and not c.You) then VS.Say("voted", name .. ": voted, the next wave is coming") end
+		if not (c.Asks == 0 and not c.You) then VS.Say("voted", name .. (c.You and not c.Mine and ": already voted, the next wave is coming" or ": voted, the next wave is coming")) end
 		return
 	end
 	local hold = VS.Holding()
@@ -5884,6 +5884,9 @@ function VS.Step()
 		end
 		return
 	end
+	-- the last wave: no next one to go to (the game may still ask, then it's voted on above)
+	local gm = BL.GameMode()
+	if w and gm and gm.Last and w >= gm.Last then VS.Say("play", name .. " is the last one, nothing to skip") return end
 	-- nothing on screen to go by, or it was never the real one: try now and then. The game ignores a vote it didn't ask for
 	if not VS.Proven and now - c.Began >= (#VS.PromptList == 0 and 5 or 20) and since >= (c.Sent < 4 and 5 or 10) then
 		VS.Send(c, now, true)
@@ -10995,6 +10998,8 @@ function U.Line(parent, vertical, props)
 	props.Size = props.Size or (vertical and UDim2.new(0, 1, 1, 0) or UDim2.new(1, 0, 0, 1))
 	return U.Frame(props)
 end
+-- with a margin inside (U.Pad) it needs a list too: without one, Roblox gives what's in it the whole width, margin and
+-- all, and the right side is cut off
 function U.Scroll(parent, props)
 	props = props or {}
 	props.Parent = parent
@@ -11717,7 +11722,7 @@ end
 App.Scale = U.New("UIScale", { Parent = App.Holder })
 -- the window: glass (white under a theme gradient, so the gradient's colours are the window's colours) with cut corners,
 -- in a steel frame with a blade along each corner. A soft light in the theme's colour lies behind it
-App.Win = U.Frame({ Parent = App.Holder, Size = UDim2.fromScale(1, 1) })
+App.Win = U.Frame({ Parent = App.Holder, Size = UDim2.fromScale(1, 1), Active = true })   -- a click on it is never a click on the map
 App.WinSkin = U.Skin(App.Win, "body", 22, { ImageColor3 = T.White, ImageTransparency = 0.04 })
 App.WinGrad = U.New("UIGradient", { Parent = App.WinSkin, Rotation = 90 })
 Theme.Bind(App.WinGrad, "Color", function() return T.GlassSeq() end)
@@ -13365,10 +13370,12 @@ do
 	TC.F = U.Frame({ Parent = App.PT.Body, Name = "Cards", Size = UDim2.fromScale(1, 1), Visible = false })
 	TC.Scroll = U.Scroll(TC.F)
 	U.Pad(10, 22, 14, 22).Parent = TC.Scroll
+	U.List().Parent = TC.Scroll
 	TC.Box = U.Frame({ Parent = TC.Scroll, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
 	TC.Grid = U.New("UIGridLayout", { Parent = TC.Box, CellSize = UDim2.new(0.333, -7, 0, TC.CARD), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder })
 	TC.Full = U.Scroll(TC.F, { Visible = false })
 	U.Pad(10, 22, 14, 22).Parent = TC.Full
+	U.List().Parent = TC.Full
 	-- at the page's top: by kind or one by one, and the way back from an opened card
 	TC.Back = U.Button(App.PT.Tools, "All towers", nil, function() App.TC.Close() end, 112, 1)
 	TC.Back.Visible = false
@@ -18213,6 +18220,9 @@ function PL.ListRefresh()
 	local many = U.Plural(#items, "thing")
 	if PL.ListN.Text ~= many then PL.ListN.Text = many end
 	PL.ListNone.Visible = #items == 0
+	local there = PL.Plan.World and #PL.Plan.World or 0
+	local none = there > 0 and "Nothing on the picture yet. " .. (there == 1 and "Your drawing from the match shows" or "Your " .. there .. " drawings from the match show") .. " in the match itself." or "Empty so far"
+	if PL.ListNone.Text ~= none then PL.ListNone.Text = none end
 	local old, new = PL.ListRows or {}, {}
 	-- (the newest 80: more than that nobody looks through)
 	for i = math.max(1, #items - 79), #items do
@@ -18244,7 +18254,7 @@ function PL.ListInto(parent, order)
 	local head = U.Frame({ Parent = f, Size = UDim2.new(1, 0, 0, 26), LayoutOrder = -2 })
 	U.Titled(U.Text({ Parent = head, Text = "On this plan", Font = T.Bold, TextSize = 17, TextColor3 = T.AccentHi, Size = UDim2.new(1, 0, 0, 22) }))
 	PL.ListN = U.Text({ Parent = head, Text = "", Font = T.Font, TextSize = 11, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, -4, 0, 22) })
-	PL.ListNone = U.Text({ Parent = f, Text = "Empty so far", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = -1 })
+	PL.ListNone = U.Text({ Parent = f, Text = "Empty so far", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = -1 })
 	PL.RowsF, PL.ListRows = f, {}
 	return f
 end
@@ -18941,6 +18951,7 @@ function PL.Open(plan)
 	U.List(Enum.FillDirection.Vertical, 8).Parent = PL.SideS
 	PL.ListS = U.Scroll(panel, { ZIndex = 2, Visible = false })
 	U.Pad(2, 16, 8, 16).Parent = PL.ListS
+	U.List().Parent = PL.ListS
 	PL.ListLine = U.Frame({ Parent = panel, BackgroundColor3 = T.Sub, BackgroundTransparency = 0.7, Size = UDim2.new(1, -32, 0, 1), ZIndex = 2, Visible = false })
 	PL.Star(PL.ListLine, 0, 0, 18, 0, 2).Position = UDim2.fromScale(0.5, 0.5)
 	PL.HintF = U.Float({ Parent = full, Name = "HintBar", Active = true, ZIndex = 5 }, 9, 0.02, true)
@@ -23814,7 +23825,7 @@ end
 --// STATUS CARD  (while the window is hidden or minimised)
 --// ==========================================================
 App.HUD_W = 280
-App.HudCard = U.Frame({ Parent = App.Hud, Name = "Card", Position = UDim2.fromOffset(16, 72), Size = UDim2.fromOffset(App.HUD_W, 200) })
+App.HudCard = U.Frame({ Parent = App.Hud, Name = "Card", Active = true, Position = UDim2.fromOffset(16, 72), Size = UDim2.fromOffset(App.HUD_W, 200) })
 App.HudItems = {}   -- what's in it, from top to bottom: { F, H = how tall, Gap = the room under it }
 do
 	local mid, card = Vector2.new(0.5, 0.5), App.HudCard
@@ -24417,7 +24428,7 @@ function App.UpdateHud()
 			end
 			App.HudAR.Say(table.concat(lines, "\n"), T.Warn, true)
 		else
-			App.HudAR.Say(string.format("On  ·  %d replaced  ·  %d upgrades", AR.Stats.Replaced, AR.Stats.Upgrades), T.Good)
+			App.HudAR.Say("On  ·  " .. AR.Stats.Replaced .. " replaced" .. (AR.Stats.Upgrades > 0 and "  ·  " .. AR.Stats.Upgrades .. " upgraded again" or ""), T.Good)
 		end
 	end
 	-- strategy recorder
@@ -30670,13 +30681,15 @@ function AB.Towers()
 		table.insert(t.Abs, x)
 	end
 	for _, g in ipairs(AB.Collect()) do has(tower(g.Tower), g.Name, g.Kind or "auto", g) end
+	local stand = {}   -- how many of each stand: also of those that have no ability yet at their level
 	for _, e in ipairs(Reg.List) do
 		if e.Mine and e.Name then
-			local t = by[AR.Key(e.Name)]
+			local k = AR.Key(e.Name)
+			stand[k] = (stand[k] or 0) + 1
+			local t = by[k]
 			local all = AB.All(e.Obj, e.Name)
 			if #all > 0 then t = t or tower(e.Name) end
 			if t then
-				t.Placed += 1
 				for _, a in ipairs(all) do if a.Kind == "passive" then has(t, a.Name, "passive") end end
 			end
 		end
@@ -30694,6 +30707,7 @@ function AB.Towers()
 		if t and by[AR.Key(t)] then has(by[AR.Key(t)], n, "tower") end
 	end
 	for _, t in ipairs(out) do
+		t.Placed = stand[AR.Key(t.Name)] or 0
 		table.sort(t.Abs, function(a, b)
 			if (a.Kind == "passive") ~= (b.Kind == "passive") then return b.Kind == "passive" end
 			return a.Name < b.Name
