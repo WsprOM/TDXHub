@@ -21,7 +21,7 @@ The sidebar has five entries. The pages that belong together are **tabs** of one
 - **Overview**: a live match board. A big dial with the waves and your base, your cash as a line with what you earn in a minute, the guide's next step, every automation with its switch (replacing, upgrades, targeting, abilities, wave skip) and what it did, what just happened, and whether Wspr found the game's tower list and remotes.
 - **Towers**
   - **My towers**: a card for every kind of tower you have, with its picture, levels, health and what Wspr does with it. Click one to see every single tower of that kind and to switch things for all of them. **One by one** shows the list: sort by hash, name, level or stats, search by name or `#hash`, and click a row to open the inspector.
-  - **Setup**: one card for each of your towers, folded until you click it. The card has everything Wspr does with that tower: replace it when it dies (and the least money to have first), the levels to upgrade it to, which enemies it goes for, and its abilities: their keys, what they're aimed at (enemies or your own towers), from which wave, and with how many enemies. The line under a folded tower says what's set up. The four main switches are at the top.
+  - **Setup**: one card for each of your towers, folded until you click it. The card has everything Wspr does with that tower: replace it when it dies (and the least money to have first), the levels to upgrade it to, which enemies it goes for, and its abilities: their keys, what they're aimed at (enemies or your own towers), from which wave, and with how many enemies. Helicopters can follow the enemies by themselves (Auto follow). The line under a folded tower says what's set up. The four main switches are at the top.
   - **Queue**: towers waiting to be replaced and why, the upgrades Wspr will buy next, and this match's numbers. To upgrade just one tower, open it on **My towers** and add it from there.
 - **Strategy**
   - **Strategies** (beta): record a match (every place, upgrade, targeting change, ability, sell, skip vote and game speed change, with its wave and cash), make one from a plan with **Add strategy** (type the steps, click where the towers go), follow a saved strategy step by step with **Guide**, add your own notes and map drawings to its steps, and share strategies with friends as a code. Every move is yours, unless you switch on **Auto upgrade** on the guide card: then you place the towers, and Wspr buys their levels and sets their targeting.
@@ -59,6 +59,21 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.53.0
+**Auto follow** for the helicopters: Wspr flies them after the enemies by itself, the way it moves the Hangar's Patrol. Works with the Scout Helicopter, Helicopter, Cryo Helicopter and Jet Trooper. Tested in a test copy of the game, not in a live match yet.
+
+**New**
+- **Auto follow on the tower's Setup card.** Switch it on and choose who it follows: **First, Last, Strongest, Weakest, Closest, Biggest crowd, Bosses only** or **Your spot**, where it stays. You can also say from which wave. It's off until you switch it on, because it moves your tower.
+- **It flies ahead.** A helicopter needs time to get there, so Wspr sends it to where the enemies will be, along the path, by how fast this helicopter flies and how fast they walk.
+- **It doesn't fly to and fro.** On Strongest it stays with the one it's on until that one is gone, or another is clearly stronger. With two crowds of about the same size it stays with the one it's at.
+- **Move it yourself and Wspr waits 15 seconds** before it takes over again.
+
+**Changed**
+- This used to be the ability **Move to location** on the card. The game's name is still on the line below, and what you had saved for it stays.
+- **How many enemies a helicopter reaches** now comes from its own range at its level, instead of one fixed number.
+- While Auto follow is on, **Follow player** and **Move to first enemy** of the same tower don't go by themselves, so they don't pull it away. Their line says so.
+- When the game says no for a moment (a stunned helicopter), Wspr tries again later instead of stopping for the rest of the match.
 
 ### 1.52.0
 A new way to pick how far your towers upgrade: click the level you want on a line of runes. No more + and -, and never above what the game allows. Tested in a test copy of the game, not in a live match yet.

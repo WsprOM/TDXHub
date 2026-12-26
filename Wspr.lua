@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.52.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.53.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -10853,7 +10853,8 @@ AB.Ask, AB.Anywhere, AB.Heals = {}, {}, {}
 function AB.Note(key, info, ab)
 	local f = AB.Facts(ab)
 	AB.Anywhere[key], AB.Heals[key] = f.Any or nil, f.MustHeal or f.Heal or nil
-	AB.Ask[key] = info.Kind == nil and (info.Cost and "cash" or f.Flip and "moves") or nil
+	AB.Ask[key] = info.Kind == nil and (info.Cost and "cash" or (f.Flip or AB.FliesIt(ab, key)) and "moves") or nil
+	if f.Says then AB.Movers[key] = info.Kind == "ground" and f.Moves == true or nil end
 end
 -- what one ability is: name, kind (nil = it needs no aiming), its number in the game's calls, cost
 AB.InfoAt = setmetatable({}, { __mode = "k" })
@@ -11044,7 +11045,9 @@ function AB.Step()
 		local gap = g.Auto and AB.ChainGap(g)
 		local last = AB.ChainLast[g.Key]
 		local wait = gap and last and os.clock() - last < gap
-		if g.Auto and AB.Allowed(g.Key) and not wait and not AB.RuleOwns(g.Key, g.Kind) then
+		local led = g.Auto and g.Items[1] ~= nil and AB.FliesIt(g.Items[1], g.Key) and AB.FollowOn(g.Tower)
+		if led then AB.SpotWhy[g.Key] = "waits: Auto follow flies it" end
+		if g.Auto and AB.Allowed(g.Key) and not wait and not led and not AB.RuleOwns(g.Key, g.Kind) then
 			local fired = false
 			for ai, ab in ipairs(g.Items) do
 				local hold = not fired and not AB.Busy[ab] and AB.AutoWait(g, g.Hashes[ai], ab)
@@ -13227,7 +13230,7 @@ function App.FindList()
 				table.insert(out, { Title = t.Name .. ": " .. string.lower(p[1]), Where = where, Page = "Setup", Tower = k, Part = p[1], Rank = 4, Text = string.lower(t.Name .. " " .. p[2]) })
 			end
 			for _, x in ipairs(t.Abs) do
-				table.insert(out, { Title = x.Name, Where = where, Page = "Setup", Tower = k, Part = x.Key, Rank = 1, Text = string.lower(x.Name .. " " .. t.Name .. " ability abilities") })
+				table.insert(out, { Title = AB.Called(x.Key, x.Name), Where = where, Page = "Setup", Tower = k, Part = x.Key, Rank = 1, Text = string.lower(x.Name .. " " .. t.Name .. " ability abilities" .. (AB.IsMove(x.Key) and " auto follow fly first last strongest" or "")) })
 			end
 		end
 	end)
@@ -14641,7 +14644,7 @@ function App.TC.PaintOpen(x, d, w)
 		local s, uses = R.Abs[i], App.ABUses(g)
 		if s.Set then s.Set(uses) end
 		local st, sc = App.AbilityState(g)
-		set(s, uses and Cfg.AutoAbility, g.Name, (uses and not Cfg.AutoAbility) and "Paused: abilities are off for every tower" or not uses and "You use it yourself" or st == "ready" and "Ready, Wspr uses it" or "Used by itself  ·  " .. st, uses and not Cfg.AutoAbility)
+		set(s, uses and Cfg.AutoAbility, AB.Called(g.Key, g.Name), (uses and not Cfg.AutoAbility) and "Paused: abilities are off for every tower" or not uses and "You use it yourself" or st == "ready" and "Ready, Wspr uses it" or "Used by itself  ·  " .. st, uses and not Cfg.AutoAbility)
 		s.Sign.Arc(g == d.Uses and d.Cool or nil)
 	end
 end
@@ -15568,9 +15571,9 @@ function App.SU.Line(t, k)
 		local key = b and (" [" .. U.Esc(AB.KeyShort(b.K)) .. "]") or ""
 		if Cfg.AutoAbility and App.ABUses(x) then
 			local bad = AB.SPOT[x.Kind] and AB.SpotBad[x.Key]
-			table.insert(list, "Uses " .. U.Esc(x.Name) .. key .. (bad and (' <font color="' .. T.Hex(T.Bad) .. '">(stopped)</font>') or ""))
+			table.insert(list, (AB.IsMove(x.Key) and (AB.SpotRule(x.Key).Aim == "mine" and "Stays on your spot" or "Follows " .. AB.SpotName(AB.SpotRule(x.Key).Aim)) or "Uses " .. U.Esc(x.Name)) .. key .. (bad and (' <font color="' .. T.Hex(T.Bad) .. '">(stopped)</font>') or ""))
 		elseif b then
-			table.insert(list, U.Esc(x.Name) .. key)
+			table.insert(list, U.Esc(AB.Called(x.Key, x.Name)) .. key)
 		end
 	end
 	return (t.Placed > 0 and (t.Placed .. " placed") or "not placed yet") .. "  ·  " .. (#list > 0 and table.concat(list, "  ·  ") or "nothing set up yet")
@@ -15651,7 +15654,7 @@ function App.SU.Build(k, t)
 	SU.Cards[k] = c
 	local f = U.Frame({ Parent = SU.List, BackgroundColor3 = T.Raised, BackgroundTransparency = 0.5, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
 	local words = { t.Name }
-	for _, x in ipairs(t.Abs) do table.insert(words, x.Name) end
+	for _, x in ipairs(t.Abs) do table.insert(words, x.Name) if AB.IsMove(x.Key) then table.insert(words, "Auto follow") end end
 	f:SetAttribute("WsprFilter", table.concat(words, " "))
 	U.Corner(10).Parent = f
 	U.Pad(8, 8, 8, 8).Parent = f
@@ -15682,7 +15685,7 @@ function App.SU.Build(k, t)
 	SU.Targeting(c, f, 40, t.Name)
 	local always = {}
 	for j, x in ipairs(t.Abs) do
-		if x.Kind == "passive" then table.insert(always, x.Name) else App.ABBlock(c, f, 50 + j, t, x) end
+		if x.Kind == "passive" then table.insert(always, x.Name) else App.ABBlock(c, f, AB.IsMove(x.Key) and 50 or 50 + j, t, x) end
 	end
 	if #always > 0 then
 		U.Text({ Parent = f, Text = "Always on by itself: " .. table.concat(always, ", "), Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y,
@@ -16015,17 +16018,20 @@ function App.ABPicks(parent, order, targets, draw, w, key)
 end
 -- one ability of a tower: x = { Name, Key, Kind, G }
 App.AB_HELP = "Set key, then press a key: it uses this ability right away. One: the next tower that's ready; All: every ready one. With Wspr's aiming off, the key starts the game's own aiming. Backspace clears a key. Aimed at enemies: switch it on and pick where it goes: the biggest crowd, the first, strongest or weakest enemy, only bosses, or your own spot (you pick it on the map, and it's kept for that map). Aimed at your towers (a Medic's Uber, a healing drone): the tower with the most damage or the lowest health, or the towers you pick, first pick first. It waits until enough enemies are there and until the wave you set. One that costs money, or sends the tower somewhere else, stays off until you switch it on. You never have to click the tower."
+App.FLY_HELP = "Switch it on and Wspr flies the tower after the enemies by itself, with the game's own Move to location (3 seconds between two moves). Follow: first, last, strongest... or your spot, where it stays. It flies ahead of them, to where they will be. Move it yourself and Wspr waits 15 seconds."
+function App.FlyText(tower, aim) return tower .. (aim == "mine" and " flies to your spot and stays there" or " flies after " .. AB.SpotName(aim)) end
 function App.ABBlock(c, parent, order, t, x)
 	local function draw() App.SU.Draw(c.K) end
 	local key, kind = x.Key, x.Kind
+	local move, called = AB.IsMove(key), AB.Called(key, x.Name)
 	local spot, rule = AB.SPOT[kind] and AB.SpotRule(key) or nil, kind == "tower" and AB.AimRules()[key] or nil
 	local on
 	if kind == "auto" then on = AB.Allowed(key) elseif spot then on = spot.On elseif kind == "tower" then on = rule ~= nil and rule.On end
 	local r = App.SU.Block(parent, order)
 	local top = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 1 })
 	c.Top[x.Key] = top
-	U.Text({ Parent = top, Text = x.Name, Font = T.Bold, TextSize = 13, TextColor3 = on == nil and T.Sub or T.Text, Size = UDim2.new(1, -300, 1, 0) })
-	U.Help(top, App.AB_HELP, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, U.TextWidth(x.Name, 13, T.Bold) + 8, 0.5, 0) }, x.Name)
+	U.Text({ Parent = top, Text = called, Font = T.Bold, TextSize = 13, TextColor3 = on == nil and T.Sub or T.Text, Size = UDim2.new(1, -300, 1, 0) })
+	U.Help(top, move and App.FLY_HELP or App.AB_HELP, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, U.TextWidth(called, 13, T.Bold) + 8, 0.5, 0) }, called)
 	local right = U.Frame({ Parent = top, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(300, 30) })
 	U.List(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
 	local pill = U.Pill(right, "", T.Sub, 1)
@@ -16040,7 +16046,7 @@ function App.ABBlock(c, parent, order, t, x)
 			end
 			App.ABBind = { Key = key, At = os.clock() }
 			kb.Text = "Press a key"
-			App.Flash("Press the key for " .. x.Name .. " (Esc cancels, Backspace clears)", T.Accent)
+			App.Flash("Press the key for " .. called .. " (Esc cancels, Backspace clears)", T.Accent)
 		end, 92, 5)
 		if b then
 			U.Button(right, b.All and "All" or "One", "ghost", function()
@@ -16048,7 +16054,7 @@ function App.ABBlock(c, parent, order, t, x)
 				if not cur then return end
 				AB.SetBind(key, cur.K, not cur.All)
 				App.SU.Draw()
-				App.Flash(x.Name .. ": " .. (cur.All and "one tower per press (the next one that's ready)" or "every ready tower at once"), T.Good)
+				App.Flash(called .. ": " .. (cur.All and "one tower per press (the next one that's ready)" or "every ready tower at once"), T.Good)
 			end, 44, 6)
 		end
 	end
@@ -16059,7 +16065,7 @@ function App.ABBlock(c, parent, order, t, x)
 				App.Flash(x.Name .. (v and " will be used automatically" or " won't be used automatically"), v and T.Good or T.Sub)
 			elseif spot then
 				AB.SetSpot(key, "On", v)
-				App.Flash(x.Name .. (v and (": Wspr aims it at " .. AB.SpotName(AB.AimOf(kind, spot.Aim))) or ": you aim it yourself"), v and T.Good or T.Sub)
+				App.Flash(move and (v and "Auto follow: " .. App.FlyText(t.Name, spot.Aim) or "Auto follow is off: you fly it yourself") or x.Name .. (v and (": Wspr aims it at " .. AB.SpotName(AB.AimOf(kind, spot.Aim))) or ": you aim it yourself"), v and T.Good or T.Sub)
 			else
 				AB.Rule(key).On = v
 				Store.Save()
@@ -16098,18 +16104,18 @@ function App.ABBlock(c, parent, order, t, x)
 					if not AB.SpotFor(key) then AB.PickStart(key) return end
 					AB.ShowSpot(key)
 				end
-				App.Flash(x.Name .. " goes on " .. s[3] .. (s[1] == "mine" and Live.Lobby and ". You pick it on the map, in a match" or ""), T.Good)
+				App.Flash((move and "Auto follow: " .. App.FlyText(t.Name, s[1]) or x.Name .. " goes on " .. s[3]) .. (s[1] == "mine" and Live.Lobby and ". You pick it on the map, in a match" or ""), T.Good)
 			end })
 		end
-		App.Chips(r, 3, "Aim at", items, aim == "pick" and 58 or 44)
+		App.Chips(r, 3, move and "Follow" or "Aim at", items, aim == "pick" and 58 or 44)
 		if aim == "pick" then
 			-- (the list is saved with the first tower you click)
 			local list = type(spot.Targets) == "table" and spot.Targets or {}
 			App.ABPicks(r, 4, list, function() AB.SetSpot(key, "Targets", list) draw() end, 58, key)
 		end
 		if kind == "help" then near(5, "Enemies on the map, at least", 1, spot.Near, function(v) AB.SetSpot(key, "Near", v) end, spot.Wave, function(v) AB.SetSpot(key, "Wave", v) end)
-		elseif aim == "crowd" or aim == "mine" and not AB.IsPatrol(key) then near(5, "Enemies together, at least", 1, spot.Min, function(v) AB.SetSpot(key, "Min", v) end, spot.Wave, function(v) AB.SetSpot(key, "Wave", v) end)
-		elseif aim ~= "mine" and not AB.IsPatrol(key) then near(5, where, 1, spot.Near, function(v) AB.SetSpot(key, "Near", v) end, spot.Wave, function(v) AB.SetSpot(key, "Wave", v) end)
+		elseif aim == "crowd" or aim == "mine" and not AB.Follows(key) then near(5, "Enemies together, at least", 1, spot.Min, function(v) AB.SetSpot(key, "Min", v) end, spot.Wave, function(v) AB.SetSpot(key, "Wave", v) end)
+		elseif aim ~= "mine" and not AB.Follows(key) then near(5, where, 1, spot.Near, function(v) AB.SetSpot(key, "Near", v) end, spot.Wave, function(v) AB.SetSpot(key, "Wave", v) end)
 		else
 			local row = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 5 })
 			U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = row
@@ -16163,10 +16169,11 @@ end
 -- the line under an ability: what kind it is, how many towers, what it costs, what it's doing now
 function App.ABLine(x, g)
 	local k = App.AB_KINDS[x.Kind] or App.AB_KINDS.auto
-	local bits = { '<font color="' .. T.Hex(T[k[2]]) .. '">' .. k[1] .. "</font>" }
+	local move = AB.IsMove(x.Key)
+	local bits = { '<font color="' .. T.Hex(T[k[2]]) .. '">' .. (move and "Flies after the enemies" or k[1]) .. "</font>" }
 	local rule = AB.SPOT[x.Kind] and AB.SpotRule(x.Key)
 	if not g then
-		table.insert(bits, (rule and rule.On) and ("goes on " .. AB.SpotName(AB.AimOf(x.Kind, rule.Aim)) .. " once it's placed") or "not placed, or not at that level yet")
+		table.insert(bits, (rule and rule.On) and ((move and rule.Aim ~= "mine" and "follows " or "goes on ") .. AB.SpotName(AB.AimOf(x.Kind, rule.Aim)) .. " once it's placed") or "not placed, or not at that level yet")
 		return table.concat(bits, "  ·  ")
 	end
 	local cd, gap = AB.FullCooldown(g), g.Auto and AB.ChainGap(g)
@@ -16178,9 +16185,10 @@ function App.ABLine(x, g)
 	if cost then table.insert(bits, "$" .. U.Short(cost) .. " each time") end
 	if rule and rule.On then
 		local n = AB.SpotGone[x.Key] or 0
-		if n > 0 then table.insert(bits, "aimed " .. n .. (n == 1 and " time" or " times")) end
+		if n > 0 then table.insert(bits, (move and "sent " or "aimed ") .. n .. (n == 1 and " time" or " times")) end
 		local why = Cfg.AutoAbility and (AB.SpotWhy[x.Key] or AB.SpotHit[x.Key]) or (not Cfg.AutoAbility and "abilities are switched off at the top of this page" or nil)
 		if why then table.insert(bits, '<font color="' .. T.Hex(AB.SpotBad[x.Key] and T.Bad or T.Text) .. '">' .. U.Esc(why) .. "</font>") end
+	elseif move then table.insert(bits, "switch it on and it follows them by itself")
 	elseif x.Kind == "tower" then
 		local r = AB.AimRules()[x.Key]
 		if r and r.On then
@@ -31554,6 +31562,10 @@ function AB.RangeOf(e, ab)
 	if AB.Get(ab, "ManualAimInfiniteRange") == true then return nil end   -- (everywhere)
 	local r = AB.NumOf(ab, AB.AIM_RANGE, 1, 2000) or AB.NumOf(ab, AB.RANGE_KEYS, 1, 2000)
 	if r then return r, true end   -- (true: the ability's own)
+	return AB.TowerReach(e)
+end
+-- how far the tower itself reaches right now
+function AB.TowerReach(e)
 	local obj = e and e.Obj
 	for _, k in ipairs({ "GetCurrentRange", "GetRange" }) do   -- (the first is what the game itself checks an aimed spot with)
 		if type(AB.Field(obj, k)) == "function" then
@@ -31600,7 +31612,8 @@ function AB.OnPath(p)
 	return ok and typeof(q) == "Vector3" and AB.Flat(q, p) < 40 and q or nil
 end
 -- an area it works on: { how wide around the spot }
-function AB.RadiusOf(ab, key)
+function AB.RadiusOf(ab, key, e)
+	if AB.IsMove(key) then return math.clamp((e and AB.TowerReach(e) or 15) * 0.9, 6, 80) end   -- (what it can shoot at from there)
 	if AB.IsPatrol(key) then return AB.NumOf(ab, AB.RADIUS_KEYS, 2, 200) or 25 end
 	local f = AB.Facts(ab)
 	if f.Long and f.Wide then return math.clamp(math.sqrt(f.Long * f.Wide) / 2, 8, 60) end
@@ -31863,8 +31876,99 @@ function AB.IsPatrol(key) return string.find(string.lower(string.match(tostring(
 -- Golden Mobster's and Mobster's bounty: it pays by the health of who has it, and an enemy can have only one
 function AB.IsBounty(key) return string.find(string.lower(string.match(tostring(key), "·%s*(.+)$") or ""), "bounty", 1, true) ~= nil end
 function AB.FoeKey(f) return f.Model or tostring(f.Id) end
+-- AUTO FOLLOW: a helicopter's "Move to location" (Scout Helicopter, Helicopter, Cryo Helicopter, Jet Trooper) takes any spot on the
+-- map and goes again after 3 seconds, so Wspr can fly it after the enemies. AB.Movers[its key]: its data says it moves the tower
+AB.Movers = {}
+AB.FLY = { Speed = 12, Hold = 1.6, Ahead = 4, Hand = 15 }   -- speed when it doesn't say; the middle of the 3 seconds between two calls; how far ahead is guessed; your hand on it
+function AB.IsMove(key)
+	if AB.Movers[key] ~= nil then return AB.Movers[key] end
+	return string.lower(string.match(tostring(key), "·%s*(.+)$") or "") == "move to location"
+end
+-- does this ability send the tower somewhere? By the game's data, else by its name
+AB.FLY_NAMES = { ["follow player"] = true, ["move to first enemy"] = true, ["move to location"] = true }
+function AB.FliesIt(ab, key)
+	local F = AB.Facts(ab)
+	if F.Says then return F.Moves == true end
+	return AB.FLY_NAMES[string.lower(string.match(tostring(key), "·%s*(.+)$") or "")] == true
+end
+function AB.Follows(key) return AB.IsPatrol(key) or AB.IsMove(key) end
+-- what it's called here: "Move to location" doesn't say that it can follow
+function AB.Called(key, name) return AB.IsMove(key) and "Auto follow" or name end
+-- the ability that flies this tower
+function AB.MoveKey(tower)
+	local k, front = AB.Key(tower, "Move to location"), tostring(tower) .. " · "
+	if AB.Movers[k] then return k end
+	for key, yes in pairs(AB.Movers) do if yes and string.sub(key, 1, #front) == front then return key end end
+	return nil
+end
+function AB.FollowOn(tower)
+	local k = Cfg.AutoAbility and AB.MoveKey(tower)
+	return k ~= nil and k ~= false and AB.SpotRule(k).On == true
+end
+-- how fast it flies (studs a second): the game keeps that in the tower's own code
+function AB.FlySpeed(ab)
+	local c = AB.Field(ab, "CustomCode")
+	local v = (AB.Num(c, "MaxSpeed") or AB.FLY.Speed) * (AB.Num(c, "MaxSpeedMultiplier") or 1)
+	return v == v and math.clamp(v, 3, 100) or AB.FLY.Speed   -- (not a number at all: as if it didn't say)
+end
+-- you sent it somewhere yourself with another ability (Follow player): Wspr leaves it alone for a bit
+function AB.HandsOff(e)
+	local key = AB.MoveKey(e.Name)
+	local here = key and e.M and D.Pivot(e.M)
+	if here then AB.SpotArea[tostring(e.Hash) .. "|" .. key] = { P = here, R = 1, T = os.clock(), Until = os.clock() + AB.FLY.Hand } end
+end
+-- where to fly to. They walk on while it's on its way, and it can only be sent again 3 seconds later: so it goes to where
+-- they'll be in the middle of that time, on the path. nil: they stand still
+function AB.FlyTo(ab, p, group, r, here)
+	local x, z, now = 0, 0, os.clock()
+	for _, f in ipairs(group) do
+		local t = f.Tr
+		if t.DX and now - t.T < 1.5 then
+			x += t.DX * (t.Speed or 0)
+			z += t.DZ * (t.Speed or 0)
+		end
+	end
+	x, z = x / math.max(#group, 1), z / math.max(#group, 1)
+	local v = math.sqrt(x * x + z * z)
+	if v < 0.5 then return nil end
+	local fly = here and AB.Flat(p, here) / AB.FlySpeed(ab) or 0
+	local by = math.min(v * (math.min(fly, AB.FLY.Ahead) + AB.FLY.Hold), 60)
+	local q = Vector3.new(p.X + x / v * by, p.Y, p.Z + z / v * by)
+	local on = AB.OnPath(q)   -- (round a corner: straight on would be next to the path)
+	if on and AB.Flat(on, q) <= math.max(r, 10) then return Vector3.new(on.X, p.Y, on.Z) end
+	by = math.min(by, r * 0.8)
+	return Vector3.new(p.X + x / v * by, p.Y, p.Z + z / v * by)
+end
+-- the enemy it follows: the strongest changes with every hit, and flying to and fro costs more than it brings. So it finishes
+-- the one it's on, unless another has over half more health than that one had
+function AB.KeepOn(list, best, aim, a)
+	if not (a and a.Who) or not (aim == "strong" or aim == "boss" or aim == "weak") then return best end
+	for _, f in ipairs(list) do
+		if AB.FoeKey(f) == a.Who then return (aim ~= "weak" and best.Hp > (a.Hp or 0) * 1.5) and best or f end
+	end
+	return best
+end
+-- it flies on by itself to where it was sent: only sent again when they've moved on
+function AB.MoveStay(g, h, s, rule, a)
+	local now, ab, here = os.clock(), nil, nil
+	local e = AR.FindByHash(h)
+	here = e and e.M and D.Pivot(e.M)
+	local to = AB.Flat(a.P, s.P)
+	if a.Until and now < a.Until and not (s.Mine and to <= 2) then return true, "you moved it: Wspr waits a moment" end
+	local there = here ~= nil and here ~= false and AB.Flat(here, a.P) <= math.max((a.R or 0) * 0.35, 5)
+	if s.Mine then
+		if to > 2 then return false end
+		s.Again = true
+		if there then a.T = now return true, "on your spot" end
+		return now - a.T < AB.KEEP, "flying to your spot"
+	end
+	s.Again = to < s.R * 0.3
+	if to > s.R * 0.4 then return false end
+	if there then a.T = now return true, "with " .. AB.SpotName(rule.Aim) end
+	return now - a.T < AB.KEEP, "flying to " .. AB.SpotName(rule.Aim)
+end
 -- it keeps working where you put it (Patrol, a helicopter's "Move to location"): only moved when the enemies have moved on
-function AB.Stays(g) return AB.IsPatrol(g.Key) or g.Kind == "ground" and g.Items ~= nil and g.Items[1] ~= nil and AB.Facts(g.Items[1]).Moves == true end
+function AB.Stays(g) return AB.Follows(g.Key) or g.Kind == "ground" and g.Items ~= nil and g.Items[1] ~= nil and AB.Facts(g.Items[1]).Moves == true end
 function AB.SpotRules()
 	if type(Cfg.SpotRules) ~= "table" then Cfg.SpotRules = {} end
 	return Cfg.SpotRules
@@ -31874,6 +31978,7 @@ function AB.SpotRule(key)
 	local r = AB.SpotRules()[key]
 	if r then return r end
 	if AB.IsBounty(key) then return { On = true, Aim = "strong", Wave = 0, Min = 3 } end
+	if AB.IsMove(key) then return { On = false, Aim = "first", Wave = 0, Min = 1 } end   -- (it sends the tower away: only once you switch it on)
 	return { On = AB.IsPatrol(key), Aim = "crowd", Wave = 0, Min = AB.IsPatrol(key) and 1 or 3 }
 end
 -- the main switch goes on: a fresh start. What stopped, or waits after the game said no, is tried again straight away
@@ -31983,9 +32088,14 @@ function AB.PickSpot(g, e, ab, rule)
 	if not AB.Stays(g) then
 		foes = {}
 		for _, f in ipairs(all) do if AB.CanHit(f) then table.insert(foes, f) end end
+	elseif AB.IsMove(g.Key) then
+		-- (one nobody can hit isn't worth the flight, while there are others)
+		local hit = {}
+		for _, f in ipairs(all) do if AB.CanHit(f) then table.insert(hit, f) end end
+		if #hit > 0 then foes = hit end
 	end
 	if #foes == 0 and aim ~= "mine" then return nil, #all > 0 and "nobody it can hit right now" or AB.FoeFrom and "no enemies on the map" or "looking for the enemies" end
-	local r, here, now = AB.RadiusOf(ab, g.Key), e.M and D.Pivot(e.M), os.clock()
+	local r, here, now, move = AB.RadiusOf(ab, g.Key, e), e.M and D.Pivot(e.M), os.clock(), AB.IsMove(g.Key)
 	local path, at = g.Kind == "path", tostring(e.Hash) .. "|" .. g.Key
 	-- only the enemies it reaches, when the ability itself says how far that is. The tower's own range is often just how
 	-- far it shoots, and a Patrol flies further: then the game gets asked once, a no means it does count. One that goes on
@@ -32046,7 +32156,7 @@ function AB.PickSpot(g, e, ab, rule)
 			list, far = foes, true
 		end
 	end
-	local need = tonumber(rule.Near) or 1
+	local need = not move and tonumber(rule.Near) or 1
 	if need > 1 and aim ~= "crowd" and not rule.Now and #list < need then
 		return nil, string.format("%d %s, it waits for %d", #list, limit and not far and "in its range" or "on the map", need)
 	end
@@ -32105,6 +32215,7 @@ function AB.PickSpot(g, e, ab, rule)
 					end
 				end
 			end
+			if move and here and AB.Flat(f.P, here) <= r * 1.2 then s *= 1.35 end   -- (the crowd it's with already: another one has to be worth the flight)
 			if not best or s > score or (s == score and f.Go > best.Go) then best, score = f, s end
 		end
 		group = near(best.P, r)
@@ -32119,6 +32230,7 @@ function AB.PickSpot(g, e, ab, rule)
 			else s = f.Go end
 			if not best or s > score or (s == score and f.Go > best.Go) then best, score = f, s end
 		end
+		if move then best = AB.KeepOn(list, best, aim, AB.SpotArea[at]) end
 		group = near(best.P, r)
 	end
 	-- the middle of the group (still in range), on the enemy nearest to it when the spot has to be on the path
@@ -32139,7 +32251,11 @@ function AB.PickSpot(g, e, ab, rule)
 	end
 	-- it keeps walking: a Patrol goes a little ahead of it, so it's over it for longer
 	local ahead = nil
-	if AB.Stays(g) and aim ~= "crowd" and g.Kind ~= "path" and g.Kind ~= "enemy" and not AB.NoLead[g.Key] and best.Tr.DX and now - best.Tr.T < 1.5 then
+	if move then
+		local no = AB.NoLead[g.Key]
+		if type(no) == "number" and now > no then AB.NoLead[g.Key], no = nil, nil end
+		if not no then ahead = AB.FlyTo(ab, p, aim == "crowd" and group or { best }, r, here) end
+	elseif AB.Stays(g) and aim ~= "crowd" and g.Kind ~= "path" and g.Kind ~= "enemy" and not AB.NoLead[g.Key] and best.Tr.DX and now - best.Tr.T < 1.5 then
 		local by = math.min((best.Tr.Speed or 0) * 1.5, r * 0.8)
 		if by > 2 then
 			ahead = Vector3.new(p.X + best.Tr.DX * by, p.Y, p.Z + best.Tr.DZ * by)
@@ -32156,6 +32272,7 @@ end
 function AB.StayPut(g, h, s, rule)
 	local a = AB.SpotArea[tostring(h) .. "|" .. g.Key]
 	if not a then return false end
+	if AB.IsMove(g.Key) then return AB.MoveStay(g, h, s, rule, a) end
 	local now, foes = os.clock(), AB.Foes()
 	if s.Mine then
 		-- on your spot and nowhere else, whatever the enemies do
@@ -32237,7 +32354,8 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 	AB.Busy[ab] = true
 	AB.AutoFired[h] = now   -- recordings leave Wspr's own uses out
 	AB.ChainLast[key] = now
-	local set = { P = s.P, R = s.R, T = now }
+	local set = { P = s.P, R = s.R, T = now, Who = s.Foe and AB.FoeKey(s.Foe) or nil }
+	set.Hp = s.Foe and (area and area.Who == set.Who and area.Hp or s.Foe.Hp) or nil   -- (what it had when Wspr started on it)
 	AB.SpotArea[h .. "|" .. key], AB.SentAt[h] = set, set
 	-- it didn't go: back to what was there, unless you've picked something else in the meantime
 	local function back() if AB.SpotArea[h .. "|" .. key] == set then AB.SpotArea[h .. "|" .. key] = area end end
@@ -32265,7 +32383,7 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 			AB.Used += 1
 			AB.LastUsed = os.clock()
 			Con.Log("INFO", string.format("aimed %s (%s) at %s: %d there, %.0f %.0f %.0f%s", g.Name, g.Tower, tostring(rule.Aim), s.N, s.P.X, s.P.Y, s.P.Z, took == nil and ", no answer from the game" or ""))
-			if not AB.Stays(g) or not area then Con.Event("ability", g.Name .. " on " .. AB.OnWhat(s) .. "  ·  " .. g.Tower) end
+			if not AB.Stays(g) or not area then Con.Event("ability", AB.IsMove(key) and g.Tower .. (s.Mine and " flies to your spot" or " follows " .. AB.SpotName(rule.Aim)) or g.Name .. " on " .. AB.OnWhat(s) .. "  ·  " .. g.Tower) end
 			return
 		end
 		back()
@@ -32281,7 +32399,7 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 		end
 		if s.Lead and not AB.NoLead[key] and not s.Far then
 			-- ahead of it may be a spot the game doesn't take: right on it from now on
-			AB.NoLead[key] = true
+			AB.NoLead[key] = not AB.IsMove(key) or os.clock() + 20
 			AB.SpotNext[ab] = os.clock() + 1
 			return
 		end
@@ -32311,17 +32429,17 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 		AB.SpotFails[key] = f
 		AB.SpotNext[ab] = os.clock() + 2 * f
 		Con.Log("WARN", "aimed " .. g.Name .. " wasn't taken by the game: " .. tostring(said or "it didn't say why"))
-		if s.Press then App.Flash("The game didn't take " .. g.Name .. (said and ": " .. tostring(said) or ""), T.Warn) end
-		if f >= 4 and AB.SpotCalls()[key] and not s.Mine then
+		if s.Press then App.Flash("The game didn't take " .. AB.Called(key, g.Name) .. (said and ": " .. tostring(said) or ""), T.Warn) end
+		if f >= 4 and (AB.SpotCalls()[key] or AB.IsMove(key)) and not s.Mine then
 			-- how it's sent is right (that's how you sent it), so it's something that passes: again in a while
 			local pause = math.min(30 * 2 ^ (f - 4), 120)
 			AB.SpotWait[key] = os.clock() + pause
 			AB.SpotBad[key] = "the game keeps saying no" .. (said and " (" .. tostring(said) .. ")" or "") .. ". Wspr tries again in a moment"
-			if f == 4 then App.Flash("The game keeps saying no to " .. g.Name .. ". Wspr tries again every now and then.", T.Warn) end
+			if f == 4 then App.Flash("The game keeps saying no to " .. AB.Called(key, g.Name) .. ". Wspr tries again every now and then.", T.Warn) end
 		elseif f >= 4 then
 			AB.SpotBad[key] = s.Mine and "stopped: the game said no to your spot " .. f .. " times. Pick another one"
 				or "stopped: the game said no " .. f .. " times. Use it once yourself and Wspr sees how it's aimed"
-			App.Flash("Stopped aiming " .. g.Name .. (s.Mine and ": the game doesn't take your spot. Pick another one." or ": the game doesn't take it. Use it once yourself, then Wspr knows how."), T.Warn)
+			App.Flash("Stopped aiming " .. AB.Called(key, g.Name) .. (s.Mine and ": the game doesn't take your spot. Pick another one." or ": the game doesn't take it. Use it once yourself, then Wspr knows how."), T.Warn)
 		end
 	end
 	local ok, why = AB.SendSpot(call, e, s, function(sent, reply, words, wait)
@@ -32377,7 +32495,7 @@ function AB.SpotTry(g, rule)
 				elseif stay then state = sw or "it's where the enemies are"
 				else
 					local ok, w2 = AB.FireSpot(g, i, e, ab, call, s, rule)
-					state = ok and (s.Mine and stays and "on your spot" or "on " .. AB.OnWhat(s)) or w2
+					state = ok and (AB.IsMove(g.Key) and "flying to " .. AB.SpotName(rule.Aim) or s.Mine and stays and "on your spot" or "on " .. AB.OnWhat(s)) or w2
 					if ok and not stays then return state end
 				end
 			end
@@ -32418,7 +32536,7 @@ function AB.SpotKey(g, list, at, again)
 			why = w or why
 		end
 	end
-	App.Flash(g.Name .. (sent and ("  →  " .. AB.SpotName(AB.AimOf(g.Kind, rule.Aim)) .. ((not mine or n > 0) and " (" .. AB.OnWhat({ N = n, Own = own }) .. ")" or "")) or (": " .. tostring(why))), sent and T.Violet or T.Warn)
+	App.Flash(AB.Called(g.Key, g.Name) .. (sent and ("  →  " .. AB.SpotName(AB.AimOf(g.Kind, rule.Aim)) .. ((not mine or n > 0) and " (" .. AB.OnWhat({ N = n, Own = own }) .. ")" or "")) or (": " .. tostring(why))), sent and T.Violet or T.Warn)
 	App.ABarPop(g.Key, sent)
 	return sent
 end
@@ -32557,9 +32675,10 @@ function AB.PickAt(x, y)
 	local placed = false
 	for _, g in ipairs(AB.Collect()) do if g.Key == P.Key then placed = true end end
 	local tower = string.match(P.Key, "^(.-)%s*·") or "tower"
-	App.Flash(P.Name .. (not Cfg.AutoAbility and ": spot set. Switch on Use abilities automatically and it goes there"
+	App.Flash(AB.Called(P.Key, P.Name) .. (not Cfg.AutoAbility and ": spot set. Switch on Use abilities automatically and it goes there"
 		or not AB.SpotRule(P.Key).On and ": spot set. Switch it on and it goes there"
 		or not placed and (" goes to your spot once a " .. tower .. " with it is placed")
+		or AB.IsMove(P.Key) and ": it flies to your spot and stays there"
 		or AB.IsPatrol(P.Key) and " goes to your spot and stays there" or " goes on your spot when enemies are there"), T.Good)
 	App.SU.Draw()
 	AB.SpotStep()   -- now, not at the next look
@@ -32689,6 +32808,7 @@ function AB.Learn(e, a, remote, method, args, at)
 	end
 	local tower = a.Kind == "tower" and at.Tower
 	if tower and (AB.AimCalls()[key] or AB.AimTeach) then return end
+	if a.Kind == nil and AB.FliesIt(a.Ab, key) then AB.HandsOff(e) return end
 	if not tower and not AB.SPOT[a.Kind] then return end
 	AB.SpotBad[key], AB.SpotFails[key] = nil, nil
 	-- where you aimed comes first: it's right even when the rest of the call can't be kept
@@ -32707,7 +32827,7 @@ function AB.Learn(e, a, remote, method, args, at)
 		end
 		AB.SetMySpot(key, e.Hash, s)
 		-- you moved a Patrol yourself: it stays there for a bit
-		AB.SpotArea[tostring(e.Hash) .. "|" .. key] = { P = s.P, R = AB.RadiusOf(a.Ab, key), T = os.clock(), Until = os.clock() + 15 }
+		AB.SpotArea[tostring(e.Hash) .. "|" .. key] = { P = s.P, R = AB.RadiusOf(a.Ab, key, e), T = os.clock(), Until = os.clock() + 15 }
 		local here, range = e.M and D.Pivot(e.M), AB.RangeOf(e, a.Ab)
 		if here and range and AB.Flat(here, p) > range * 1.05 then
 			-- further than its range: for a spot on the path only that far counts, the others go anywhere then
@@ -32721,7 +32841,7 @@ function AB.Learn(e, a, remote, method, args, at)
 		end
 		App.SU.Stale = true
 		local rule = AB.SpotRule(key)
-		if rule.On and rule.Aim == "mine" and Cfg.AutoAbility then App.Flash(a.Name .. (AB.IsPatrol(key) and " stays on that spot now" or ": that's your spot now"), T.Good) end
+		if rule.On and rule.Aim == "mine" and Cfg.AutoAbility then App.Flash(AB.Called(key, a.Name) .. (AB.Follows(key) and ": it stays on that spot now" or ": that's your spot now"), T.Good) end
 	end
 	local enc = {}
 	for i = 1, n do
@@ -32965,7 +33085,7 @@ function AB.FoeReport(out)
 			for k, v in next, ab do if type(k) == "string" and string.sub(k, 1, 9) == "ManualAim" and v and #fl < 12 then table.insert(fl, k .. "=" .. tostring(v)) end end
 			local c = AB.SpotCalls()[g.Key]
 			table.insert(out, string.format("  %s  kind=%s (%s)  number=%s  range=%s  radius=%s  call=%s  used=%d  now: %s", g.Key, tostring(g.Kind), #fl > 0 and table.concat(fl, ",") or "no flag",
-				tostring(AB.NumSeen[g.Key] or g.Num), tostring(AB.RangeOf(AR.FindByHash(g.Hashes[1]) or {}, ab)), tostring(AB.RadiusOf(ab, g.Key)),
+				tostring(AB.NumSeen[g.Key] or g.Num), tostring(AB.RangeOf(AR.FindByHash(g.Hashes[1]) or {}, ab)), tostring(AB.RadiusOf(ab, g.Key, AR.FindByHash(g.Hashes[1]))) .. (AB.IsMove(g.Key) and string.format("  flies %.0f studs a second", AB.FlySpeed(ab)) or ""),
 				c and ("seen, " .. tostring(c.N) .. " values") or "the usual one", AB.SpotGone[g.Key] or 0, tostring(AB.SpotWhy[g.Key] or AB.SpotHit[g.Key])))
 			local F, said = AB.Facts(ab), {}
 			for _, k in ipairs({ "Says", "R", "Long", "Wide", "Any", "Own", "Heal", "MustHeal", "MustShield", "Still", "Lasts", "Moves" }) do if F[k] then table.insert(said, k .. (F[k] ~= true and "=" .. tostring(F[k]) or "")) end end
