@@ -16,7 +16,7 @@ Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any
 
 ## The window
 
-The sidebar has five entries. The pages that belong together are **tabs** of one entry, in a row at the top, and an entry opens on the tab you used last.
+The sidebar has five entries. The pages that belong together are **tabs** of one entry, in a row at the top, and an entry opens on the tab you used last. **Towers** always opens on My towers.
 
 - **Overview**: a live match board. A big dial with the waves and your base, your cash as a line with what you earn in a minute, the guide's next step, every automation with its switch (replacing, upgrades, targeting, abilities, wave skip) and what it did, what just happened, and whether Wspr found the game's tower list and remotes.
 - **Towers**
@@ -59,6 +59,22 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.48.3
+Plans open again, a lost Endless match says so, and a check of everything else.
+
+**Fixed**
+- **A plan didn't open, and Start drawing did nothing.** Roblox refused the hint on the plan's name, and the window stopped there. The same fault hid the drawing bar.
+- **Endless said Victory after a defeat.** The game shows its victory picture there whatever happened, so Wspr goes by the wave now: reaching the last one is a win, anything before it a defeat. Endless battles saved wrongly as won are put right in your battle log.
+- **After a rewind** the battle goes on, and its second end counts.
+- **Targeting set by Wspr didn't show on the tower.** The game only tells you about your own clicks, so its window kept the old choice, and Wspr could think the game had refused. This goes for auto targeting, the guide and replaced towers.
+- **Targeting is named** in recordings ("Last" instead of "option 1").
+- **"Wave 50" at the bottom while everyone was still voting.** It says that it's waiting for the match to start.
+
+**Changed**
+- **Towers always opens My towers**, with the tower cards. It used to open the tab you were on last, so the cards were easy to miss.
+- **Switching auto targeting on** tries again what the game refused before.
+- **A strategies or battles file that can't be read is kept** as a copy with "_damaged" in its name, as plans already were, and saving never writes over a file that wasn't read yet.
 
 ### 1.48.2
 Fix for the main switch of auto-ability.

@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.48.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.48.3"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -775,7 +775,13 @@ function U.Hint(b, text)
 	end
 	b.MouseEnter:Connect(function() show(0.25) end)
 	b.MouseLeave:Connect(away)
-	b.MouseButton1Down:Connect(away)
+	-- only buttons have MouseButton1Down: asking a text box or a plain frame for it is an error in Roblox
+	if b:IsA("GuiButton") then b.MouseButton1Down:Connect(away)
+	else
+		b.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then away() end
+		end)
+	end
 	b.AncestryChanged:Connect(function() if not b.Parent then away() end end)
 	return function() show(0) end, away   -- to show it without the mouse
 end
@@ -2792,7 +2798,11 @@ end
 -- towers). It's the time before wave 1. The real wave 50 comes after 49, or Wspr is loaded long after you joined
 Tele.IDLE_WAVE, Tele.IDLE_TIME = 50, 180
 function Tele.Idle(v)
-	if v ~= Tele.IDLE_WAVE or Tele.LastWave ~= nil then return false end
+	if v ~= Tele.IDLE_WAVE then return false end
+	-- you're still voting, however long that takes: there is no wave yet, and what came before it doesn't count
+	if App.Fin and App.Fin.Again and App.Fin.Again() then Tele.VoteAt, Tele.LastWave, Tele.WaveJump = os.clock(), nil, nil return true end
+	if Tele.LastWave ~= nil then return false end
+	if Tele.VoteAt and os.clock() - Tele.VoteAt < Tele.IDLE_TIME then return true end
 	local ok, t = pcall(time)
 	return (ok and tonumber(t) or 0) < Tele.IDLE_TIME
 end
@@ -3785,6 +3795,16 @@ SR.File = "Wspr_strategies.json"
 -- (the Strategy page shows them). The battle log's recorder is BL.R
 SR.Recording, SR.M, SR.Rec, SR.Pending = false, nil, nil, {}
 SR.Saved, SR.Loaded = {}, false
+-- a file that can't be read: a copy is kept before the next save writes over it
+function Store.KeepBad(file, raw, why)
+	if type(raw) ~= "string" or #raw <= 2 then
+		if type(why) == "string" then Con.Log("WARN", "couldn't read " .. file .. ": " .. why) end
+		return
+	end
+	local copy = string.gsub(file, "%.json$", "") .. "_damaged.json"
+	local ok = pcall(writefile, copy, raw)
+	Con.Log("WARN", "couldn't read " .. file .. (ok and ": it's kept as " .. copy or ""))
+end
 --// TDX's MAPS  (from the TDX wiki's Maps page, December 2026): the names the voting boards show. A map name
 --// read in the game (a model's name, an attribute) or saved with a strategy is matched to one of these, so
 --// "SecretForest", "Map_SecretForest" and "Secret Forest" are the same map, and VIP searches the real name
@@ -4416,7 +4436,8 @@ function SR.Load()
 		if Store.Can and not isfile(SR.File) and isfile("Eleven_strategies.json") then writefile(SR.File, readfile("Eleven_strategies.json")) end
 	end)
 	if not (Store.Can and isfile(SR.File)) then return end
-	local ok, data = pcall(function() return S.HttpService:JSONDecode(readfile(SR.File)) end)
+	local raw
+	local ok, data = pcall(function() raw = readfile(SR.File) return S.HttpService:JSONDecode(raw) end)
 	if ok and type(data) == "table" and type(data.Strategies) == "table" then
 		for _, r in ipairs(data.Strategies) do
 			if type(r) == "table" and type(r.Steps) == "table" and type(r.Name) == "string" then
@@ -4424,12 +4445,11 @@ function SR.Load()
 				table.insert(SR.Saved, r)
 			end
 		end
-	elseif not ok then
-		Con.Log("WARN", "couldn't read " .. SR.File .. ": " .. tostring(data))
-	end
+	else Store.KeepBad(SR.File, raw, data) end
 end
 function SR.Write()
 	if not Store.Can then return false end
+	SR.Load()   -- (what's in the file already must never be written over)
 	local ok, err = pcall(function() writefile(SR.File, S.HttpService:JSONEncode({ Version = 1, Strategies = SR.Saved })) end)
 	if not ok then Con.Log("WARN", "couldn't save " .. SR.File .. ": " .. tostring(err)) end
 	return ok
@@ -4700,7 +4720,8 @@ end
 function SR.AimText(v, tower)
 	if type(v) == "string" then return v end
 	if tower then
-		for _, c in ipairs(AB.TG.Choices(tower)) do if c.V == v and not c.Guess then return c.Text end end
+		local list = AB.TG.Choices(tower)
+		for _, c in ipairs(list) do if c.V == v and (not list.Guess or list.Usual) then return c.Text end end
 	end
 	local name = SR.AimNames()[v]
 	return name and tostring(name) or ("option " .. tostring(v))
@@ -4710,10 +4731,10 @@ function SR.IsAbility(s)
 	return string.find(tostring(s.Remote), "TowerUseAbilityRequest", 1, true) ~= nil
 end
 -- what a tower action step does, in words
-function SR.ActText(s)
+function SR.ActText(s, tower)
 	if SR.IsAbility(s) then return "uses its ability" .. (string.find(tostring(s.Label), "(a spot)", 1, true) and " at a spot" or "") end
 	local aim = SR.AimOfStep(s)
-	if aim ~= nil then return "Targeting: " .. SR.AimText(aim) end
+	if aim ~= nil then return "Targeting: " .. SR.AimText(aim, tower) end
 	return tostring(s.Label or "tower action")
 end
 -- targeting calls seen lately and what became of them, for the report
@@ -4791,8 +4812,24 @@ function SR.OnAct(remote, method, args)
 	if isAim then
 		SR.NoteAim(remote.Name, args, any and "recorded" or (#SR.Recorders() == 0 and "nothing was recording" or "that tower isn't in the recording"))
 	end
-	if any then Con.Log("INFO", "recorded tower action: " .. (aim ~= nil and ("targeting " .. SR.AimText(aim) .. "  ·  ") or "") .. label) end
+	if any then Con.Log("INFO", "recorded tower action: " .. (aim ~= nil and ("targeting " .. SR.AimText(aim, (AR.FindByHash(h) or {}).Name) .. "  ·  ") or "") .. label) end
 	return true
+end
+-- the server tells everyone but you when a tower of yours goes for something else: the game's own click writes it on the
+-- tower too. So does this, or the tower (and the game's window) would go on saying the old one. Only what's on its list
+function SR.AimShow(e, v, inst, args, who)
+	if type(v) ~= "number" or SR.AimSame == false or type(e) ~= "table" or type(e.Obj) ~= "table" then return end
+	local ok, set = pcall(function() return e.Obj.SetQueryTypeIndex end)
+	if not ok or type(set) ~= "function" or SR.AimRead(e) == v then return end
+	for _, c in ipairs(AB.TG.Choices(e.Name)) do
+		if c.V == v then
+			AR.MarkOwn(inst, args, who)   -- (nothing it might send counts as yours)
+			local fine, err = pcall(set, e.Obj, v)
+			AR.OwnDone(args)
+			if not fine then Con.Log("INFO", who .. ": the tower's own targeting couldn't be changed: " .. tostring(err)) end
+			return
+		end
+	end
 end
 -- send a tower action again, to this tower (auto-replace giving a tower its targeting back). It isn't part of your
 -- plan, so no recording keeps it
@@ -4821,7 +4858,8 @@ function SR.SendAct(s, e, h, who)
 		AR.MarkOwn(inst, args, who)
 		local ok, err = pcall(inst[method], inst, table.unpack(args, 1, n))
 		AR.OwnDone(args)
-		if not ok then Con.Log("WARN", who .. ": " .. tostring(s.Label or inst.Name) .. ": " .. tostring(err)) end
+		if not ok then Con.Log("WARN", who .. ": " .. tostring(s.Label or inst.Name) .. ": " .. tostring(err))
+		elseif aim ~= nil and err ~= false then SR.AimShow(e, aim, inst, args, who) end
 	end)
 	return true
 end
@@ -4833,7 +4871,7 @@ function SR.Describe(rec, s)
 	if s.K == "upgrade" then return "Upgrade " .. towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. ")  path " .. tostring(s.Path) .. no end
 	if s.K == "sell" then return "Sell " .. towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. ")" end
 	if s.K == "skip" then return "Vote to skip the wave" end
-	if s.K == "act" then return towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. "): " .. SR.ActText(s) end
+	if s.K == "act" then return towerOf(s.Ref) .. " (step " .. tostring(s.Ref) .. "): " .. SR.ActText(s, towerOf(s.Ref)) end
 	if s.K == "speed" then
 		local args = { n = tonumber(s.N) or 0 }
 		for i = 1, args.n do local e = type(s.Args) == "table" and (s.Args[i] or s.Args[tostring(i)]) if type(e) == "table" then args[i] = AR.Dec(e) end end
@@ -5243,17 +5281,20 @@ function BL.FixStart(b)
 	for _, x in ipairs(log) do if type(x) == "table" and type(x.W) == "number" and x.W > b.Waves then b.Waves = x.W end end
 	return true
 end
+-- until 1.48.3 every Endless battle was called won, also when the base fell long before the last wave
+function BL.FixEndless(b)
+	if b.Result == "won" and type(b.Mode) == "string" and string.find(string.lower(b.Mode), "endless", 1, true) and (tonumber(b.Waves) or 0) < 200 then b.Result = "lost" end
+end
 function BL.Load()
 	if BL.Loaded then return end
 	BL.Loaded = true
 	if not Store.Can then return end
 	if isfile(BL.File) then
-		local ok, data = pcall(function() return S.HttpService:JSONDecode(readfile(BL.File)) end)
+		local raw
+		local ok, data = pcall(function() raw = readfile(BL.File) return S.HttpService:JSONDecode(raw) end)
 		if ok and type(data) == "table" and type(data.Battles) == "table" then
-			for _, b in ipairs(data.Battles) do if BL.Valid(b) then pcall(BL.FixStart, b) table.insert(BL.List, b) end end
-		elseif not ok then
-			Con.Log("WARN", "couldn't read " .. BL.File .. ": " .. tostring(data))
-		end
+			for _, b in ipairs(data.Battles) do if BL.Valid(b) then pcall(BL.FixStart, b) pcall(BL.FixEndless, b) table.insert(BL.List, b) end end
+		else Store.KeepBad(BL.File, raw, data) end
 	end
 	local okN, b = pcall(function() return isfile(BL.NowFile) and S.HttpService:JSONDecode(readfile(BL.NowFile)) end)
 	if okN and BL.Valid(b) and not (BL.R and BL.R.Rec.Id == b.Id) then
@@ -5261,6 +5302,7 @@ function BL.Load()
 		for _, x in ipairs(BL.List) do if x.Id == b.Id then dup = true end end
 		if not dup and (#b.Steps > 0 or (type(b.WaveLog) == "table" and #b.WaveLog > 0)) then
 			pcall(BL.FixStart, b)
+			pcall(BL.FixEndless, b)
 			table.insert(BL.List, 1, b)
 			BL.WriteList()
 		end
@@ -7764,7 +7806,7 @@ function AR.RestoreAim(oldHash, e)
 		local now = AR.FindByHash(new)
 		if not now then return end
 		local ok, why = SR.SendAct(aim, now, now.Hash)
-		local text = SR.AimText(SR.AimOfStep(aim))
+		local text = SR.AimText(SR.AimOfStep(aim), now.Name)
 		if ok then
 			Con.Log("INFO", "auto-replace: " .. tostring(now.Name) .. " targeting set back to " .. text)
 			Con.Event("info", tostring(now.Name) .. " targeting set back to " .. text)
@@ -8151,10 +8193,24 @@ do
 		if won == lost then return nil end
 		return won and "won" or "lost"
 	end
+	-- Endless goes on until your base falls. Its end screen has neither word, and the victory picture whatever happened
+	-- (seen with the base at 0 in wave 21), so it says nothing about how it went
+	function E.Endless(p, m)
+		if m then return string.find(App.MV.Norm(m.Id .. m.Name), "endless", 1, true) ~= nil end
+		local o = p and p:FindFirstChild("EndlessText", true)
+		return o ~= nil and VS.Shown(o)
+	end
 	-- how it ended: what the end screen says, else what's up on it, else how the base was. Not sure: left open
 	function E.Judge(now)
 		local R, p, d = BL.R, E.Panel(), App.Data or {}
 		if not R or R.Rec.Result then return end
+		local mode = BL.GameMode()
+		if E.Endless(p, mode) then
+			local w, last = tonumber(d.Wave) or tonumber(R.Rec.Waves) or 0, mode and mode.Last
+			if last and w >= last then BL.Ended("won", "Endless, and you got to its last wave, " .. last)
+			elseif last or (tonumber(d.Hp) or 1) <= 0 then BL.Ended("lost", "Endless ended in wave " .. w .. (last and " of " .. last or "")) end
+			return
+		end
 		local res = p and E.Named(p)
 		if res then return BL.Ended(res, "what's up on the end screen") end
 		if now - E.SeenAt < 1.5 then return end
@@ -8228,6 +8284,28 @@ do
 		E.SeenAt, E.Why, E.Pressed, E.Tries, E.Told, E.GoneAt, E.TeleAt, E.ToldAgain, E.Lines = nil, nil, nil, nil, nil, nil, nil, nil, nil
 	end
 	-- once a second in a match (from App.Tick)
+	-- you rewound (Endless offers it): the end screen is gone, the base has health and the waves go on. So does the battle,
+	-- until it ends again. Only after 3 seconds like that: a screen can be away for a moment
+	function E.GoesOn(now, hot, b)
+		local R, d = BL.R, App.Data or {}
+		local w = tonumber(d.Wave)
+		local on = R and R.Rec.Result and not (hot or b or E.Pressed) and w and (tonumber(d.Hp) or 0) > 0 and not App.VT.Voting(App.VT.State())
+		-- (a match you won stays won, also while the lobby loads: only an earlier wave says that it's played on)
+		if not on or (R.Rec.Result ~= "lost" and w >= (tonumber(R.Rec.Waves) or 0)) then E.OnAt = nil return end
+		E.OnAt = E.OnAt or now
+		if now - E.OnAt < 3 then return end
+		E.OnAt = nil
+		if w <= 1 then BL.Finish() return end   -- from the start: that's another battle
+		Con.Log("INFO", "match end: the match goes on, the battle isn't " .. R.Rec.Result .. " yet")
+		R.Rec.Result = nil
+		-- the waves after the one you went back to are played again
+		local L = R.Rec.WaveLog
+		for i = #L, 1, -1 do if (tonumber(L[i].W) or 0) >= w then table.remove(L, i) end end
+		table.insert(L, { W = w, T = BL.Secs(), Cash = AR.Cash(), Hp = d.Hp, Max = d.Max })
+		R.LastWave = w
+		R.Rev += 1
+		App.Fin.Rec, App.Fin.Want = nil, nil
+	end
 	function E.Step()
 		local now = os.clock()
 		if now - (E.CheckAt or 0) < 1 then return end
@@ -8241,6 +8319,7 @@ do
 		if App.MV.Found.Result then BL.Ended(App.MV.Found.Result, "the screen says it") end
 		local b = App.MV.Found.Button
 		if b and not VS.Shown(b) then b = nil end
+		pcall(E.GoesOn, now, hot, b)
 		if not b then
 			if E.Pressed then
 				-- pressed and the button went: the teleport to the lobby is on its way
@@ -12048,8 +12127,11 @@ do
 		App.Nav[name] = item
 		b.MouseEnter:Connect(function() item.Hover = true App.PaintNav(true) end)
 		b.MouseLeave:Connect(function() item.Hover = false App.PaintNav(true) end)
-		-- back to the tab you were on last
-		b.MouseButton1Click:Connect(function() if App.GroupOf[App.TabOf(Cfg.Page)] ~= name then App.Go(App.LastTab[name] or name) end end)
+		-- back to the tab you were on last. Towers always shows your towers first, also from its other tabs
+		b.MouseButton1Click:Connect(function()
+			if name == "Towers" then if Cfg.Page ~= name then App.Go(name) end
+			elseif App.GroupOf[App.TabOf(Cfg.Page)] ~= name then App.Go(App.LastTab[name] or name) end
+		end)
 	end
 end
 
@@ -14795,7 +14877,12 @@ App.SwitchAfter.UpgradeQueue = function(v)
 	if UQ.Waking then return end   -- (it's told with what you just did)
 	App.Flash(v and "Upgrades you picked are bought again" or "Upgrades are off: Wspr buys none of the levels you picked", v and T.Good or T.Sub)
 end
-App.SwitchAfter.AimAuto = function(v) App.Flash(v and "Auto targeting is on" or "Auto targeting is off", v and T.Good or T.Sub) App.SU.Draw() end
+App.SwitchAfter.AimAuto = function(v)
+	-- switched on: what the game refused before is tried again. What you set yourself stays
+	if v then for h, d in pairs(AB.TG.Done) do if d.Ok == "no" then AB.TG.Done[h] = nil end end end
+	App.Flash(v and "Auto targeting is on" or "Auto targeting is off", v and T.Good or T.Sub)
+	App.SU.Draw()
+end
 function App.SU.AnyOpen()
 	for k in pairs(App.SU.Cards) do if App.SU.Open[k] then return true end end
 	return false
@@ -16423,11 +16510,7 @@ function PL.Load()
 			local plan = PL.Clean(d)
 			if plan then table.insert(PL.Plans, plan) end
 		end
-	elseif type(raw) == "string" and #raw > 2 then
-		-- unreadable: keep a copy before the next save writes over it
-		pcall(writefile, "Wspr_plans_damaged.json", raw)
-		Con.Log("WARN", "couldn't read " .. PL.File .. ": it's kept as Wspr_plans_damaged.json")
-	end
+	else Store.KeepBad(PL.File, raw, data) end
 end
 -- something changed: saved a second later, and at once when the editor or Wspr closes
 function PL.Touch(plan)
@@ -24732,7 +24815,7 @@ function App.ReportLines(out, rest)
 		if ok then table.insert(out, string.format("  %d names known, no picture for: %s", total, #miss > 0 and table.concat(miss, ", ") or "none")) end
 	end
 	rest("pictures")
-	table.insert(out, string.format("STRATEGY  recording=%s  saved=%d  place-call=%s  sell-call=%s", tostring(SR.Recording), #SR.Saved,
+	table.insert(out, string.format("STRATEGY  recording=%s  saved=%s  place-call=%s  sell-call=%s", tostring(SR.Recording), SR.Loaded and tostring(#SR.Saved) or "not opened yet",
 		AR.Tpl and "learned" or "none", AR.SellTpl and "learned" or (AR.SellCall() and "default" or "none")))
 	if SR.Rec then table.insert(out, string.format("  recording %s: %d steps, %d waiting to match", tostring(SR.Rec.Map), #SR.Rec.Steps, #SR.Pending)) end
 	table.insert(out, "  speed: " .. SR.SpeedStatus())
@@ -24741,7 +24824,7 @@ function App.ReportLines(out, rest)
 		local names = {}
 		for v, name in pairs(SR.AimNames()) do table.insert(names, tostring(v) .. "=" .. tostring(name)) end
 		table.sort(names)
-		table.insert(out, "TARGETING  names=" .. (#names > 0 and (table.concat(names, " ") .. "  (Enums." .. tostring(SR.AimFrom) .. ")") or "not found"))
+		table.insert(out, "TARGETING  names=" .. (#names > 0 and (table.concat(names, " ") .. "  (Enums." .. tostring(SR.AimFrom) .. ")") or "not found, the usual ones are used"))
 		for _, line in ipairs(SR.AimLog) do table.insert(out, "  " .. line) end
 		if #SR.AimLog == 0 then table.insert(out, "  no targeting change seen yet") end
 		-- what one of your towers says about its targeting, by name
@@ -24754,7 +24837,13 @@ function App.ReportLines(out, rest)
 						if (string.find(l, "target", 1, true) or string.find(l, "query", 1, true)) and #f < 12 then table.insert(f, tostring(k) .. "=" .. U.Fmt(v)) end
 					end
 				end)
+				local c, can = {}, false
+				pcall(function()
+					for _, x in ipairs(AB.TG.Choices(e.Name)) do table.insert(c, x.Text) end
+					can = type(e.Obj.SetQueryTypeIndex) == "function"
+				end)
 				table.insert(out, "  " .. tostring(e.Name) .. ": " .. (#f > 0 and table.concat(f, ", ") or "no targeting field"))
+				table.insert(out, "    can be on: " .. table.concat(c, ", ") .. "  shown on the tower too=" .. tostring(can))
 				break
 			end
 		end
@@ -24786,7 +24875,7 @@ function App.ReportLines(out, rest)
 	rest("drawing")
 	pcall(App.VT.Report, out)
 	rest("voting screen")
-	table.insert(out, string.format("PLANNER  plans=%d  map pictures: %d loaded, %d failed  can-load=%s  on the map=%s", #App.Planner.Plans, App.Planner.Pic.Got, App.Planner.Pic.Failed, tostring(App.AssetFn() ~= nil), App.Planner.W.Up() and (#(App.Planner.W.Plan.World or {}) .. " drawings") or "off"))
+	table.insert(out, string.format("PLANNER  plans=%s  map pictures: %d loaded, %d failed  can-load=%s  on the map=%s", App.Planner.Loaded and tostring(#App.Planner.Plans) or "not opened yet", App.Planner.Pic.Got, App.Planner.Pic.Failed, tostring(App.AssetFn() ~= nil), App.Planner.W.Up() and (#(App.Planner.W.Plan.World or {}) .. " drawings") or "off"))
 	rest("planner")
 	local _, vsFrom = VS.Call()
 	local vsMode, vsWaves, vsMap = VS.Rule()
@@ -25285,6 +25374,7 @@ App.TickParts[2] = function()
 	if d.Wave ~= nil then table.insert(bits, "Wave <b>" .. tostring(d.Wave) .. "</b>") end
 	if d.Cash ~= nil then table.insert(bits, "Cash <b>$" .. U.Short(d.Cash) .. "</b>") end
 	if d.Hp then table.insert(bits, "Base <b>" .. ((d.Max and d.Max > 0) and (math.floor(d.Hp / d.Max * 100) .. "%") or U.Short(d.Hp)) .. "</b>") end
+	if App.Fin.Again() then bits = { "Waiting for the match to start" } end
 	if #bits == 0 then bits[1] = "Waiting for a match" end
 	App.StatusL.Text = table.concat(bits, sep)
 	local function state(on, label, extra)
@@ -30685,7 +30775,7 @@ function AB.TG.Choices(name)
 	end
 	if #c == 0 then
 		for i, n in ipairs(AB.TG.DEFAULT) do c[i] = { V = i - 1, Name = n } end
-		c.Guess = true
+		c.Guess, c.Usual = true, ok   -- the game was there to ask, and this tower has no list of its own
 	end
 	for _, x in ipairs(c) do x.Text = SR.Spaced(x.Name) end
 	AB.TG.List = AB.TG.List or {}
