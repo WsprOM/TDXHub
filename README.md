@@ -60,6 +60,20 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.55.0
+The **planner's tools have sounds** too, on the map picture and when you draw in a match, in all three styles. Tested in a test copy of the game, not in a live match yet.
+
+**New**
+- **Every tool has its own note** when you pick it, with the mouse or with its number.
+- **You hear what you draw:** each corner climbs a note, a finished shape rings, an arrow flies and sticks, a tower or an icon lands, text is written.
+- **The pen has a sound while it moves.** It rests when your hand rests and ends when you let go.
+- **Changing the plan:** picking something up, putting it down, deleting, undo and redo each have a sound. A tower's levels in the plan play the same notes as on its Setup card.
+- **Two more switches** in Settings > General > Sounds: the planner's tools, and the pen by itself.
+
+**Changed**
+- The style you picked gets a second small download (up to half a MB), once. The sounds you have already aren't downloaded again. If the second one fails, everything but the planner still sounds.
+- When the drawing bar in a match can't do something, you hear that as well as read it.
+
 ### 1.54.0
 Wspr has **sounds**: short runic ones for what happens, in three styles you can switch between. Tested in a test copy of the game. Whether every executor plays them isn't known yet: if yours can't, Wspr stays silent and everything else works as before.
 

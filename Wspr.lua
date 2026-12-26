@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.54.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.55.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -1122,25 +1122,31 @@ App.Art.Load(App.Art8)
 App.Art.Load(App.Art9)
 App.Art.Load(App.Art11)
 -- ---------- sounds ----------
--- three styles with the same 17 sounds each. A style is one file on GitHub (brand/s1_<style>.snd: a line with every name and its size, then
--- the .ogg files one after the other). Only the style that's picked is downloaded, once; Wspr cuts it into files, a bit per frame.
+-- three styles with the same 29 sounds each. A style is two files on GitHub (brand/s1_<style>.snd, and s2 for the planner: a line with every
+-- name and its size, then the .ogg files one after the other). Only the style that's picked is downloaded, once; Wspr cuts it into files, a bit
+-- per frame. When only the second one can't be had, everything but the planner still sounds.
 -- A sound that isn't there or can't play is silent, and nothing ever waits for one. X.Play(name) is all the rest of Wspr knows about it
 App.SFX = {
 	Packs = {}, Last = {}, Seen = {}, Tw = {}, Bad = 0, Played = 0, Token = 0, Dots = {},
-	NAMES = { "click", "on", "off", "step", "burst", "swap", "hover", "fold", "open", "turn", "vote", "lost", "back", "no", "win", "defeat", "boot" },
+	SETS = {
+		{ File = "s1", Names = { "click", "on", "off", "step", "burst", "swap", "hover", "fold", "open", "turn", "vote", "lost", "back", "no", "win", "defeat", "boot" } },
+		{ File = "s2", Names = { "tool", "dot", "draw", "arrow", "place", "text", "pick", "drop", "erase", "undo", "redo", "pen" } },
+	},
+	NAMES = {}, IN = {},
 	STYLES = {
 		{ K = "crystal", Name = "Crystal", Say = "Bells of glass, light and clear", Bars = { 100, 97, 92, 66, 73, 77, 69, 58, 44, 78, 87, 83, 89, 90, 87, 65, 57, 88, 88, 96, 80, 72, 62, 54, 53, 50, 45, 41, 36, 32, 26, 20 } },
 		{ K = "steel", Name = "Stone and steel", Say = "Struck stone, blades, deep drums", Bars = { 81, 84, 93, 78, 57, 45, 45, 47, 44, 72, 83, 80, 83, 80, 77, 51, 32, 100, 96, 81, 72, 65, 63, 63, 59, 56, 51, 44, 38, 31, 25, 19 } },
 		{ K = "voices", Name = "Old voices", Say = "A far choir, soft and old", Bars = { 70, 76, 83, 76, 63, 74, 77, 76, 66, 75, 75, 66, 73, 71, 68, 39, 30, 100, 95, 74, 74, 67, 67, 64, 60, 56, 61, 59, 45, 41, 42, 32 } },
 	},
 	VOL = { Quiet = 0.35, Medium = 0.8, Loud = 1.6 },
-	VOICES = { step = 4, click = 2, on = 2, off = 2, hover = 2, swap = 2 },   -- the ones that come quickly one after the other: the last one rings on
+	VOICES = { step = 4, click = 2, on = 2, off = 2, hover = 2, swap = 2, tool = 2, dot = 3, place = 2, pick = 2, drop = 2 },   -- the ones that come quickly one after the other: the last one rings on
 	GAIN = { hover = 1.6, swap = 1.3 },
-	GAP = { hover = 0.25, step = 0.03, burst = 0.3, fold = 0.3, open = 0.3, no = 1.5, lost = 3, back = 3, turn = 2.5, vote = 4 },   -- seconds, at least, until the same one again
+	GAP = { hover = 0.25, step = 0.03, burst = 0.3, fold = 0.3, open = 0.3, no = 1.5, lost = 3, back = 3, turn = 2.5, vote = 4, pick = 0.06, drop = 0.06 },   -- seconds, at least, until the same one again
 	HUSH = { lost = true, back = true, turn = true, vote = true },   -- the pop-up that comes with one of these stays silent
 	STEPS = { 0, 3, 5, 7, 10 },   -- a level's note: five notes that always fit together
+	TOOLS = { select = 0, area = 3, tower = 5, arrow = 7, pen = 10, text = 12, icon = 15, erase = -5 },   -- and a tool's
 	-- pop-ups in yellow that only tell you what to do next: nothing went wrong
-	CALM = { "^Click again", "^Click any", "^Click Clear", "^Press Go", "^Recording", "^Learning", "^Use .+ by hand", "^Picked", "replacing it$" },
+	CALM = { "^Click again", "^Click any", "^Click Clear", "^Press Go", "^Recording", "^Learning", "^Use .+ by hand", "^Picked", "replacing it$", "^Keep the mouse" },
 	-- what can be switched off by itself, and what its small button plays: { when, sound, pitch, from }
 	MOMENTS = {
 		{ K = "window", Say = "Wspr opens and folds", Of = { "fold", "open", "boot" }, Run = { { 0, "fold" }, { 1.5, "open" } } },
@@ -1153,6 +1159,8 @@ App.SFX = {
 		{ K = "back", Say = "A tower is replaced", Of = { "back" }, Run = { { 0, "back" } } },
 		{ K = "no", Say = "Something didn't work", Of = { "no" }, Run = { { 0, "no" } } },
 		{ K = "end", Say = "Victory and defeat", Of = { "win", "defeat" }, Run = { { 0, "win", 0, 1.6 } } },
+		{ K = "plan", Say = "Planner and drawing tools", Of = { "tool", "dot", "draw", "arrow", "place", "text", "pick", "drop", "erase", "undo", "redo" }, Run = { { 0, "tool", 3 }, { 0.3, "dot", 0 }, { 0.45, "dot", 3 }, { 0.6, "dot", 5 }, { 0.8, "draw" }, { 1.35, "place" }, { 1.9, "erase" } } },
+		{ K = "pen", Say = "The pen while you draw", Of = { "pen" }, Run = { { 0, "pen" } } },
 	},
 	SECS = 3.3,   -- how long a style's sample is: a call, five levels, the burst
 	SAMPLE = { { 0, "turn" }, { 1, "step", 0 }, { 1.12, "step", 3 }, { 1.24, "step", 5 }, { 1.36, "step", 7 }, { 1.48, "step", 10 }, { 1.62, "burst" } },
@@ -1161,13 +1169,19 @@ App.SFX = {
 do
 	local X = App.SFX
 	for _, m in ipairs(X.MOMENTS) do for _, n in ipairs(m.Of) do X.OF[n] = m.K end end
+	for _, set in ipairs(X.SETS) do
+		for _, n in ipairs(set.Names) do
+			table.insert(X.NAMES, n)
+			X.IN[n] = set.File
+		end
+	end
 	function X.Style()
 		for _, s in ipairs(X.STYLES) do if s.K == Cfg.SfxStyle then return s end end
 		return X.STYLES[2]
 	end
-	function X.File(k, n) return "Wspr/sounds/s1_" .. k .. "_" .. n .. ".ogg" end
+	function X.File(k, n) return "Wspr/sounds/" .. X.IN[n] .. "_" .. k .. "_" .. n .. ".ogg" end
 	-- a pack -> its sounds by name; an error when anything about it isn't right
-	function X.Cut(data)
+	function X.Cut(data, names)
 		local head = type(data) == "string" and string.match(string.sub(data, 1, 2048), "^WSPRSND1 ([^\n]+)\n")
 		if not head then error("the download wasn't a sound pack", 0) end
 		local at, out = #head + 11, {}
@@ -1176,7 +1190,7 @@ do
 			if #part ~= tonumber(size) or string.sub(part, 1, 4) ~= "OggS" then error("the sound pack is damaged", 0) end
 			out[name], at = part, at + #part
 		end
-		for _, n in ipairs(X.NAMES) do if not out[n] then error("the sound pack has no '" .. n .. "'", 0) end end
+		for _, n in ipairs(names) do if not out[n] then error("the sound pack has no '" .. n .. "'", 0) end end
 		return out
 	end
 	-- between two files: the next frame, once this one has had its share
@@ -1187,13 +1201,13 @@ do
 		end
 		if not Live.Alive then error("Wspr was closed", 0) end
 	end
-	function X.Fetch(P)
+	function X.Fetch(P, set)
 		local there = true
-		for _, n in ipairs(X.NAMES) do there = there and isfile(X.File(P.K, n)) end
+		for _, n in ipairs(set.Names) do there = there and isfile(X.File(P.K, n)) end
 		if not there then
-			local parts = X.Cut(game:HttpGet((string.gsub(App.SOURCE, "Wspr%.lua$", "brand/s1_" .. P.K .. ".snd"))))
+			local parts = X.Cut(game:HttpGet((string.gsub(App.SOURCE, "Wspr%.lua$", "brand/" .. set.File .. "_" .. P.K .. ".snd"))), set.Names)
 			if typeof(makefolder) == "function" then pcall(makefolder, "Wspr") pcall(makefolder, "Wspr/sounds") end
-			for _, n in ipairs(X.NAMES) do
+			for _, n in ipairs(set.Names) do
 				writefile(X.File(P.K, n), parts[n])
 				X.Rest()
 			end
@@ -1204,7 +1218,7 @@ do
 			for _, o in ipairs(host:GetChildren()) do if o.Name == "WsprSound" then pcall(function() o:Destroy() end) end end
 			X.Home = U.New("Folder", { Name = "WsprSound", Parent = host })
 		end
-		for _, n in ipairs(X.NAMES) do
+		for _, n in ipairs(set.Names) do
 			local id = App.AssetFn()(X.File(P.K, n))
 			if type(id) ~= "string" or id == "" then error("the executor gave nothing back for a sound file", 0) end
 			P.S[n], P.I[n] = {}, 0
@@ -1217,21 +1231,32 @@ do
 		local k = X.Style().K
 		local P = X.Packs[k]
 		if not P then
-			P = { K = k, Tries = 0, S = {}, I = {} }
+			P = { K = k, Tries = 0, Have = 0, S = {}, I = {} }   -- (Have: how many of its files are there)
 			X.Packs[k] = P
 		end
-		if not Cfg.Sfx or P.On or P.Busy or not again and (P.Off or os.clock() < (P.Next or 0)) then return P end
+		if not Cfg.Sfx or P.Have == #X.SETS or P.Busy or not again and (P.Off or os.clock() < (P.Next or 0)) then return P end
 		if not (App.AssetFn() and typeof(writefile) == "function" and typeof(isfile) == "function") then
 			P.Off, P.Cant = true, true
 			return P
 		end
 		P.Busy, P.Off = true, nil
 		task.spawn(function()
-			local ok, err = pcall(X.Fetch, P)
+			local ok, err = true, nil
+			while ok and P.Have < #X.SETS do
+				ok, err = pcall(X.Fetch, P, X.SETS[P.Have + 1])
+				if not Live.Alive then X.Quit() return end
+				if ok then P.Have += 1 end
+				if ok and P.Have == 1 then   -- what's there can be heard already
+					P.On = true
+					local want = X.Want
+					if want and want.K == P.K and want.Token == X.Token then
+						X.Want = nil
+						want.Go()
+					end
+				end
+			end
 			P.Busy = nil
-			if not Live.Alive then X.Quit() return end
-			if ok then
-				P.On, P.Why, P.Tries = true, nil, 0
+			if P.On then
 				-- did the game load them? Only noted, for the report and the line in Settings
 				task.delay(10, function()
 					local n = 0
@@ -1239,12 +1264,8 @@ do
 					P.Loaded = n
 					X.Paint()
 				end)
-				local want = X.Want
-				if want and want.K == P.K and want.Token == X.Token then
-					X.Want = nil
-					want.Go()
-				end
-			else
+			end
+			if ok then P.Why, P.Tries = nil, 0 else
 				P.Why = tostring(err)
 				P.Tries += 1
 				P.Off = P.Tries % 3 == 0
@@ -1264,6 +1285,7 @@ do
 		if not (P and P.On) then return end
 		if not o.Test and now - (X.Last[name] or -99) < (X.GAP[name] or 0) then return end
 		local list = P.S[name]
+		if not list then return end   -- (the planner's come a little later)
 		P.I[name] = P.I[name] % #list + 1
 		local s = list[P.I[name]]
 		if o.Sharp and not s.IsLoaded then return end   -- (it would come late)
@@ -1299,6 +1321,49 @@ do
 	end
 	function X.Click() X.Play("click") end
 	function X.Flip(on) X.Play(on and "on" or "off") end
+	-- ---------- the planner, on the map picture and in a match ----------
+	function X.Tool(kind) X.Play("tool", { Pitch = X.TOOLS[kind] or 0 }) end   -- a tool in your hand: each has its own note
+	function X.Dot(n) X.Play("dot", { Pitch = X.STEPS[(n - 1) % #X.STEPS + 1] }) end   -- the n-th corner of a shape
+	-- something new is on the map
+	function X.Made(kind)
+		if kind == "pen" then
+			X.StrokeAt = 0
+			X.Play("draw", { Gain = 0.5 })
+		elseif kind == "arrow" or kind == "text" then X.Play(kind)
+		elseif kind == "tower" or kind == "icon" then X.Play("place", { Pitch = kind == "icon" and 5 or 0 })
+		else X.Play("draw") end
+	end
+	-- the pen moved: its sound goes on for as long as it does, rests when it rests, and ends a second later. more: seconds it goes on by itself
+	function X.Stroke(more)
+		if not Cfg.Sfx or not Live.Alive or not more and X.IsOff("pen") then return end
+		X.StrokeAt = os.clock() + (more or 0)
+		if X.Stroking then return end
+		local P = X.Packs[X.Style().K]
+		local s = P and P.On and P.S.pen and P.S.pen[1]
+		if not s then return end
+		X.Stroking = true
+		task.spawn(function()
+			local ok, err = pcall(function()
+				local loud, last = false, os.clock()
+				s.Looped, s.Volume, s.PlaybackSpeed, s.TimePosition = true, 0, 1, math.random() * 1.5   -- (never the same twice)
+				s:Play()
+				X.Played += 1
+				repeat
+					local now = os.clock()
+					local moves = now - X.StrokeAt < 0.12
+					if moves then last = now end
+					if moves ~= loud then
+						loud = moves
+						U.Tween(s, moves and 0.05 or 0.14, { Volume = moves and (X.VOL[Cfg.SfxVol] or X.VOL.Medium) or 0 }, Enum.EasingStyle.Quad)
+					end
+					task.wait(0.05)
+				until os.clock() - last > (X.StrokeAt == 0 and 0.2 or 1) or not Live.Alive or not Cfg.Sfx
+				s:Stop()
+			end)
+			X.Stroking = nil
+			if not ok then X.Bad, X.Why = X.Bad + 1, "pen: " .. tostring(err) end
+		end)
+	end
 	-- it fades out (not when it was started again meanwhile)
 	function X.Fade(name, t)
 		local P, at = X.Packs[X.Style().K], X.Last[name]
@@ -1361,7 +1426,7 @@ do
 	function X.Line()
 		local P = X.Packs[X.Style().K]
 		return string.format("SOUNDS  on=%s  style=%s  volume=%s  pack=%s  loaded=%s/%d  played=%d  moved on=%s  loudness=%s  faults=%d%s%s", tostring(Cfg.Sfx), X.Style().K, tostring(Cfg.SfxVol),
-			not P and "not asked for" or P.On and "there" or P.Busy and "downloading" or P.Cant and "this executor can't" or P.Off and "failed" or "waiting", P and tostring(P.Loaded or "?") or "?", #X.NAMES, X.Played,
+			not P and "not asked for" or P.Have == #X.SETS and "there" or P.On and (P.Off and "there, the planner's failed" or "there, the planner's not yet") or P.Busy and "downloading" or P.Cant and "this executor can't" or P.Off and "failed" or "waiting", P and tostring(P.Loaded or "?") or "?", #X.NAMES, X.Played,
 			X.Went and string.format("%.2fs", X.Went) or "?", X.Loud and string.format("%.0f", X.Loud) or "?", X.Bad, X.Why and ("  last: " .. X.Why) or "", (P and P.Why and ("  why: " .. P.Why) or "") .. (#Cfg.SfxOff > 0 and ("  silent: " .. table.concat(Cfg.SfxOff, ", ")) or ""))
 	end
 	-- ---------- Settings > Sounds ----------
@@ -1382,7 +1447,7 @@ do
 			for _, q in ipairs(list) do
 				task.delay(q[1], function()
 					if X.Token ~= token then return end
-					X.Play(q[2], { Pitch = q[3], From = q[4], Test = true })
+					if q[2] == "pen" then X.Stroke(1) else X.Play(q[2], { Pitch = q[3], From = q[4], Test = true }) end
 					if q[2] == "win" then X.Long = "win" end
 				end)
 			end
@@ -1396,6 +1461,7 @@ do
 		local P = X.Packs[s.K]
 		if not Cfg.Sfx then return "Sounds are off.", T.Sub end
 		if P and P.Cant then return "Your executor can't use sound files, so Wspr stays silent.", T.Warn end
+		if P and P.Off and P.On then return "The planner's sounds couldn't be downloaded. Click " .. s.Name .. " to try again.", T.Warn end
 		if P and P.Off then return s.Name .. " couldn't be downloaded. Click it to try again.", T.Warn end
 		if not (P and P.On) then return "Getting " .. s.Name .. ". That's only needed once.", T.Info end
 		if P.Loaded == 0 and (X.Loud or 0) == 0 then return "Roblox didn't open these sound files, so Wspr stays silent.", T.Warn end
@@ -18979,6 +19045,7 @@ function PL.Back(from, to)
 	PL.Drag, PL.Points = nil, nil
 	local s = table.remove(from)
 	if not s then return end
+	App.SFX.Play(from == PL.Undo and "undo" or "redo")
 	table.insert(to, PL.Snap())
 	PL.Plan.Items, PL.Plan.Mode, PL.Plan.Players, PL.Plan.Text, PL.Plan.World = s.Items, s.Mode, s.Players, s.Text, s.World
 	PL.Last, PL.Sel = PL.Snap(), nil
@@ -19179,6 +19246,7 @@ function PL.Add(it)
 	if PL.Style.Owner > 0 then it.O, it.C = PL.Style.Owner, PL.Plan.Players[PL.Style.Owner].C end
 	table.insert(PL.Plan.Items, it)
 	PL.New1 = it
+	App.SFX.Made(it.K)
 	if PL.Only and it.O and it.O ~= PL.Only then PL.Only = nil end   -- you'd draw something you can't see
 	PL.All = true
 	PL.Commit()
@@ -19196,6 +19264,7 @@ function PL.Remove()
 	if not i then return end
 	PL.EndEdit()
 	table.remove(PL.Plan.Items, i)
+	App.SFX.Play("erase")
 	PL.Sel, PL.All = nil, true
 	PL.Commit()
 	PL.Side()
@@ -19209,6 +19278,7 @@ function PL.Duplicate()
 	if (it.X or it.P[1]) == (from.X or from.P[1]) then PL.MoveTo(it, from, -40, -40) end   -- no room that way
 	table.insert(PL.Plan.Items, it)
 	PL.New1 = it
+	App.SFX.Play("place")
 	PL.Commit()
 	PL.All = true
 	PL.Select(it)
@@ -19268,7 +19338,7 @@ function PL.NewTool(parent, kind, label, cb)
 	end
 	b.MouseEnter:Connect(function() hover = true paint() end)
 	b.MouseLeave:Connect(function() hover = false paint() end)
-	b.MouseButton1Click:Connect(function() App.SFX.Click() U.Safe("plan tool", cb, kind) end)
+	b.MouseButton1Click:Connect(function() App.SFX.Tool(kind) U.Safe("plan tool", cb, kind) end)
 	return t
 end
 -- a line drawn by hand (p: st numbers a point) with only the points it needs, at most `max`. tol: how far off it may be
@@ -19356,7 +19426,10 @@ function PL.Down(input)
 			table.remove(PL.Points) table.remove(PL.Points)
 			if #PL.Points == 0 then PL.Points = nil end
 			PL.Marks = true
-		elseif PL.Tool ~= "select" then PL.SetTool("select")
+			App.SFX.Play("dot", { Pitch = -5 })
+		elseif PL.Tool ~= "select" then
+			App.SFX.Tool("select")
+			PL.SetTool("select")
 		else PL.Drag = pan end
 		return
 	end
@@ -19368,6 +19441,7 @@ function PL.Down(input)
 			end
 		end
 		local it = PL.At(x, y)
+		if it and it ~= PL.Sel then App.SFX.Play("pick") end
 		PL.Select(it)
 		PL.Drag = it and { Kind = "move", It = it, From = PL.Copy(it), X = x, Y = y } or pan
 		return
@@ -19391,7 +19465,7 @@ function PL.Down(input)
 			if not name then App.Flash(kind == "tower" and "Pick a tower on the right first" or "Pick an icon on the right first", T.Warn) return end
 			it = PL.Add({ K = kind, X = x, Y = y, S = st.S[kind], N = name })
 			if not it or more then return end
-		end
+		else App.SFX.Play("pick") end
 		-- selected, and already in your hand: keep the button down to drag it
 		PL.SetTool("select")
 		PL.Select(it)
@@ -19409,12 +19483,14 @@ function PL.Down(input)
 				if (p[i] - x) ^ 2 + (p[i + 1] - y) ^ 2 <= near ^ 2 then
 					table.remove(p, i) table.remove(p, i)
 					PL.Points, PL.Marks = #p > 0 and p or nil, true
+					App.SFX.Play("dot", { Pitch = -5 })
 					return
 				end
 			end
 			if #p >= PL.MAX_POINTS * 2 then App.Flash("That's as many spots as an area can have. Press Enter to finish.", T.Warn) return end
 			table.insert(p, x) table.insert(p, y)
 			PL.Points, PL.Marks = p, true
+			App.SFX.Dot(#p / 2)
 			return
 		end
 		if #p >= 6 and (p[1] - x) ^ 2 + (p[2] - y) ^ 2 <= near ^ 2 then PL.FinishShape() return end
@@ -19422,6 +19498,7 @@ function PL.Down(input)
 		if #p >= PL.MAX_POINTS * 2 then App.Flash("That's as many corners as a shape can have. Click the first one to finish.", T.Warn) return end
 		table.insert(p, x) table.insert(p, y)
 		PL.Points, PL.Marks = p, true
+		App.SFX.Dot(#p / 2)
 	else
 		PL.Drag = { Kind = "draw", X = x, Y = y }
 	end
@@ -19473,6 +19550,7 @@ function PL.Move(input)
 			table.insert(p, x)
 			table.insert(p, y)
 			PL.Live = true
+			App.SFX.Stroke()
 		end
 	elseif d.Kind == "handle" then
 		d.Go = true
@@ -19503,6 +19581,7 @@ function PL.Release()
 		PL.SetTool("select")
 		PL.Select(it)
 	elseif d.Go then
+		App.SFX.Play("drop")
 		PL.One = true
 		PL.Commit()
 		PL.Side()
@@ -19519,10 +19598,15 @@ function PL.Key(input)
 	if ctrl then
 		if k.Name == "Z" then PL.Back(PL.Undo, PL.Redo) elseif k.Name == "Y" then PL.Back(PL.Redo, PL.Undo) elseif k.Name == "D" and not PL.WriteF then PL.Duplicate() end
 	elseif PL.WriteF then return   -- the writing covers the map
-	elseif digit then if PL.RAILS[digit] then PL.PickTool(PL.RAILS[digit]) end
+	elseif digit then
+		if PL.RAILS[digit] then
+			App.SFX.Tool(PL.RAILS[digit])
+			PL.PickTool(PL.RAILS[digit])
+		end
 	elseif k.Name == "Return" or k.Name == "KeypadEnter" then PL.FinishShape()
 	elseif k.Name == "Delete" or k.Name == "Backspace" then PL.Remove()
 	elseif arrows[k.Name] and PL.Sel then
+		App.SFX.Play("drop", { Gain = 0.5 })
 		PL.MoveTo(PL.Sel, PL.Copy(PL.Sel), arrows[k.Name][1], arrows[k.Name][2])
 		PL.One = true
 		PL.Commit()
@@ -19677,6 +19761,7 @@ function PL.SetLevel(path, n)
 	if v[path] >= lock and v[other] >= lock then v[other] = lock - 1 end   -- only one path can go all the way
 	if was and not it.V then it.L = nil end   -- a label that was only the levels turns into them
 	it.V = v[1] + v[2] > 0 and v or nil
+	App.SFX.Level({ Lv = v }, { Path = path }, was or { 0, 0 })
 	PL.One = true
 	PL.Commit()
 	PL.Side(true)
@@ -20120,7 +20205,7 @@ function PL.TowerPage(sc, it, nxt, lab, W)
 				pip.Paint(false, lit)
 				b.MouseEnter:Connect(function() pip.Paint(false, lit and T.AccentHi:Lerp(T.White, 0.4) or T.Accent:Lerp(T.Ink, 0.35)) end)
 				b.MouseLeave:Connect(function() pip.Paint(false, lit) end)
-				b.MouseButton1Click:Connect(function() App.SFX.Click() U.Safe("levels", PL.SetLevel, p, i) end)
+				b.MouseButton1Click:Connect(function() U.Safe("levels", PL.SetLevel, p, i) end)
 			end
 		end
 	end
@@ -20415,6 +20500,7 @@ function PL.Side(keep)
 			if os.clock() - armed > 3 then armed = os.clock() App.Flash("Click Clear it again to take everything off the map picture", T.Warn) return end
 			PL.EndEdit()
 			table.clear(plan.Items)
+			App.SFX.Play("erase")
 			PL.All = true
 			PL.Commit()
 			App.Flash("Cleared. Undo brings it back.", T.Sub)
@@ -21908,6 +21994,7 @@ function W.Add(it)
 	if #W.Plan.World >= W.MAX then W.Say((W.Plan.Guide and "This guide is full (" or "This plan is full (") .. W.MAX .. " drawings in the match). Delete some first.") return end
 	W.Keep()
 	table.insert(W.Plan.World, W.Look(it))
+	App.SFX.Made(it.K)
 	if W.Who and it.O and it.O ~= W.Who then W.Who = nil end
 	W.Changed()
 	return it
@@ -21950,6 +22037,7 @@ function W.Finish()
 end
 function W.Back()
 	if W.Pts then
+		App.SFX.Play("dot", { Pitch = -5 })
 		for _ = 1, 3 do table.remove(W.Pts) end
 		if #W.Pts == 0 then W.Pts = nil end
 		W.Moved = true
@@ -21959,6 +22047,7 @@ function W.Back()
 	W.EndLabel()
 	local was = table.remove(W.Undo)
 	if not was then W.Say("Nothing to undo.") return end
+	App.SFX.Play("undo")
 	W.Plan.World, W.Sel = was, nil
 	for _, it in ipairs(was) do if it.O and not (PL.Team(W.Plan) and W.Plan.Players[it.O]) then it.O = nil end end
 	W.Changed()
@@ -21970,6 +22059,7 @@ function W.Remove()
 	W.LabelEnd = nil
 	W.Keep()
 	table.remove(W.Plan.World, i)
+	App.SFX.Play("erase")
 	W.Sel = nil
 	W.Changed()
 	W.Bar()
@@ -21979,6 +22069,7 @@ function W.Click(x, y)
 	local tool = W.Tool
 	if tool == "select" and not W.Moving then
 		local it = W.At(x, y)
+		if it and it ~= W.Sel then App.SFX.Play("pick") end
 		if it or W.Sel then W.Select(it) end
 		if it then W.Held = { X = x, Y = y, P = W.Spot(x, y) } end   -- keep the button down to drag it
 		return it ~= nil
@@ -21986,7 +22077,7 @@ function W.Click(x, y)
 	local more = S.UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or S.UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
 	if tool == "tower" and not more then
 		local it = W.At(x, y)
-		if it and it.K == "tower" then W.Made(it) return true end   -- that one, not another on top of it
+		if it and it.K == "tower" then App.SFX.Play("pick") W.Made(it) return true end   -- that one, not another on top of it
 	end
 	if tool == "tower" and not W.S.Tower then W.Say("Pick a tower first.") return true end
 	local p = W.Spot(x, y)
@@ -21999,6 +22090,7 @@ function W.Click(x, y)
 			local q = put({}, v3(it.P, i) + p - m)
 			it.P[i], it.P[i + 1], it.P[i + 2] = q[1], q[2], q[3]
 		end
+		App.SFX.Play("drop")
 		W.Moving, W.Grab = false, nil
 		W.Changed()
 		W.Bar()
@@ -22011,6 +22103,7 @@ function W.Click(x, y)
 		if W.Sel then task.defer(function() if W.LabelBox and W.LabelBox.Parent then W.LabelBox:CaptureFocus() end end) end
 	elseif not W.Pts then
 		W.Pts = put({}, p)
+		App.SFX.Dot(1)
 		W.Moved = true
 		W.BarPts()
 	else
@@ -22021,6 +22114,7 @@ function W.Click(x, y)
 				if Vector3.new(q.X - p.X, 0, q.Z - p.Z).Magnitude < 0.5 or (s and (s - Vector2.new(x, y)).Magnitude < 12) then
 					for _ = 1, 3 do table.remove(W.Pts, i) end
 					if #W.Pts == 0 then W.Pts = nil end
+					App.SFX.Play("dot", { Pitch = -5 })
 					W.Moved = true
 					W.BarPts()
 					return true
@@ -22028,6 +22122,7 @@ function W.Click(x, y)
 			end
 			if #W.Pts >= PL.MAX_POINTS * 3 then W.Say("That's as many spots as an area can have. Press Finish.") return true end
 			put(W.Pts, p)
+			App.SFX.Dot(#W.Pts / 3)
 			W.Moved = true
 			W.BarPts()
 			return true
@@ -22040,6 +22135,7 @@ function W.Click(x, y)
 			if #W.Pts >= PL.MAX_POINTS * 3 then W.Say("That's as many corners as a shape can have. Press Finish.") return true end
 			if (v3(W.Pts, #W.Pts - 2) - p).Magnitude < 0.3 then return true end
 			put(W.Pts, p)
+			App.SFX.Dot(#W.Pts / 3)
 			W.Moved = true
 			W.BarPts()
 		elseif flat < 0.5 then W.Say("That's the same spot. Click a little further away.")
@@ -22109,6 +22205,7 @@ W.KINDS = { { "area", "Box", "box" }, { "points", "Points", "points" }, { "circl
 W.AREA = { area = true, points = true, circle = true, shape = true }
 -- something to tell you: on the toolbar's own line, for a few seconds
 function W.Say(text)
+	App.SFX.Flash(T.Warn, text)
 	W.Told = os.clock()
 	if W.Hint and W.Hint.Parent then W.SetHint(text, T.Warn) end
 	local mine = W.Told
@@ -22535,7 +22632,7 @@ function W.Step()
 	if h and h.Pen and (m.X ~= W.MX or m.Y ~= W.MY) and #h.Pen < 1500 then
 		-- as far as you've drawn it (a point every few pixels, and not two on the same spot)
 		local p, q = W.Spot(m.X, m.Y), h.Pen
-		if p and math.abs(m.X - h.X) + math.abs(m.Y - h.Y) >= 5 and (p - v3(q, #q - 2)).Magnitude >= 0.15 then h.X, h.Y = m.X, m.Y put(q, p) end
+		if p and math.abs(m.X - h.X) + math.abs(m.Y - h.Y) >= 5 and (p - v3(q, #q - 2)).Magnitude >= 0.15 then h.X, h.Y = m.X, m.Y put(q, p) App.SFX.Stroke() end
 	end
 	if h and not h.Go and not h.Pen and W.Sel and W.Tool == "select" and math.abs(m.X - h.X) + math.abs(m.Y - h.Y) > 8 then
 		h.Go, W.Moving, W.Grab, W.Moved = true, true, h.P, true
