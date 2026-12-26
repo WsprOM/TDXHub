@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.44.4"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.45.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -105,7 +105,7 @@ local Cfg = {
 	ToggleKey = "RightShift", UnloadKey = "End", TowerPics = true, Tags = true, Glow = true, SpyLog = false, AutoReplace = false, ReUpgrade = true, ReplaceSold = false,
 	WaveSource = false, PlaceFormat = false, SellFormat = false, AutoAbility = false, AbilityOff = {}, StatusHud = true, HudPos = false, MiniHudPos = false,
 	ARSkip = {}, ARMinCash = {}, UQGroups = {}, LoadoutExtra = {}, Pinned = false, WinPos = false, Page = "Overview",
-	Theme = "Runic Violet", Look = 1, Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", Zoomed = false, BigMinimize = false, DevMode = false, UpgradeQueue = true, ChainAbilities = true, LoadAfterTeleport = true,
+	Theme = "Runic Violet", Look = 1, Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", TowerView = "kind", Zoomed = false, BigMinimize = false, DevMode = false, UpgradeQueue = true, ChainAbilities = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false, SkipMaps = {}, SkipHold = false,
 	AutoRepair = false, RepairWarn = true, RepairSkip = {},
 	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideLine = true, GuideAuto = false, GuideAbilities = false, PlanPos = false, GuideKey = "RightBracket",
@@ -727,7 +727,7 @@ U.BTN_ICON = {
 	Done = { "check" }, Save = { "check" }, Close = { "close" }, Cancel = { "close" }, Next = { "next", "after" }, Skip = { "next", "after" }, ["Skip step"] = { "next", "after" },
 	["Show voting"] = { "eye" }, ["Hide voting"] = { "eyeoff" }, ["Draw on the map"] = { "pen" }, ["Show all spots"] = { "eye" }, ["Hide tower spots"] = { "eyeoff" }, ["Picture view"] = { "eye" }, ["Join now"] = { "play" }, ["Go to lobby"] = { "exit" },
 	["Copy code"] = { "copy" }, ["Copy report"] = { "copy" }, ["Copy the plan"] = { "copy" }, ["Copy path"] = { "copy" }, ["Copy hash"] = { "copy" }, ["Copy of this"] = { "copy" }, Duplicate = { "copy" },
-	Rename = { "pen" }, Teach = { "target" }, ["Open Teach"] = { "target" }, ["In match"] = { "target" }, ["Centre the window"] = { "target" }, ["Reset all settings"] = { "undo" },
+	["All towers"] = { "back" }, ["Show them on the map"] = { "eye" }, ["Show it on the map"] = { "eye" }, Rename = { "pen" }, Teach = { "target" }, ["Open Teach"] = { "target" }, ["In match"] = { "target" }, ["Centre the window"] = { "target" }, ["Reset all settings"] = { "undo" },
 	["×"] = { "close", "only" }, ["+"] = { "plus", "only" }, ["–"] = { "min", "only" }, ["-"] = { "min", "only" }, ["•••"] = { "dots", "only" },
 }
 -- a circle spreads from where you pressed
@@ -1033,6 +1033,20 @@ App.Art3 = { Wait = {}, Pre = "r3_", Names = { "stone" }, Kit = "stone", KIT = {
 } }
 -- the big circle behind the pages. On its own, so nothing waits for it
 App.Art4 = { Wait = {}, Pre = "r3_", Names = { "ring", "core" }, KIT = {} }
+-- more small ones, the ring round a tower's picture for where it's shown large, the match board's dial and the end of a match.
+-- A set each, so a missing one never takes another with it
+App.Art5 = { Wait = {}, Pre = "r4_", Names = { "kit" }, KIT = {
+	i_aim = { 0, 0, 60, 60 }, i_grid = { 63, 0, 60, 60 }, i_list = { 126, 0, 60, 60 }, i_heart = { 189, 0, 60, 60 }, i_hammer = { 252, 0, 60, 60 }, i_coin = { 315, 0, 60, 60 },
+	i_clock = { 378, 0, 60, 60 }, i_book = { 441, 0, 60, 60 }, i_door = { 504, 0, 60, 60 }, i_select = { 567, 0, 60, 60 }, i_arrow = { 630, 0, 60, 60 }, i_pen = { 693, 0, 60, 60 },
+	i_text = { 756, 0, 60, 60 }, i_icon = { 819, 0, 60, 60 }, i_trash = { 882, 0, 60, 60 }, i_undo = { 945, 0, 60, 60 }, i_redo = { 0, 63, 60, 60 }, i_eye = { 63, 63, 60, 60 },
+	i_check = { 126, 63, 60, 60 }, i_swords = { 189, 63, 60, 60 }, i_flag = { 252, 63, 60, 60 }, i_cam = { 315, 63, 60, 60 }, i_share = { 378, 63, 60, 60 }, i_plus = { 441, 63, 60, 60 },
+	i_minus = { 504, 63, 60, 60 }, i_note = { 567, 63, 60, 60 }, i_area = { 630, 63, 60, 60 }, i_crowd = { 693, 63, 60, 60 }, i_strong = { 756, 63, 60, 60 }, i_spot = { 819, 63, 60, 60 },
+	gem = { 0, 126, 60, 60 }, gemsel = { 63, 126, 92, 92 }, badge = { 158, 126, 60, 60 }, arrowhead = { 221, 126, 84, 60 }, burst = { 308, 126, 300, 300 }, caret = { 611, 126, 30, 44 },
+	arc = { 644, 126, 80, 80 }, shape_box = { 727, 126, 60, 60 }, shape_circle = { 790, 126, 60, 60 }, shape_free = { 853, 126, 60, 60 }
+} }
+App.Art6 = { Wait = {}, Pre = "r4_", Names = { "seal" }, Kit = "seal", KIT = {
+	bigS = { 0, 0, 500, 500 }, bigL = { 504, 0, 500, 500 }, bigC = { 0, 504, 500, 500 }, bigT = { 504, 504, 500, 500 }
+} }
 function App.Art.Load(A)
 	if A.Left then return end
 	A.Left = #A.Names
@@ -1071,6 +1085,16 @@ App.Art.Load(App.Art)
 App.Art.Load(App.Art2)
 App.Art.Load(App.Art3)
 App.Art.Load(App.Art4)
+App.Art.Load(App.Art5)
+App.Art.Load(App.Art6)
+-- the set a small picture is in
+function App.Art.Of(name)
+	for _, n in ipairs({ "Art2", "Art3", "Art5", "Art6", "Art7", "Art8" }) do
+		local A = App[n]
+		if A and A.KIT[name] then return A end
+	end
+	return App.Art
+end
 -- the ones that stretch: the part that does (from, to), and how big their cut corners are in the picture
 U.CUTS = { cut = { 24, 40, 20 }, line = { 24, 40, 20, Line = true }, hex = { 20, 44, 20, "cut" }, hexline = { 20, 44, 20, "line", Line = true }, edge = { 54, 74, 20, Line = true }, body = { 48, 64, 44 }, win = { 172, 192, 44, Line = true }, glow = { 50, 66, 20, Line = true }, glowhex = { 36, 52, 20, Line = true },
 	sign = { 20, 60, 33, Box = Rect.new(20, 40, 60, 70), Of = App.Art2 }, signline = { 20, 60, 33, Line = true, Box = Rect.new(20, 40, 60, 70), Of = App.Art2 }, bar = { 16, 60, 24, Box = Rect.new(16, 11, 60, 13), Of = App.Art2 } }
@@ -1115,7 +1139,7 @@ function U.Pic(parent, name, props)
 	props.Parent, props.BackgroundTransparency, props.BorderSizePixel = parent, 1, 0
 	props.Size = props.Size or UDim2.fromScale(1, 1)
 	local o = U.New("ImageLabel", props)
-	local A = App.Art2.KIT[name] and App.Art2 or App.Art3.KIT[name] and App.Art3 or App.Art
+	local A = App.Art.Of(name)
 	local function set(n)
 		local k = A.KIT[n]
 		if k then o.ImageRectOffset, o.ImageRectSize = Vector2.new(k[1], k[2]), Vector2.new(k[3], k[4]) end
@@ -1123,6 +1147,40 @@ function U.Pic(parent, name, props)
 	set(name)
 	App.Art.Need(function() o.Image = A[A.Kit or "kit"] end, A)
 	return o, set
+end
+-- a round picture that shows as far as something is (0 to 1), from the top and clockwise: a half for the first 180 degrees and
+-- one for the rest. Returns { F, Set(how far, seconds), Color(c) }
+function U.Dial(parent, name, props)
+	props.Parent = parent
+	local d = { F = U.Frame(props), G = {}, P = {} }
+	for i = 1, 2 do
+		local half = U.Frame({ Parent = d.F, Name = "Half", ClipsDescendants = true, Position = UDim2.fromScale(i == 1 and 0.5 or 0, 0), Size = UDim2.fromScale(0.5, 1) })
+		d.P[i] = U.Pic(half, name, { Name = "Lit", Position = UDim2.fromScale(i == 1 and -1 or 0, 0), Size = UDim2.fromScale(2, 1) })
+		d.G[i] = U.New("UIGradient", { Parent = d.P[i], Rotation = i == 1 and 0 or 180, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.499, 0), NumberSequenceKeypoint.new(0.501, 1), NumberSequenceKeypoint.new(1, 1) }) })
+	end
+	function d.Set(frac, t)
+		local a = math.floor(math.clamp(frac, 0, 1) * 360 + 0.5)
+		if d.At == a then return end
+		d.At = a
+		U.Tween(d.G[1], t or 0.45, { Rotation = math.min(a, 180) }, Enum.EasingStyle.Quad)
+		U.Tween(d.G[2], t or 0.45, { Rotation = math.max(a, 180) }, Enum.EasingStyle.Quad)
+	end
+	function d.Color(c)
+		if d.C == c then return end
+		d.C = c
+		d.P[1].ImageColor3, d.P[2].ImageColor3 = c, c
+	end
+	return d
+end
+-- a ring of light with eight blades that bursts open and is gone
+function U.Burst(parent, at, size, col, z)
+	if Cfg.Motion == false or not App.Art5.On then return end
+	local o = U.Pic(parent, "burst", { Name = "Burst", AnchorPoint = Vector2.new(0.5, 0.5), Position = at, Size = UDim2.fromOffset(math.floor(size * 0.3), math.floor(size * 0.3)), ImageColor3 = col:Lerp(T.White, 0.35), ImageTransparency = 0.05, ZIndex = z or 6 })
+	o:SetAttribute("WsprFixed", true)
+	U.Tween(o, 0.75, { Size = UDim2.fromOffset(size, size) })
+	U.Tween(o, 0.75, { ImageTransparency = 1 }, Enum.EasingStyle.Quad)
+	task.delay(0.8, function() pcall(function() o:Destroy() end) end)
+	return o
 end
 -- a small round dot becomes a diamond. Its colour stays the dot's own BackgroundColor3
 function U.Gem(f, k)
@@ -10823,6 +10881,7 @@ if workspace.CurrentCamera then On(workspace.CurrentCamera:GetPropertyChangedSig
 --// ----------------------------------------------------------
 App.DUST = { Calm = { N = { 5, 4, 3 }, V = { 5, 8, 12 } }, Lively = { N = { 8, 7, 5 }, V = { 12, 20, 30 } } }
 App.DustF = U.Frame({ Parent = App.Content, Name = "Dust", Position = UDim2.fromOffset(0, 14), Size = UDim2.new(1, -14, 1, -28), ClipsDescendants = true, ZIndex = 0 })
+App.PageStep = {}   -- what moves on a page: page -> function(seconds), about 30 times a second while you look at it
 App.Back = { At = 0, Slow = 0 }   -- what moves behind the pages: the dots and the rune circle
 App.DustF:SetAttribute("WsprFixed", true)
 -- cards are a little see-through while it moves, so it shows behind them
@@ -10866,7 +10925,7 @@ end
 On(S.RunService.Heartbeat, function(dt)
 	local d = App.Back
 	-- only while you can see it
-	if not (App.Dust or App.Rune) or App.Minimized or not App.Root.Enabled or not App.Holder.Visible then return end
+	if not (App.Dust or App.Rune or App.PageStep[Cfg.Page]) or App.Minimized or not App.Root.Enabled or not App.Holder.Visible then return end
 	-- the game itself is slow: it stands still until that's better
 	d.Slow = math.clamp(d.Slow + (dt > 0.036 and 1 or -1), 0, 60)
 	if d.Slow > 20 then return end
@@ -10875,7 +10934,10 @@ On(S.RunService.Heartbeat, function(dt)
 	local t = math.min(d.At, 0.1)
 	d.At = 0
 	App.DustStep(t)
-	if Cfg.Motion ~= false then App.RuneStep(t) end
+	if Cfg.Motion == false then return end
+	App.RuneStep(t)
+	local step = App.PageStep[Cfg.Page]
+	if step and Live.Booted then U.Safe("moving page", step, t) end
 end)
 App.DustBuild()
 
@@ -12105,14 +12167,16 @@ end
 --// PAGE: TOWERS  (table + inspector)
 --// ==========================================================
 App.PT = App.NewPage("Towers", "My towers", "")
-App.SetSort = U.Segmented(App.PT.Tools, { "Hash", "Name", "Level", "Stats" }, Cfg.Sort, function(v) Cfg.Sort = v Store.Save() Reg.Dirty = true end, 236, 1)
-App.Search = U.Field(App.PT.Tools, "Search name or #hash", 180, 2)
+App.ListArea = U.Frame({ Parent = App.PT.Body, Size = UDim2.fromScale(1, 1) })
+App.SetSort, App.SortSeg = U.Segmented(App.ListArea, { "Hash", "Name", "Level", "Stats" }, Cfg.Sort, function(v) Cfg.Sort = v Store.Save() Reg.Dirty = true end, 236, 1)
+App.SortSeg.AnchorPoint, App.SortSeg.Position = Vector2.new(1, 0), UDim2.new(1, -22, 0, 10)
+App.Search = U.Field(App.ListArea, "Search name or #hash", 210, 2)
+App.Search.Position = UDim2.fromOffset(22, 10)
 App.Search:GetPropertyChangedSignal("Text"):Connect(function()
 	App.Query = string.lower(App.Search.Text)
 	Reg.Dirty = true
 end)
-App.ListArea = U.Frame({ Parent = App.PT.Body, Size = UDim2.fromScale(1, 1) })
-App.Header = U.Frame({ Parent = App.ListArea, Position = UDim2.fromOffset(0, 8), Size = UDim2.new(1, 0, 0, 24) })
+App.Header = U.Frame({ Parent = App.ListArea, Position = UDim2.fromOffset(0, 46), Size = UDim2.new(1, 0, 0, 24) })
 function App.Cell(parent, text, props)
 	props = props or {}
 	props.Parent = parent
@@ -12127,11 +12191,11 @@ App.HeadCells = {}
 for k, label in pairs({ Hash = "TOWER", Name = "", Level = "LEVEL", Health = "HEALTH", Src = "STATS", Act = "" }) do
 	App.HeadCells[k] = App.Cell(App.Header, label, { Font = T.Bold, TextSize = 11, TextColor3 = T.Muted })
 end
-U.Line(App.ListArea, false, { Position = UDim2.fromOffset(16, 34), Size = UDim2.new(1, -32, 0, 1) })
-App.Rows.List = U.Scroll(App.ListArea, { Position = UDim2.fromOffset(0, 36), Size = UDim2.new(1, 0, 1, -36) })
+U.Line(App.ListArea, false, { Position = UDim2.fromOffset(16, 72), Size = UDim2.new(1, -32, 0, 1) })
+App.Rows.List = U.Scroll(App.ListArea, { Position = UDim2.fromOffset(0, 74), Size = UDim2.new(1, 0, 1, -74) })
 U.List(Enum.FillDirection.Vertical, 2, Enum.HorizontalAlignment.Center).Parent = App.Rows.List
 U.Pad(6, 0, 10, 0).Parent = App.Rows.List
-App.EmptyBox, App.EmptyTitle, App.EmptyBody = U.Empty(App.ListArea, "No towers yet", "Place a tower - Wspr reads the game's own tower list.", nil, 110)
+App.EmptyBox, App.EmptyTitle, App.EmptyBody = U.Empty(App.PT.Body, "No towers yet", "Place a tower - Wspr reads the game's own tower list.", nil, 110)
 App.EmptyBox.AnchorPoint = Vector2.new(0.5, 0.5)
 App.EmptyBox.Position = UDim2.fromScale(0.5, 0.45)
 App.EmptyBox.Size = UDim2.new(1, -60, 0, 110)
@@ -12266,6 +12330,9 @@ function App.SetSplit(open)
 	local was = App.InspPane.Visible
 	App.InspPane.Visible = open
 	App.ListArea.Size = open and UDim2.new(1, -App.INSP, 1, 0) or UDim2.fromScale(1, 1)
+	App.TC.F.Size = App.ListArea.Size
+	App.Search.Size = UDim2.fromOffset(open and 122 or 210, 30)
+	App.Search.PlaceholderText = open and "Search" or "Search name or #hash"
 	App.PlaceCols(App.HeadCells, open)
 	if open and not was then
 		App.InspPane.Position = UDim2.new(1, 40, 0, 0)
@@ -12515,6 +12582,791 @@ function App.TrackFolder(m)
 	App.Flash("Now tracking the folder \"" .. c.Name .. "\"", T.Good)
 	Reg.Dirty = true
 end
+
+--// ----------------------------------------------------------
+--// TOWER CARDS  (My towers by kind: a card for every kind you placed, a click opens it and shows each single one)
+--// ----------------------------------------------------------
+App.TC = { Cards = {}, Rank = {}, Ranks = 0, Note = {}, Hp = {}, Lv = {}, Dead = {}, CARD = 218, HERO = 452 }
+do
+	local TC = App.TC
+	TC.F = U.Frame({ Parent = App.PT.Body, Name = "Cards", Size = UDim2.fromScale(1, 1), Visible = false })
+	TC.Scroll = U.Scroll(TC.F)
+	U.Pad(10, 22, 14, 22).Parent = TC.Scroll
+	TC.Box = U.Frame({ Parent = TC.Scroll, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
+	TC.Grid = U.New("UIGridLayout", { Parent = TC.Box, CellSize = UDim2.new(0.333, -7, 0, TC.CARD), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder })
+	TC.Full = U.Scroll(TC.F, { Visible = false })
+	U.Pad(10, 22, 14, 22).Parent = TC.Full
+	-- at the page's top: by kind or one by one, and the way back from an opened card
+	TC.Back = U.Button(App.PT.Tools, "All towers", nil, function() App.TC.Close() end, 112, 1)
+	TC.Back.Visible = false
+	TC.SetView, TC.Seg = U.Segmented(App.PT.Tools, { "By kind", "One by one" }, Cfg.TowerView == "list" and "One by one" or "By kind", function(v)
+		Cfg.TowerView = v == "One by one" and "list" or "kind"
+		Store.Save()
+		App.TC.Open = nil
+		App.TC.Place()
+		Reg.Dirty = true
+		if Live.Booted then pcall(App.Sync) end
+	end, 226, 2)
+	for text, icon in pairs({ ["By kind"] = "i_grid", ["One by one"] = "i_list" }) do
+		for _, b in ipairs(TC.Seg:FindFirstChild("In"):GetChildren()) do
+			if b:IsA("TextButton") and b.Text == text then
+				U.New("UIPadding", { Parent = b, PaddingLeft = UDim.new(0, 18) })
+				local o = U.Pic(b, icon, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, -math.floor(U.TextWidth(text, 12, T.Bold) / 2) - 12, 0.5, 0), Size = UDim2.fromOffset(17, 17), ZIndex = 3, ImageColor3 = b.TextColor3 })
+				b:GetPropertyChangedSignal("TextColor3"):Connect(function() o.ImageColor3 = b.TextColor3 end)
+			end
+		end
+	end
+end
+-- which of the two views is there, and what's at the page's top
+function App.TC.Place()
+	local TC = App.TC
+	local kind = Cfg.TowerView ~= "list"
+	TC.F.Visible, App.ListArea.Visible = kind, not kind
+	TC.Scroll.Visible, TC.Full.Visible = TC.Open == nil, TC.Open ~= nil
+	TC.Back.Visible = kind and TC.Open ~= nil
+	TC.Seg.Visible = not TC.Back.Visible
+	App.FitSub(App.PT)
+end
+-- a text that gets smaller letters before anything is cut off
+function App.TC.Fit(o, text, z, room, font, low)
+	while z > (low or 9) and U.TextWidth(text, z, font or T.Font) > room do z -= 1 end
+	if o.Text ~= text then o.Text = text end
+	if o.TextSize ~= z then o.TextSize = z end
+end
+function App.TC.Levels(lv) return lv and table.concat(lv, "-") or nil end
+-- a small eight-sided sign. Returns it and paint(lit, colour); .Arc(how far, 0 to 1) draws a ring round it while something
+-- gets ready again
+function App.TC.Sign(parent, icon, size, props)
+	local mid = Vector2.new(0.5, 0.5)
+	props.Parent, props.Size = parent, UDim2.fromOffset(size, size)
+	local f = U.Frame(props)
+	local back = U.Pic(f, "oct", { ZIndex = 1 })
+	U.New("UIGradient", { Parent = back, Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(120, 120, 134)) })
+	local line = U.Pic(f, "octm", { ZIndex = 2 })
+	local rune = U.Pic(f, icon, { AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.78, 0.78), ZIndex = 3 })
+	local s, dial, is, plain = { F = f }, nil, nil, nil
+	function s.Paint(on, col)
+		col = col or T.Accent
+		-- no pictures here: a letter on a tile
+		if not App.Art.On then
+			if not plain then U.Round(f, math.floor(size / 4)) end
+			plain = plain or U.Text({ Parent = f, Name = "Plain", Text = ({ i_replace = "R", i_match = "U", i_aim = "T", i_abilities = "A", i_eye = "?" })[icon] or "+", Font = T.Bold, TextSize = math.floor(size * 0.46), TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 3 })
+			f.BackgroundColor3, f.BackgroundTransparency, plain.TextColor3 = on and T.Raised:Lerp(col, 0.42) or T.Raised, on and 0 or 0.45, on and T.White or T.Muted
+			return
+		elseif plain then
+			plain:Destroy()
+			plain, f.BackgroundTransparency = nil, 1
+		end
+		local look = tostring(on) .. T.Hex(col) .. T.Hex(T.Raised)
+		if is == look then return end
+		is = look
+		back.ImageColor3, back.ImageTransparency = on and T.Raised:Lerp(col, 0.42) or T.Raised, on and 0 or 0.45
+		line.ImageColor3, line.ImageTransparency = on and col:Lerp(T.White, 0.15) or T.Sub, on and 0 or 0.62
+		rune.ImageColor3, rune.ImageTransparency = on and T.White or T.Sub, on and 0 or 0.4
+	end
+	function s.Arc(frac)
+		if frac == nil or frac >= 1 then
+			if dial then dial.F.Visible = false end
+			return
+		end
+		if not dial then dial = U.Dial(f, "arc", { AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1.42, 1.42), ZIndex = 4 }) end
+		dial.F.Visible = true
+		dial.Color(T.AccentHi)
+		dial.Set(frac)
+	end
+	return s
+end
+-- the two upgrade paths beside each other: lit as far as all of them are, darker as far as only some are
+function App.TC.Marks(parent, x, y, w, z)
+	local m = { F = U.Frame({ Parent = parent, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, 12), ZIndex = z }), P = {} }
+	for p = 1, 2 do
+		local at = (p - 1) * (w / 2 + 4)
+		local g = { Say = U.Text({ Parent = m.F, Text = p == 1 and "I" or "II", Font = T.Font, TextSize = 10, TextColor3 = T.Muted, Position = UDim2.fromOffset(at, 0), Size = UDim2.fromOffset(12, 12), TextTruncate = Enum.TextTruncate.None }), X = at + 13, W = w / 2 - 17, Pips = {} }
+		m.P[p] = g
+	end
+	function m.Set(name, lo, hi)
+		local max = (GD.Rules(name) or {}).Max or { 5, 5 }
+		local look = table.concat({ table.concat(max, ","), table.concat(lo or {}, ","), table.concat(hi or {}, ","), T.Hex(T.AccentHi), T.Hex(T.Accent) }, "|")
+		if m.Look == look then return end
+		m.Look = look
+		for p = 1, 2 do
+			local g, n = m.P[p], math.min(9, math.max(max[p] or 0, (hi or {})[p] or 0))
+			g.Say.Visible = n > 0
+			local step = n > 0 and math.min(15, g.W / n) or 15
+			for i = 1, math.max(n, #g.Pips) do
+				local pip = g.Pips[i]
+				if not pip and i <= n then
+					pip = GD.NewPip(m.F)
+					g.Pips[i] = pip
+				end
+				if pip then
+					pip.F.Visible = i <= n
+					pip.F.Position, pip.F.Size = UDim2.fromOffset(math.floor(g.X + (i - 1) * step + 0.5), 2), UDim2.fromOffset(math.floor(step - 2), 7)
+					pip.Paint(false, i <= ((lo or {})[p] or 0) and T.AccentHi or i <= ((hi or {})[p] or 0) and T.Accent:Lerp(T.Ink, 0.45) or nil)
+				end
+			end
+		end
+	end
+	return m
+end
+-- the ring with the picture, in a colour (it's only made again when that changes)
+function App.TC.Ring(parent, name, R, props)
+	local r = { G = GD.NewRing(parent, R, props), Turn = 0, V = 14, Name = name }
+	r.F = r.G.F
+	function r.Paint(col, frac)
+		if r.Col ~= col then
+			r.Col = col
+			if r.Pic then r.Pic:Destroy() end
+			r.Pic = GD.Tile(r.G.Pic, { Tower = name }, col, r.G.Side)
+			GD.PaintRing(r.G, col)
+		end
+		GD.FillRing(r.G, frac or 0)
+	end
+	return r
+end
+-- what Wspr does with this kind of tower
+function App.TC.Does(x, groups)
+	local d = { Replace = Cfg.AutoReplace and AR.Allowed(x.Name), Abs = {} }
+	for _, g in ipairs(UQ.TypeGroups(x.Name)) do
+		local any
+		for _, n in ipairs(g.G and type(g.G.Target) == "table" and g.G.Target or {}) do any = any or n > 0 end
+		if any then
+			if not d.Goal or (g.G.On and not d.Goal.G.On) then d.Goal = g end
+			d.Goals = (d.Goals or 0) + 1
+		end
+	end
+	d.Up = Cfg.UpgradeQueue and d.Goal ~= nil and d.Goal.G.On == true
+	local p = AB.TG.Picks()[x.K]
+	d.Pick = p and p.To and SR.Spaced(p.To) or nil
+	d.Aim = Cfg.AimAuto and d.Pick ~= nil
+	for _, g in ipairs(groups) do
+		if AR.Key(g.Tower) == x.K and g.Kind ~= "passive" then
+			table.insert(d.Abs, g)
+			if Cfg.AutoAbility and App.ABUses(g) and not d.Uses then
+				d.Uses = g
+				local aim = AB.SPOT[g.Kind] and AB.SpotRule(g.Key).Aim
+				for _, s in ipairs(AB.SPOTS) do if s[1] == aim then d.Spot = aim == "crowd" and "Crowd" or s[2] end end
+				-- how far along the next one is
+				local full, soon, ready = AB.FullCooldown(g), math.huge, false
+				for _, ab in ipairs(g.Items) do
+					soon = math.min(soon, AB.Cooldown(ab))
+				end
+				ready = soon <= 0
+				d.Cool = (not ready and full > 0) and math.clamp(1 - soon / full, 0, 1) or nil
+			end
+		end
+	end
+	return d
+end
+-- your towers by kind, in the order you placed them, and what happened to them since the last look
+function App.TC.Kinds()
+	local TC, by, out, now = App.TC, {}, {}, os.clock()
+	local going = now - (TC.At or -9) < 2.5   -- (after a break everything would look new)
+	TC.At = now
+	local function of(name)
+		local k = AR.Key(name)
+		local x = by[k]
+		if not x then
+			if not TC.Rank[k] then TC.Ranks += 1 TC.Rank[k] = TC.Ranks end
+			x = { K = k, Name = name, List = {}, Dead = {}, Sum = 0, Read = 0, Hurt = 0, Low = 1, Same = true }
+			by[k] = x
+			table.insert(out, x)
+		end
+		return x
+	end
+	local hp, lvs = {}, {}
+	for _, e in ipairs(Reg.List) do
+		if e.Mine and not e.Blocked and e.Name then
+			local x, h = of(e.Name), tostring(e.Hash or e.M)
+			local lv = AR.ParseLevel(e.Level)
+			local row = { E = e, Lv = lv, H = h }
+			table.insert(x.List, row)
+			local ok, v, max = pcall(Hash.Health, e.Obj, e.M)
+			if ok and v and max and max > 0 then
+				local f, was = math.clamp(v / max, 0, 1), TC.Hp[h]
+				row.Hp = f
+				x.Sum += f
+				x.Read += 1
+				x.Low = math.min(x.Low, f)
+				hp[h] = { F = f, Hit = was and ((going and f < was.F - 0.001) and now or was.Hit) or nil }
+				if hp[h].Hit and now - hp[h].Hit < 4 then x.Hurt += 1 row.Hit = true end
+			end
+			if lv then
+				x.Hi, x.Lo = AR.MaxLevels(x.Hi, lv), x.Lo or table.clone(lv)
+				for p = 1, #lv do
+					if x.Lo[p] ~= lv[p] then x.Same = false end
+					x.Lo[p] = math.min(x.Lo[p] or 0, lv[p])
+				end
+			end
+			local sum = 0
+			for _, n in ipairs(lv or {}) do sum += n end
+			lvs[h] = sum
+			if going and TC.Lv[h] == nil then x.New = (x.New or 0) + 1 row.New = true
+			elseif going and sum > TC.Lv[h] then x.Up, row.Up = lv, true end
+			-- the best one so far is what the card's tag says
+			if lv and (not x.Best or sum > x.BestN) then x.Best, x.BestN = lv, sum end
+		end
+	end
+	TC.Hp, TC.Lv = hp, lvs
+	for _, q in ipairs(AR.Queue) do if not q.Cancelled then table.insert(of(q.Name).Dead, q) end end
+	for job in pairs(AR.UpJobs) do
+		local x = job.Name and by[AR.Key(job.Name)]
+		if x then x.Job = job end
+	end
+	for _, x in ipairs(out) do
+		if going and x.New and (TC.Dead[x.K] or 0) > #x.Dead then
+			TC.Note[x.K] = { Text = "Back on its spot", Col = T.Good, Until = now + 6 }
+		elseif x.Up then
+			TC.Note[x.K] = { Text = "Upgraded to " .. TC.Levels(x.Up), Col = T.AccentHi, Until = now + 5 }
+		end
+		table.sort(x.List, function(a, b)
+			local m, n = tonumber(a.H), tonumber(b.H)
+			if m and n and m ~= n then return m < n end
+			return a.H < b.H
+		end)
+	end
+	TC.Dead = {}
+	for _, x in ipairs(out) do TC.Dead[x.K] = #x.Dead end
+	table.sort(out, function(a, b) return TC.Rank[a.K] < TC.Rank[b.K] end)
+	return out, by
+end
+-- a tower that's on its way back: in words, and how much of its money is there (nil: it isn't waiting for money)
+function App.TC.Comeback(q)
+	if q.Air then return "Placing it again", nil end
+	local cost, have = AR.CostOf(q.PlaceName), App.Data and App.Data.Cash
+	if cost and have and string.find(tostring(q.Why), "cash", 1, true) then return "Coming back  ·  $" .. U.Short(have) .. " of $" .. U.Short(cost), math.clamp(have / math.max(1, cost), 0, 1) end
+	return "Coming back", nil
+end
+-- the line under a kind's name, its colour, the ring's colour and how full the ring is
+function App.TC.State(x)
+	local n, now = #x.List, os.clock()
+	local full = x.Read > 0 and x.Sum / x.Read or 1
+	if #x.Dead > 0 then
+		local text, frac = App.TC.Comeback(x.Dead[1])
+		if #x.Dead > 1 then text = #x.Dead .. " are coming back" end
+		return text, T.Warn, T.Warn, frac or 0
+	end
+	local note = App.TC.Note[x.K]
+	if note and now < note.Until then return note.Text, note.Col, T.Accent, full end
+	if x.Hurt > 0 then return n == 1 and "Under fire" or (x.Hurt == 1 and "One is under fire" or x.Hurt .. " are under fire"), T.Warn, x.Low < 0.35 and T.Bad or T.Warn, full end
+	if x.Job then return x.Job.Why == "upgrading" and "Getting its old level back" or "Waiting to upgrade again", T.Sub, T.Accent, full end
+	if x.Read > 0 and x.Low < 0.995 then return (n == 1 and "" or "One is at ") .. math.max(1, math.floor(x.Low * 100)) .. "%" .. (n == 1 and " health" or " health"), x.Low < 0.35 and T.Bad or T.Sub, x.Low < 0.35 and T.Bad or T.Accent, full end
+	return n == 1 and "Healthy" or "All healthy", T.Sub, T.Accent, full
+end
+-- the word at a card's bottom right: what it goes for, or what it did
+function App.TC.Big(n)
+	return n >= 1e8 and math.floor(n / 1e6 + 0.5) .. "M" or n >= 1e6 and string.format("%.1fM", n / 1e6) or n >= 1e5 and math.floor(n / 1e3 + 0.5) .. "k" or U.Short(n)
+end
+function App.TC.Word(x, d)
+	if d.Aim then return d.Pick end
+	if d.Spot then return d.Spot end
+	local c, h, dmg = 0, 0, 0
+	for _, r in ipairs(x.List) do
+		c += AB.Num(r.E.Obj, "CashEarned") or 0
+		h += AB.Num(r.E.Obj, "HealingDealt") or 0
+		dmg += AB.Num(r.E.Obj, "DamageDealt") or 0
+	end
+	if c > 0 then return "$" .. App.TC.Big(c) end
+	if h > 0 then return App.TC.Big(h) .. " healed" end
+	if dmg > 0 then return App.TC.Big(dmg) .. " dmg" end
+	return ""
+end
+-- a card lights up under the mouse: its edge, two stars at its corners, and a light that runs over it once
+function App.TC.Hover(c, b, f, cut)
+	local stars, shine, gl
+	local glow = U.Glow(f, function() return T.Accent end, 9, 0.62, function() return App.TC.Hot == c end)
+	local function lit(on)
+		U.Edges[f](on or c.On == true)
+		glow(true)
+		if on and not stars then
+			stars = {}
+			for i = 0, 1 do
+				stars[i + 1] = U.Pic(f, "thorn", { Name = "Corner", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(i, i == 0 and cut / 2 or -cut / 2, i, i == 0 and cut / 2 or -cut / 2), Size = UDim2.fromOffset(12, 12), Rotation = -45, ImageTransparency = 1, ZIndex = 9 })
+			end
+		end
+		local show = on and App.TC.Seen(f)   -- (turned pictures aren't cut off at a list's edge)
+		for _, s in ipairs(stars or {}) do U.Tween(s, 0.22, { ImageTransparency = show and 0 or 1, Size = UDim2.fromOffset(show and 32 or 12, show and 32 or 12) }) end
+		if on and Cfg.Motion ~= false and App.Art.On then
+			if not shine then
+				shine = U.Skin(f, "cut", cut, { Name = "Shine", ZIndex = 7, ImageTransparency = 0.86 })
+				gl = U.New("UIGradient", { Parent = shine, Rotation = 24, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.38, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(0.62, 1), NumberSequenceKeypoint.new(1, 1) }) })
+			end
+			shine.Visible, gl.Offset = true, Vector2.new(-1, 0)
+			U.Tween(gl, 0.72, { Offset = Vector2.new(1, 0) }, Enum.EasingStyle.Quad)
+			task.delay(0.74, function() if shine.Parent then shine.Visible = false end end)
+		end
+	end
+	b.MouseEnter:Connect(function() App.TC.Hot = c lit(true) end)
+	b.MouseLeave:Connect(function() if App.TC.Hot == c then App.TC.Hot = nil end lit(false) end)
+	c.Light = function() lit(App.TC.Hot == c) end
+end
+-- is it whole on screen, or cut off by the list's edge
+function App.TC.Seen(o)
+	local TC = App.TC
+	local sc = TC.Open and TC.Full or TC.Scroll
+	local y, top = o.AbsolutePosition.Y, sc.AbsolutePosition.Y
+	return y >= top - 1 and y + o.AbsoluteSize.Y <= top + sc.AbsoluteSize.Y + 1
+end
+-- which rings may turn: looked at when the page is filled and when you scroll, not for every step
+function App.TC.Look()
+	local TC = App.TC
+	local function at(c)
+		c.In = App.TC.Seen(c.Ring.F)
+		if not c.In then c.Ring.G.Stars.Rotation = 0 end
+	end
+	if TC.Open then
+		if TC.O then
+			for _, c in ipairs(TC.O.Cards) do at(c) end
+			TC.O.In = TC.O.Hero ~= nil and TC.Seen(TC.O.Ring.F)
+			if TC.O.Hero and not TC.O.In then TC.O.Ring.G.Stars.Rotation = 0 end
+		end
+	else for _, c in pairs(TC.Cards) do at(c) end end
+end
+App.TC.Scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function() App.TC.Look() end)
+App.TC.Full:GetPropertyChangedSignal("CanvasPosition"):Connect(function() App.TC.Look() end)
+-- big and faint behind a card's ring
+function App.TC.Circle(f, x, y, R)
+	local clip = U.Frame({ Parent = f, Name = "Clip", ClipsDescendants = true, Position = UDim2.fromOffset(1, 1), Size = UDim2.new(1, -2, 1, -2) })
+	local o = U.New("ImageLabel", { Parent = clip, Name = "Circle", BackgroundTransparency = 1, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(x - 1, y - 1), Size = UDim2.fromOffset(math.floor(R * 2.57), math.floor(R * 2.57)),
+		ImageColor3 = T.AccentHi:Lerp(T.White, 0.35), ImageTransparency = 0.88 })
+	App.Art.Need(function() o.Image = App.Art4.ring end, App.Art4)
+	return o
+end
+function App.TC.Line(f, x, y, w)
+	U.Frame({ Parent = f, BackgroundColor3 = T.Sub, BackgroundTransparency = 0.8, Position = UDim2.fromOffset(x, y), Size = UDim2.new(1, w, 0, 1), ZIndex = 2 })
+	U.Pic(f, "dia", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, x + w, 0, y), Size = UDim2.fromOffset(7, 7), ImageColor3 = T.Accent, ZIndex = 2 })
+end
+function App.TC.New(x)
+	local TC = App.TC
+	local f = U.Card(TC.Box, 1, { AutomaticSize = Enum.AutomaticSize.None })
+	f.Name = "Kind"
+	f:SetAttribute("WsprFind", x.Name)
+	local c = { K = x.K, F = f }
+	TC.Cards[x.K] = c
+	TC.Circle(f, 57, 58, 112)
+	c.Ring = TC.Ring(f, x.Name, 37, { Position = UDim2.fromOffset(57, 58), ZIndex = 3 })
+	c.Count = U.Text({ Parent = f, Text = "", Font = T.Bold, TextSize = 25, TextColor3 = T.White, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.new(1, -106, 0, 17), Size = UDim2.fromOffset(90, 28), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+	c.Badge = GD.NewBadge(f, 3)
+	c.Title = U.Titled(U.Text({ Parent = f, Text = x.Name, Font = T.Bold, TextSize = 19, TextColor3 = T.Text, Position = UDim2.fromOffset(16, 104), Size = UDim2.new(1, -32, 0, 22), ZIndex = 3, TextTruncate = Enum.TextTruncate.None }))
+	c.State = U.Text({ Parent = f, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(16, 127), Size = UDim2.new(1, -32, 0, 16), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+	c.Marks = TC.Marks(f, 16, 150, 184, 3)
+	TC.Line(f, 16, 171, -32)
+	c.Signs = {}
+	for i, n in ipairs({ "i_replace", "i_match", "i_aim", "i_abilities" }) do c.Signs[i] = TC.Sign(f, n, 23, { Position = UDim2.fromOffset(16 + (i - 1) * 29, 181), ZIndex = 3 }) end
+	c.Word = U.Text({ Parent = f, Text = "", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.fromOffset(130, 184), Size = UDim2.new(1, -146, 0, 17), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+	local go = U.New("TextButton", { Parent = f, Name = "Go", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 8 })
+	go.MouseButton1Click:Connect(function() App.TC.Show(x.K) end)
+	TC.Hover(c, go, f, 10)
+	-- they light up one after the other when the page fills
+	if Cfg.Motion ~= false then
+		U.Edges[f](true)
+		task.delay(0.3, function() if f.Parent then c.Light() end end)
+	end
+	return c
+end
+function App.TC.PaintCard(c, x, d, w)
+	local TC = App.TC
+	local n = #x.List
+	local count = n > 0 and ("×" .. n) or "0"
+	if c.Count.Text ~= count then
+		c.Count.Text = count
+		if c.Said then c.Count.TextSize = 33 U.Tween(c.Count, 0.4, { TextSize = 25 }, Enum.EasingStyle.Back) end
+	end
+	local tag = TC.Levels(x.Best)
+	c.Badge.Visible = tag ~= nil
+	if tag and (c.Tag ~= tag or c.TagCol ~= T.Accent) then
+		local bw = math.ceil(U.TextWidth(tag, 13, T.Bold)) + 24
+		c.Badge.Text, c.Badge.BackgroundColor3, c.Badge.TextColor3 = tag, T.Accent, GD.Ink(T.Accent)
+		c.Badge.Position, c.Badge.Size = UDim2.new(1, -15 - bw, 0, 52), UDim2.fromOffset(bw, 21)
+		c.Tag, c.TagCol = tag, T.Accent
+	end
+	local text, col, ring, frac = TC.State(x)
+	TC.Fit(c.Title, x.Name, 19, w - 32, T.Font, 12)
+	TC.Fit(c.State, text, 12, w - 32, T.Regular)
+	c.State.TextColor3 = col
+	c.Ring.Paint(ring, frac)
+	c.Marks.Set(x.Name, x.Lo, x.Hi)
+	c.Signs[1].Paint(d.Replace)
+	c.Signs[2].Paint(d.Up)
+	c.Signs[3].Paint(d.Aim)
+	c.Signs[4].Paint(d.Uses ~= nil)
+	c.Signs[4].Arc(d.Cool)
+	TC.Fit(c.Word, TC.Word(x, d), 12, w - 146, T.Font, 9)
+	if (x.New or x.Up) and c.Said and TC.Seen(c.F) then U.Burst(c.F, UDim2.fromOffset(57, 58), 190, x.Up and T.AccentHi or T.Good, 7) end
+	c.Said = true
+end
+-- ---------- an opened kind ----------
+function App.TC.Show(k)
+	local TC = App.TC
+	TC.Open, TC.Sig, TC.Hot = k, nil, nil
+	TC.Full.CanvasPosition = Vector2.new(0, 0)
+	TC.Place()
+	TC.Paint()
+	if TC.O and TC.O.Hero then
+		TC.O.Hero.Position = UDim2.fromOffset(-14, 0)
+		U.Tween(TC.O.Hero, 0.34, { Position = UDim2.fromOffset(0, 0) })
+	end
+end
+function App.TC.Close()
+	local TC = App.TC
+	TC.Open, TC.Hot = nil, nil
+	if App.Sel then App.CloseInspector() end
+	TC.Drop()
+	TC.Place()
+	TC.Paint()
+end
+function App.TC.Drop()
+	local TC = App.TC
+	if TC.O then TC.O.F:Destroy() TC.O = nil end
+	TC.Sig = nil
+	Theme.Prune()
+end
+-- light every one of this kind up on the map; the window makes room for it
+function App.TC.OnMap(k, n, name)
+	local TC = App.TC
+	TC.Lit, TC.LitN = k, (TC.LitN or 0) + 1
+	local mine = TC.LitN
+	Reg.Dirty = true
+	App.Minimize()
+	App.Flash(n == 1 and (name .. " is lit up on the map") or ("All " .. n .. " of them are lit up on the map"), T.Accent)
+	task.delay(14, function()
+		if TC.LitN == mine then TC.Lit = nil Reg.Dirty = true end
+	end)
+end
+-- one line of the panel: a sign, what it is, and what stands at its right
+function App.TC.Rule(parent, order, icon, right)
+	local f = U.Frame({ Parent = parent, Size = UDim2.new(1, 0, 0, 48), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order })
+	if order > 1 then U.Frame({ Parent = f, BackgroundColor3 = T.Sub, BackgroundTransparency = 0.86, Size = UDim2.new(1, 0, 0, 1) }) end
+	local r = { F = f, Sign = App.TC.Sign(f, icon, 30, { Position = UDim2.fromOffset(0, 9) }) }
+	local words = U.Frame({ Parent = f, Position = UDim2.fromOffset(42, 0), Size = UDim2.new(1, -42 - right - 10, 0, 48), AutomaticSize = Enum.AutomaticSize.Y })
+	U.List(Enum.FillDirection.Vertical, 1, nil, Enum.VerticalAlignment.Center).Parent = words
+	U.Pad(7, 0, 7, 0).Parent = words
+	r.Title = U.Text({ Parent = words, Text = "", Font = T.Font, TextSize = 14, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 17), LayoutOrder = 1 })
+	r.Sub = U.Text({ Parent = words, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 15), LayoutOrder = 2 })
+	r.Slot = U.Frame({ Parent = f, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 9), Size = UDim2.fromOffset(right, 30) })
+	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = r.Slot
+	return r
+end
+-- one single tower
+function App.TC.One(parent, order, name)
+	local TC = App.TC
+	local f = U.Card(parent, order, { AutomaticSize = Enum.AutomaticSize.None })
+	f.Name = "One"
+	local c = { F = f }
+	c.Ring = TC.Ring(f, name, 20, { Position = UDim2.fromOffset(33, 41), ZIndex = 3 })
+	c.Id = U.Text({ Parent = f, Text = "", Font = T.Bold, TextSize = 14, Position = UDim2.fromOffset(64, 9), Size = UDim2.new(1, -130, 0, 18), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+	c.Badge = GD.NewBadge(f, 3)
+	c.Bar, c.SetBar = GD.NewBlade(f, 7, { Position = UDim2.fromOffset(64, 34), Size = UDim2.new(1, -78, 0, 7), ZIndex = 3 })
+	c.Say = U.Text({ Parent = f, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(64, 46), Size = UDim2.new(1, -106, 0, 15), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+	c.Did = U.Text({ Parent = f, Text = "", Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, Position = UDim2.fromOffset(64, 61), Size = UDim2.new(1, -106, 0, 14), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+	local go = U.New("TextButton", { Parent = f, Name = "Go", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 8 })
+	go.MouseButton1Click:Connect(function() if c.M then App.Inspect(c.M) end end)
+	TC.Hover(c, go, f, 10)
+	go.MouseEnter:Connect(function() App.Hover = c.M Reg.Dirty = true end)
+	go.MouseLeave:Connect(function() if App.Hover == c.M then App.Hover = nil Reg.Dirty = true end end)
+	c.Eye = TC.Sign(f, "i_eye", 24, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -10, 1, -9), ZIndex = 9 })
+	local eye = U.New("TextButton", { Parent = c.Eye.F, Name = "Look", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 5 })
+	local over = false
+	function c.PaintEye() c.Eye.Paint(over or (c.M ~= nil and App.Focused == c.M)) end
+	eye.MouseEnter:Connect(function() over = true c.PaintEye() end)
+	eye.MouseLeave:Connect(function() over = false c.PaintEye() end)
+	eye.MouseButton1Click:Connect(function()
+		if not c.M then return end
+		if App.Focused == c.M then App.Unfocus() else App.Focus(c.M) end
+		c.PaintEye()
+	end)
+	U.Hint(eye, function() return App.Focused == c.M and "Camera back" or "Look at it" end)
+	return c
+end
+function App.TC.PaintOne(c, r, w)
+	local TC, e = App.TC, r.E
+	c.M = e.M
+	c.On = App.Sel == e.M
+	if c.Was ~= c.On then c.Was = c.On c.Light() end
+	local tag, bw = TC.Levels(r.Lv), 0
+	c.Badge.Visible = tag ~= nil
+	if tag then
+		bw = math.ceil(U.TextWidth(tag, 12, T.Bold)) + 22
+		if c.Tag ~= tag then
+			c.Tag = tag
+			c.Badge.Text, c.Badge.TextSize, c.Badge.BackgroundColor3, c.Badge.TextColor3 = tag, 12, T.Accent, GD.Ink(T.Accent)
+			c.Badge.Position, c.Badge.Size = UDim2.new(1, -10 - bw, 0, 9), UDim2.fromOffset(bw, 19)
+		end
+	end
+	TC.Fit(c.Id, e.Hash ~= nil and ("#" .. tostring(e.Hash)) or "No number", 14, w - 64 - bw - 16, T.Bold)
+	local f = r.Hp
+	c.Bar.Visible = f ~= nil
+	if f then c.SetBar(f, U.HealthColor(f)) end
+	TC.Fit(c.Say, not f and "Health not known" or f >= 0.995 and "Full health" or math.max(1, math.floor(f * 100)) .. "% health", 12, w - 106, T.Regular)
+	c.Say.TextColor3 = r.Hit and T.Warn or T.Sub
+	local did = AB.StatText(e.Obj)
+	TC.Fit(c.Did, did == "–" and "No damage yet" or did, 11, w - 106, T.Regular, 8)
+	c.Ring.Paint(r.Hit and T.Warn or T.Accent, f or 1)
+	c.PaintEye()
+	if (r.New or r.Up) and TC.Seen(c.F) then U.Burst(c.F, UDim2.fromOffset(33, 41), 120, r.Up and T.AccentHi or T.Good, 7) end
+end
+-- the card of one that's on its way back
+function App.TC.Ghost(parent, order, name)
+	local f = U.Card(parent, order, { AutomaticSize = Enum.AutomaticSize.None })
+	f.Name = "Ghost"
+	local c = { F = f }
+	c.Ring = App.TC.Ring(f, name, 20, { Position = UDim2.fromOffset(33, 41), ZIndex = 3 })
+	c.Id = U.Text({ Parent = f, Text = "Coming back", Font = T.Bold, TextSize = 14, TextColor3 = T.Warn, Position = UDim2.fromOffset(64, 9), Size = UDim2.new(1, -74, 0, 18), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+	c.Bar, c.SetBar = GD.NewBlade(f, 7, { Position = UDim2.fromOffset(64, 34), Size = UDim2.new(1, -78, 0, 7), ZIndex = 3 })
+	c.Say = U.Text({ Parent = f, Text = "", Font = T.Regular, TextSize = 11, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(64, 46), Size = UDim2.new(1, -74, 0, 30), ZIndex = 3 })
+	return c
+end
+function App.TC.PaintGhost(c, q)
+	local text, frac = App.TC.Comeback(q)
+	local why = q.Air and "placing it now" or frac and string.match(text, "%$.*$") or tostring(q.Why or "one moment")
+	if c.Say.Text ~= why then c.Say.Text = why end
+	c.SetBar(frac or 0, T.Warn)
+	c.Ring.Paint(T.Warn, frac or 0)
+end
+-- build what an opened kind shows: on the left what it is, on the right every single one and what's done with all of them
+function App.TC.Draw(x, d, cols, wide)
+	local TC = App.TC
+	if TC.O then TC.O.F:Destroy() end
+	Theme.Prune()
+	local o = { K = x.K, Rings = {}, Cards = {}, Ghosts = {}, Rules = {} }
+	TC.O = o
+	local side = wide and 242 or 0
+	o.F = U.Frame({ Parent = TC.Full, Name = "Opened", Size = UDim2.new(1, 0, 0, wide and TC.HERO or 0), AutomaticSize = Enum.AutomaticSize.Y })
+	if wide then
+		local f = U.Card(o.F, 1, { AutomaticSize = Enum.AutomaticSize.None, Size = UDim2.fromOffset(232, TC.HERO) })
+		f.Name = "Hero"
+		o.Hero = f
+		U.Edges[f](true)
+		TC.Circle(f, 116, 108, 116)
+		o.Ring = TC.Ring(f, x.Name, 62, { Position = UDim2.fromOffset(116, 104), ZIndex = 3 })
+		table.insert(o.Rings, o.Ring)
+		o.Count = U.Text({ Parent = f, Text = "", Font = T.Bold, TextSize = 20, TextColor3 = T.White, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.new(1, -76, 0, 14), Size = UDim2.fromOffset(60, 24), ZIndex = 4, TextTruncate = Enum.TextTruncate.None })
+		o.Title = U.Titled(U.Text({ Parent = f, Text = x.Name, Font = T.Bold, TextSize = 22, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(10, 184), Size = UDim2.new(1, -20, 0, 26), ZIndex = 3, TextTruncate = Enum.TextTruncate.None }))
+		TC.Fit(o.Title, x.Name, 22, 212, T.Font, 13)
+		o.Badge = GD.NewBadge(f, 3)
+		o.State = U.Text({ Parent = f, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(10, 240), Size = UDim2.new(1, -20, 0, 16), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+		o.Marks = TC.Marks(f, 24, 264, 190, 3)
+		TC.Line(f, 18, 285, -36)
+		o.Does = {}
+		for i = 1, 4 do
+			local s = TC.Sign(f, ({ "i_replace", "i_match", "i_aim", "i_abilities" })[i], 24, { ZIndex = 3, Visible = false })
+			o.Does[i] = { S = s, T = U.Text({ Parent = f, Text = "", Font = T.Font, TextSize = 12, Size = UDim2.new(1, -72, 0, 24), ZIndex = 3, Visible = false, TextTruncate = Enum.TextTruncate.None }) }
+		end
+		o.Nothing = U.Text({ Parent = f, Text = "Wspr does nothing with it yet", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(10, 304), Size = UDim2.new(1, -20, 0, 16), ZIndex = 3, Visible = false })
+		local b = U.Button(f, "Show them on the map", "primary", function() TC.OnMap(x.K, #(TC.By[x.K] and TC.By[x.K].List or {}), x.Name) end, 200)
+		b.Position, b.Size, b.ZIndex = UDim2.new(0, 16, 1, -46), UDim2.fromOffset(200, 32), 5
+		o.Map = b
+	end
+	local r = U.Frame({ Parent = o.F, Name = "Right", Position = UDim2.fromOffset(side, 0), Size = UDim2.new(1, -side, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
+	U.List(Enum.FillDirection.Vertical, 10).Parent = r
+	local box = U.Frame({ Parent = r, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
+	U.New("UIGridLayout", { Parent = box, CellSize = UDim2.new(1 / cols, -math.ceil(9 * (cols - 1) / cols), 0, 82), CellPadding = UDim2.fromOffset(9, 9), SortOrder = Enum.SortOrder.LayoutOrder })
+	for i = 1, #x.List do
+		o.Cards[i] = TC.One(box, i, x.Name)
+		table.insert(o.Rings, o.Cards[i].Ring)
+	end
+	for i = 1, #x.Dead do
+		o.Ghosts[i] = TC.Ghost(box, #x.List + i, x.Name)
+		table.insert(o.Rings, o.Ghosts[i].Ring)
+	end
+	-- the same for every one of them
+	local panel = U.Card(r, 2, {})
+	U.Pad(13, 16, 8, 16).Parent = panel
+	U.List(Enum.FillDirection.Vertical, 0).Parent = panel
+	local head = U.Titled(U.Text({ Parent = panel, Text = "For every " .. x.Name, Font = T.Bold, TextSize = 17, TextColor3 = T.AccentHi, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = 0, TextTruncate = Enum.TextTruncate.None }))
+	if string.find(x.Name, "%d") then head.Font = T.Bold end
+	local name, k = x.Name, x.K
+	local rep = TC.Rule(panel, 1, "i_replace", 48)
+	rep.Set = U.Switch(rep.Slot, AR.Allowed(name), function(v)
+		AR.SetAllowed(name, v)
+		App.SelSig = nil
+		App.Flash(name .. (v and " will be auto-replaced" or " won't be auto-replaced"), v and T.Good or T.Sub)
+		TC.Paint()
+	end)
+	local up = TC.Rule(panel, 2, "i_match", d.Goal and 48 or 96)
+	if d.Goal then
+		local id, g = d.Goal.Id, d.Goal.G
+		up.Set = U.Switch(up.Slot, g.On, function(v)
+			UQ.SetGroup(id, name, table.clone(g.Target), v, type(g.First) == "table" and table.clone(g.First) or nil)
+			App.UQSig = nil
+			App.Flash(v and ("Every " .. name .. " goes up to " .. UQ.Text(g.Target)) or (name .. ": Wspr doesn't upgrade it"), v and T.Good or T.Sub)
+			TC.Paint()
+		end)
+	else U.Button(up.Slot, "Pick levels", nil, function() App.SU.Show(k) end, 94) end
+	local aim = TC.Rule(panel, 3, "i_aim", 76)
+	U.Button(aim.Slot, d.Pick and "Change" or "Pick one", nil, function() App.SU.Show(k) end, 76)
+	o.Rules = { Rep = rep, Up = up, Aim = aim, Abs = {} }
+	for i, g in ipairs(d.Abs) do
+		local s = TC.Rule(panel, 3 + i, "i_abilities", g.Kind == "auto" and 48 or 76)
+		if g.Kind == "auto" then
+			local key = g.Key
+			s.Set = U.Switch(s.Slot, AB.Allowed(key), function(v)
+				AB.SetAllowed(key, v)
+				App.Flash(g.Name .. (v and " is used by itself" or " is left to you"), v and T.Good or T.Sub)
+				TC.Paint()
+			end)
+		else U.Button(s.Slot, "Set up", nil, function() App.SU.Show(k) end, 76) end
+		o.Rules.Abs[i] = s
+	end
+end
+function App.TC.PaintOpen(x, d, w)
+	local TC = App.TC
+	local wide = w >= 500
+	local rw = wide and w - 242 or w
+	local cols = math.clamp(math.floor((rw + 9) / 200), 1, 6)
+	local ids = {}
+	for _, g in ipairs(d.Abs) do table.insert(ids, g.Key .. g.Kind) end
+	local sig = table.concat({ x.K, #x.List, #x.Dead, cols, tostring(wide), tostring(d.Goal and d.Goal.Id), tostring(d.Pick ~= nil), table.concat(ids, ",") }, "|")
+	if TC.Sig ~= sig or not TC.O then
+		TC.Draw(x, d, cols, wide)
+		TC.Sig = sig
+	end
+	local o = TC.O
+	local cw = math.floor((rw - 9 * (cols - 1)) / cols)
+	local text, col, ring, frac = TC.State(x)
+	if o.Hero then
+		o.Count.Text = "×" .. #x.List
+		o.Ring.Paint(ring, frac)
+		local tag = TC.Levels(x.Best)
+		o.Badge.Visible = tag ~= nil
+		if tag and o.Tag ~= tag then
+			o.Tag = tag
+			local bw = math.ceil(U.TextWidth(tag, 13, T.Bold)) + 26
+			o.Badge.Text, o.Badge.BackgroundColor3, o.Badge.TextColor3 = tag, T.Accent, GD.Ink(T.Accent)
+			o.Badge.Position, o.Badge.Size = UDim2.fromOffset(math.floor(116 - bw / 2), 214), UDim2.fromOffset(bw, 21)
+		end
+		TC.Fit(o.State, text, 12, 212, T.Regular)
+		o.State.TextColor3 = col
+		o.Marks.Set(x.Name, x.Lo, x.Hi)
+		local y, any = 295, false
+		local says = { d.Replace and "Replaced when it dies" or nil, d.Up and ("Upgraded to " .. TC.Levels(d.Goal.G.Target)) or nil, d.Aim and ("Targets " .. d.Pick) or nil, d.Uses and ("Uses " .. d.Uses.Name) or nil }
+		for i = 1, 4 do
+			local s, say = o.Does[i], says[i]
+			s.S.F.Visible, s.T.Visible = say ~= nil, say ~= nil
+			if say then
+				any = true
+				s.S.F.Position, s.T.Position = UDim2.fromOffset(24, y), UDim2.fromOffset(58, y)
+				s.S.Paint(true)
+				if i == 4 then s.S.Arc(d.Cool) end
+				TC.Fit(s.T, say, 12, 160, T.Font)
+				y += 27
+			end
+		end
+		o.Nothing.Visible = not any
+		local b = #x.List == 1 and "Show it on the map" or "Show them on the map"
+		if o.Map.Text ~= b then o.Map.Text = b end
+		o.Map.Visible = #x.List > 0
+	end
+	for i, r in ipairs(x.List) do TC.PaintOne(o.Cards[i], r, cw) end
+	for i, q in ipairs(x.Dead) do TC.PaintGhost(o.Ghosts[i], q) end
+	local function set(r, on, title, sub, warn)
+		r.Sign.Paint(on)
+		if r.Title.Text ~= title then r.Title.Text = title end
+		if r.Sub.Text ~= sub then r.Sub.Text = sub end
+		r.Sub.TextColor3 = warn and T.Warn or T.Sub
+	end
+	local R = o.Rules
+	local ok = AR.Allowed(x.Name)
+	local min = AR.MinCash(x.Name)
+	R.Rep.Set(ok)
+	set(R.Rep, d.Replace, "Bring it back when it dies", (ok and not Cfg.AutoReplace) and "Paused: replacing is off for every tower" or not ok and "One that dies stays gone" or min and ("Once you have $" .. U.Short(min) .. (Cfg.ReUpgrade and ", then upgrades it again" or "")) or Cfg.ReUpgrade and "Waits for the cash, then upgrades it again" or "Waits for the cash", ok and not Cfg.AutoReplace)
+	if d.Goal then
+		local g, there = d.Goal.G, 0
+		for _, r in ipairs(x.List) do
+			local all = r.Lv ~= nil
+			for p, n in ipairs(g.Target) do all = all and (r.Lv[p] or 0) >= n end
+			if all then there += 1 end
+		end
+		if R.Up.Set then R.Up.Set(g.On) end
+		set(R.Up, d.Up, "Upgrade to " .. TC.Levels(g.Target), (g.On and not Cfg.UpgradeQueue) and "Paused: upgrades are off for every tower" or there .. " of " .. #x.List .. (there == 1 and " is there" or " are there") .. (d.Goals > 1 and ("  ·  " .. U.Plural(d.Goals - 1, "more goal")) or ""), g.On and not Cfg.UpgradeQueue)
+	else set(R.Up, false, "Upgrades", "No levels picked yet") end
+	set(R.Aim, d.Aim, "Targeting", d.Pick and (Cfg.AimAuto and ("Set to " .. d.Pick) or "Paused: targeting is off for every tower") or "Wspr leaves it as it is", d.Pick ~= nil and not Cfg.AimAuto)
+	for i, g in ipairs(d.Abs) do
+		local s, uses = R.Abs[i], App.ABUses(g)
+		if s.Set then s.Set(uses) end
+		local st, sc = App.AbilityState(g)
+		set(s, uses and Cfg.AutoAbility, g.Name, (uses and not Cfg.AutoAbility) and "Paused: abilities are off for every tower" or not uses and "You use it yourself" or st == "ready" and "Ready, Wspr uses it" or "Used by itself  ·  " .. st, uses and not Cfg.AutoAbility)
+		s.Sign.Arc(g == d.Uses and d.Cool or nil)
+	end
+end
+-- twice a second while the page is open, and whenever a tower comes or goes
+function App.TC.Paint()
+	local TC = App.TC
+	if Cfg.TowerView == "list" or not Live.Booted or not GD.NewRing or App.Visible == false or App.Minimized or Cfg.Page ~= "Towers" then return end
+	local w = math.floor(TC.F.AbsoluteSize.X / U.ScaleOf(TC.F) + 0.5) - 44
+	if w < 100 then return end
+	-- another colour scheme: everything is drawn again
+	local look = T.Hex(T.Accent) .. T.Hex(T.Raised) .. T.Hex(T.Card)
+	if TC.Colors ~= look then
+		TC.Colors = look
+		for k, c in pairs(TC.Cards) do c.F:Destroy() TC.Cards[k] = nil end
+		TC.Drop()
+	end
+	local list, by = TC.Kinds()
+	TC.By = by
+	local groups, placed = AB.Collect(), 0
+	for _, x in ipairs(list) do placed += #x.List end
+	if TC.Open and not by[TC.Open] then   -- the last one is gone
+		TC.Open = nil
+		TC.Drop()
+		TC.Place()
+	end
+	local sub
+	if TC.Open then
+		local x = by[TC.Open]
+		sub = x.Name .. "  ·  " .. #x.List .. " placed" .. (#x.Dead > 0 and ("  ·  " .. #x.Dead .. " coming back") or "")
+		TC.PaintOpen(x, TC.Does(x, groups), w)
+	else
+		sub = placed == 0 and "Every tower you place gets a card here" or placed .. " placed  ·  " .. U.Plural(#list, "kind") .. "  ·  click a card to open it"
+		local cols = math.clamp(math.floor((w + 10) / 213), 1, 8)
+		if TC.Cols ~= cols then
+			TC.Cols = cols
+			TC.Grid.CellSize = UDim2.new(1 / cols, -math.ceil(10 * (cols - 1) / cols), 0, TC.CARD)
+		end
+		local cw, built, more = math.floor((w - 10 * (cols - 1)) / cols), false, false
+		for i, x in ipairs(list) do
+			local c = TC.Cards[x.K]
+			-- one new card a frame, so the page opens without a hitch
+			if not c and not built then c, built = TC.New(x), true elseif not c then more = true end
+			if c then
+				c.Seen = TC.At
+				if c.F.LayoutOrder ~= i then c.F.LayoutOrder = i end
+				TC.PaintCard(c, x, TC.Does(x, groups), cw)
+			end
+		end
+		for k, c in pairs(TC.Cards) do
+			if c.Seen ~= TC.At and not more then
+				c.F:Destroy()
+				TC.Cards[k] = nil
+				if TC.Hot == c then TC.Hot = nil end
+				Theme.Prune()
+			end
+		end
+		if more then task.delay(0, TC.Paint) end
+	end
+	if App.PT.Sub.Text ~= sub then App.PT.Sub.Text = sub end
+	TC.Look()
+	App.EmptyBox.Visible = #list == 0
+	if #list == 0 then App.EmptyTitle.Text, App.EmptyBody.Text = "No towers yet", "Place a tower and it gets a card here straight away." end
+end
+App.PageUpdate.Towers = function() App.TC.Paint() end
+-- the stars go round their rings, faster under the mouse. A ring that's cut off by the list's edge stands still
+App.PageStep.Towers = function(dt)
+	local TC = App.TC
+	if not TC.F.Visible then return end
+	local function step(r, hot)
+		r.V += ((hot and 80 or 14) - r.V) * math.min(1, dt * 5)
+		r.Turn = (r.Turn + r.V * dt) % 360
+		r.G.Stars.Rotation = r.Turn
+	end
+	if TC.Open and TC.O then
+		if TC.O.In then step(TC.O.Ring, false) end
+		for _, c in ipairs(TC.O.Cards) do if c.In then step(c.Ring, TC.Hot == c) end end
+	else
+		for _, c in pairs(TC.Cards) do if c.In then step(c.Ring, TC.Hot == c) end end
+	end
+end
+App.TC.Place()
 
 --// ==========================================================
 --// PAGE: SETUP  (one card per tower, folded: replacing, upgrades, targeting and abilities in one place)
@@ -21018,7 +21870,8 @@ function App.Tag(e)
 end
 function App.Light(e, rank)
 	local h = App.Lights[e.M]
-	if not Cfg.Glow or not App.Visible or rank > 31 then
+	local lit = App.TC.Lit ~= nil and AR.Key(e.Name) == App.TC.Lit
+	if not (Cfg.Glow or lit) or not App.Visible or rank > 31 then
 		if h then h.Enabled = false App.LightSeen[e.M] = App.Frame end
 		return
 	end
@@ -21026,7 +21879,7 @@ function App.Light(e, rank)
 		h = U.New("Highlight", { Name = "WsprGlow", Adornee = e.M, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Parent = App.World })
 		App.Lights[e.M] = h
 	end
-	local hot = App.Sel == e.M or App.Hover == e.M
+	local hot = lit or App.Sel == e.M or App.Hover == e.M
 	h.Enabled = true
 	h.FillColor = e.Color
 	h.OutlineColor = e.Color
@@ -21079,7 +21932,7 @@ function App.Sync()
 	if sorter then pcall(table.sort, rows, sorter) end
 	-- glow (max 31): selected, hovered, then the rest
 	local ranked = table.clone(shown)
-	local function prio(e) return (e.M == App.Sel and 0) or (e.M == App.Hover and 1) or 2 end
+	local function prio(e) return (e.M == App.Sel and 0) or (e.M == App.Hover and 1) or (App.TC.Lit ~= nil and AR.Key(e.Name) == App.TC.Lit and 2) or 3 end
 	table.sort(ranked, function(a, b) return prio(a) < prio(b) end)
 	for i, e in ipairs(ranked) do App.Light(e, i) end
 	for m, h in pairs(App.Lights) do
@@ -21093,7 +21946,9 @@ function App.Sync()
 	local compact = App.InspPane.Visible
 	local tableShown = App.Visible ~= false and not App.Minimized and Cfg.Page == "Towers"
 	App.RowsStale = not tableShown
-	if tableShown then
+	if tableShown and Cfg.TowerView ~= "list" then
+		U.Safe("tower cards", App.TC.Paint)
+	elseif tableShown then
 		for i, e in ipairs(rows) do
 			local r = App.Rows[i]
 			if not r then
@@ -21121,7 +21976,7 @@ function App.Sync()
 			App.EmptyBody.Text = "Place a tower. Nothing after placing? Settings > Find tower list."
 		end
 	end
-	App.PT.Sub.Text = string.format("%s placed  ·  %d with a hash", mine, hashed)
+	if Cfg.TowerView == "list" then App.PT.Sub.Text = string.format("%s placed  ·  %d with a hash", mine, hashed) end
 	App.NavBadge("Towers", mine > 0 and tostring(mine) or nil)
 	-- inspector follows the selected tower (level changes, upgrades)
 	if App.Sel then
@@ -21165,7 +22020,8 @@ function App.Focus(m)
 	if part and cam then
 		App.Focused = m
 		cam.CameraSubject = part
-		App.Flash("Camera on " .. (App.SelEntry and App.SelEntry.Name or m.Name) .. ". Press Esc to come back.", T.Accent)
+		local e = App.FindEntry(m)
+		App.Flash("Camera on " .. (e and e.Name or m.Name) .. ". Press Esc to come back.", T.Accent)
 	end
 end
 function App.Unfocus()
@@ -23122,16 +23978,17 @@ function GD.NewRing(parent, R, props)
 	props.Parent, props.Name, props.AnchorPoint, props.Size = parent, "Ring", mid, UDim2.fromOffset(box, box)
 	local t = { F = U.Frame(props), Grads = {} }
 	t.Halo = U.Pic(t.F, "halo", { Name = "Halo", AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1.12, 1.12), ImageTransparency = 0.55, ZIndex = 1 })
-	U.Pic(t.F, "sealS", { Name = "Ring", ZIndex = 2 })
+	local pre = (R > 50 and App.Art6.On) and "big" or "seal"
+	U.Pic(t.F, pre .. "S", { Name = "Ring", ZIndex = 2 })
 	-- the lit marks: a half for the first 180 degrees and one for the rest, each let through as far as the light is
 	for i = 1, 2 do
 		local half = U.Frame({ Parent = t.F, Name = "Half", ClipsDescendants = true, Position = UDim2.fromScale(i == 1 and 0.5 or 0, 0), Size = UDim2.fromScale(0.5, 1), ZIndex = 3 })
-		local lit = U.Pic(half, "sealL", { Name = "Lit", Position = UDim2.fromScale(i == 1 and -1 or 0, 0), Size = UDim2.fromScale(2, 1) })
+		local lit = U.Pic(half, pre .. "L", { Name = "Lit", Position = UDim2.fromScale(i == 1 and -1 or 0, 0), Size = UDim2.fromScale(2, 1) })
 		t.Grads[i] = U.New("UIGradient", { Parent = lit, Rotation = i == 1 and 0 or 180, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.499, 0), NumberSequenceKeypoint.new(0.501, 1), NumberSequenceKeypoint.new(1, 1) }) })
 		t[i] = lit
 	end
-	t.Blades = U.Pic(t.F, "sealC", { Name = "Blades", ZIndex = 4 })
-	t.Stars = U.Pic(t.F, "sealT", { Name = "Stars", ZIndex = 5 })
+	t.Blades = U.Pic(t.F, pre .. "C", { Name = "Blades", ZIndex = 4 })
+	t.Stars = U.Pic(t.F, pre .. "T", { Name = "Stars", ZIndex = 5 })
 	t.Pic = U.Frame({ Parent = t.F, Name = "Pic", AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(math.floor(R * 1.26), math.floor(R * 1.26)), ZIndex = 6 })
 	t.Side = math.floor(R * 1.26)
 	return t

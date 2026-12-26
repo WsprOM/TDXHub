@@ -20,7 +20,7 @@ The sidebar has five entries. The pages that belong together are **tabs** of one
 
 - **Overview**: wave, cash, base health and your towers at a glance, every automation with its switch (replacing, abilities, upgrades, targeting, wave skip) and what it's doing, recent activity, and whether Wspr found the game's tower list and remotes.
 - **Towers**
-  - **My towers**: your towers with level, health and stats. Sort by hash, name, level or stats, search by name or `#hash`, and click a row to open the inspector.
+  - **My towers**: a card for every kind of tower you have, with its picture, levels, health and what Wspr does with it. Click one to see every single tower of that kind and to switch things for all of them. **One by one** shows the list: sort by hash, name, level or stats, search by name or `#hash`, and click a row to open the inspector.
   - **Setup**: one card for each of your towers, folded until you click it. The card has everything Wspr does with that tower: replace it when it dies (and the least money to have first), the levels to upgrade it to, which enemies it goes for, and its abilities, their keys and where they're aimed. The line under a folded tower says what's set up. The four main switches are at the top.
   - **Queue**: towers waiting to be replaced and why, the upgrades Wspr will buy next, and this match's numbers. To upgrade just one tower, open it on **My towers** and add it from there.
 - **Strategy**
@@ -59,6 +59,18 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.45.0
+My towers shows cards now: one for every kind of tower, with its picture in a rune ring.
+
+**New**
+- **Tower cards.** Each card says how many you have of that tower, how far both upgrade paths are, how they're doing, and what Wspr does with them: replace, upgrade, aim and use abilities. The ring round the picture shows their health.
+- **A tower that died shows its way back**: placing it again, waiting for the cash (and how much is still missing), getting its old level back.
+- **Click a card to open it.** On the right is every single one with its level and health, and the switches for all of them: bring it back when it dies, upgrade to, targeting, abilities.
+- **Show them on the map** lights up all of that kind. **Look at it** moves the camera to one, and **Camera back** brings it back to you.
+
+**Changed**
+- The list with every single tower, its search and its sorting are still there: **One by one** at the top of the page.
 
 ### 1.44.4
 Late waves run smoother again: three more causes of short stutters are gone.
