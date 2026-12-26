@@ -60,6 +60,21 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.48.1
+Fixes for the upgrade queue and Golden Mobster's bounty.
+
+**Fixed**
+- **Towers went to the upgrade queue, but nothing was bought.** The main Upgrades switch was off, and Wspr hardly said so. Now the Queue page shows a notice with **Turn it on**, every waiting tower says "not bought: upgrades are off", and the Overview says "Off, 3 waiting".
+- **Queueing a tower yourself, or switching on a goal, switches upgrades back on**, and Wspr tells you.
+- **One tower that couldn't be upgraded held up all the others**, for example while it was rebuilding or using its ability. The others go first now, and it gets its levels when it can. A tower you're still saving up for keeps its turn.
+- **Golden Mobster's bounty was refused by the game.** Wspr aimed at the strongest enemy on the whole map, far out of its reach. Now it picks the strongest enemy it can reach, aims exactly on the path, and skips enemies that already have a bounty.
+- **Your key for the bounty** works at every level of the tower, and also when Wspr's own aiming is off. Before it only worked for the 45% bounty.
+- **After four refusals an ability stopped for the rest of the match.** Now it takes a short break and tries again, and says what the game answered.
+- **A replacement that died the moment it was placed** wasn't put back.
+
+**Changed**
+- **An ability whose name changes with its level is one ability now**, so your key, your pick and its switch stay when the tower gets better (the 20%, 30% and 45% bounty, or Medic's UBER). What you had set is kept.
+
 ### 1.48.0
 When a match ends, a victory screen shows how it went.
 

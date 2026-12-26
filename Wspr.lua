@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.48.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.48.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -3038,9 +3038,9 @@ function AR.UpCheck(obj, name, path, job)
 	if not job then need, up = AR.JobsNeed() end
 	local price
 	local ok, res, why = Hash.Game(function()
-		if obj:IsRebuilding() then return false, "tower is rebuilding" end
+		if type(obj.IsRebuilding) == "function" and obj:IsRebuilding() then return false, "tower is rebuilding" end
 		if type(obj.IsReviving) == "function" and obj:IsReviving() then return false, "tower is reviving" end
-		if obj.AbilityHandler and not obj.AbilityHandler:CanUpgrade() then return false, "waiting - ability in use" end
+		if obj.AbilityHandler and type(obj.AbilityHandler.CanUpgrade) == "function" and not obj.AbilityHandler:CanUpgrade() then return false, "waiting - ability in use" end
 		local mult = (g and g.GC and type(g.GC.GetTowerCostMultiplier) == "function") and g.GC.GetTowerCostMultiplier(name) or 1
 		local cost = obj.LevelHandler:GetLevelUpgradeCost(path, 1, obj.BuffHandler:GetDiscount(), mult, obj:GetDynamicPriceScalingData())
 		if w and type(cost) == "number" and not w.Stats:HasCash(cost) then
@@ -3656,34 +3656,78 @@ end
 -- whose turn it is: what you queued by hand, then the guide's auto upgrade, then the levels by tower type (those
 -- wait while a guide buys: they'd spend the money its next step needs)
 function UQ.Turn()
-	if not GD.AutoOn() then return UQ.Step(UQ.List[1]) end
+	if not GD.AutoOn() then return (UQ.Next()) end
 	local hand
 	for _, q in ipairs(UQ.List) do
-		if q.Group then q.Why = "waiting - the guide's auto upgrade goes first" else hand = hand or q end
+		if q.Group then q.Why = "waiting - the guide's auto upgrade goes first" else hand = true end
 	end
-	if hand and Cfg.UpgradeQueue then return UQ.Step(hand) end
+	if hand and Cfg.UpgradeQueue then
+		local wait, pass = UQ.Next(true)
+		if not pass then return wait end
+	end
 	return GD.AutoStep()
 end
--- one step for an entry. Returns how long to wait before the next step
+-- the first entry that can go now. One that's saving up keeps its turn, but one the game won't upgrade right now (it's
+-- rebuilding, its ability is running) doesn't hold up the others. Second: true when none of them could
+function UQ.Next(hand)
+	if not Cfg.UpgradeQueue then
+		if #UQ.List > 0 and not UQ.OffSaid then
+			UQ.OffSaid = true
+			Con.Log("WARN", "upgrades are switched off: nothing in the upgrade queue is bought (" .. U.Plural(#UQ.List, "tower") .. ")")
+		end
+		return 0.5
+	end
+	local soon, n = 0.5, 0
+	for _, q in ipairs(table.clone(UQ.List)) do
+		if not (hand and q.Group) then
+			local wait, pass = UQ.Step(q)
+			if not pass then return wait end
+			soon = math.min(soon, wait)
+			n += 1
+			if n >= 12 then break end
+		end
+	end
+	return math.max(soon, 0.1), true
+end
+-- you ask for an upgrade while the main switch is off: it goes on, or nothing would ever be bought. What to tell you
+function UQ.Wake()
+	if Cfg.UpgradeQueue then return "" end
+	UQ.Waking = true
+	pcall(App.SetOption, "UpgradeQueue", true)
+	UQ.Waking = nil
+	App.UQSig = nil
+	return ". Upgrades were switched off: they're on again"
+end
+-- one step for an entry. Returns how long to wait before the next step, and true when the next one in line can go meanwhile
 function UQ.Step(q)
-	if not q then return 0.5 end
-	if not Cfg.UpgradeQueue then q.Why = "paused" return 0.5 end
+	if q.Not then
+		if os.clock() < q.Not then return q.Not - os.clock(), true end
+		q.Not = nil
+	end
 	local cur = AR.FindByHash(q.Hash)
 	if not cur then
 		UQ.Drop(q, "is gone, so it was taken off the upgrade queue", T.Warn, "warn")
 		return 0.2
 	end
 	local lv = AR.ParseLevel(cur.Level)
-	if not lv then q.Why = "can't read its level" return 2 end
+	if not lv then
+		q.Why, q.Not = "can't read its level", os.clock() + 2
+		return 2, true
+	end
 	local path
 	for p = 1, #q.Target do if lv[p] and lv[p] < q.Target[p] then path = p break end end
 	if not path then
 		UQ.Drop(q, "reached " .. UQ.Text(q.Target), T.Good, "upgraded")
 		return 0.2
 	end
-	local can, why = AR.UpCheck(cur.Obj, cur.Name, path)
-	if can == nil and AR.GoesFirst() then can, why = false, "waiting - auto-replace goes first" end
-	if can == false then q.Why = why return 0.5 end   -- the game would refuse it (or the money is kept for a dead tower): nothing is sent
+	local can, why, price = AR.UpCheck(cur.Obj, cur.Name, path)
+	local first = can == nil and AR.GoesFirst()
+	if first then can, why = false, "waiting - auto-replace goes first" end
+	-- the game would refuse it (or the money is kept for a dead tower): nothing is sent. No price: it isn't about the money
+	if can == false then
+		q.Why = why
+		return 0.5, price == nil and not first
+	end
 	q.Why = "buying path " .. path .. " level " .. (lv[path] + 1)
 	if UQ.Buy(cur, path, "queue") then
 		q.Refused, q.Misses = 0, 0
@@ -3698,13 +3742,17 @@ function UQ.Step(q)
 			UQ.Drop(q, "stopped at " .. tostring(cur.Level) .. ": the game didn't take path " .. path .. " (it may be maxed)", T.Warn, "warn")
 			return 0.2
 		end
-		q.Why = "the game didn't take it - trying again"
-		return 2
+		q.Why, q.Not = "the game didn't take it - trying again", os.clock() + 2
+		return 2, true
 	end
 	-- the game couldn't be asked first: most likely not enough cash yet. Look a little less often each time
 	q.Misses += 1
 	q.Why = "waiting for cash"
-	return math.min(2 + q.Misses, 8)
+	local wait = math.min(2 + q.Misses, 8)
+	if q.Misses < 3 then return wait end
+	-- (three times now, so it may not be the money: the others get their turn meanwhile)
+	q.Not = os.clock() + wait
+	return wait, true
 end
 function UQ.Loop()
 	task.spawn(function()
@@ -7737,6 +7785,9 @@ function AR.Adopt(q, e, how)
 	end
 	k.PlaceName, k.Raw, k.PlacePos, k.Rot = q.PlaceName, q.Raw, q.Pos, q.Rot
 	k.Target, k.THist = q.Levels, q.Hist
+	-- (known from the start, so one that dies again straight away is put back too)
+	k.Name, k.Hash = k.Name or e.Name or q.Name, k.Hash or e.Hash
+	k.Pos, k.Obj = k.Pos or D.Pivot(e.M) or q.Pos, k.Obj or e.Obj
 	if e.Hash ~= nil then AR.Targets[tostring(e.Hash)] = { Target = q.Levels, THist = q.Hist } end
 	if q.OldHash ~= nil and e.Hash ~= nil then pcall(SR.Remap, q.OldHash, e.Hash) end
 	pcall(AR.RestoreAim, q.OldHash, e)
@@ -10223,7 +10274,59 @@ function AB.Ready(ab)
 	local okU, can = Hash.Game(function() return ab:CanUse() end)
 	return okU and can == true
 end
-function AB.Key(tower, ability) return tostring(tower) .. " · " .. tostring(ability) end
+-- the levels of an ability can each have a name of their own ("Place 30% Bounty (10000 MAX)", "Place 45% Bounty (110000 MAX)",
+-- "UBER LVL 2"). It's one ability: its key, its switch and what you picked stay when the tower gets its next level
+AB.BaseOf = {}
+function AB.Base(name)
+	name = tostring(name)
+	local b = AB.BaseOf[name]
+	if b then return b end
+	local s = string.gsub(name, "%%d", "0")   -- (the game's own data has "%d" where the number goes)
+	b = string.gsub(s, "%s*%([%d%.,]+%s*[kKmM]?%s*[mM][aA][xX]%)", "")
+	b = string.gsub(b, "%f[%d][%d%.]+%%+%s+", "")
+	b = string.gsub(b, "%s+[lL][vV][lL]%.?%s*%d+%s*$", "")
+	b = string.gsub(b, "%s+[lL][eE][vV][eE][lL]%s*%d+%s*$", "")
+	b = string.gsub(b, "^%s*(.-)%s*$", "%1")
+	if b == "" or b == s then b = name end
+	AB.BaseOf[name] = b
+	return b
+end
+function AB.Key(tower, ability) return tostring(tower) .. " · " .. AB.Base(ability) end
+function AB.BaseKey(key)
+	local t, n = string.match(tostring(key), "^(.-) · (.+)$")
+	return t and AB.Key(t, n) or tostring(key)
+end
+-- settings from before 1.48.1 were kept for each level: put them together. The highest level's count, and one that's
+-- switched on goes before one that's off
+function AB.Tidy(c)
+	local function merge(t, name)
+		if type(t) ~= "table" then return end
+		local old = {}
+		for k in pairs(t) do if type(k) == "string" and name(k) ~= k then table.insert(old, k) end end
+		table.sort(old, function(a, b)
+			local on, off = type(t[a]) == "table" and t[a].On == true, type(t[b]) == "table" and t[b].On == true
+			if on ~= off then return on end
+			return a > b
+		end)
+		for _, k in ipairs(old) do
+			local to = name(k)
+			if t[to] == nil then t[to] = t[k] end
+			t[k] = nil
+		end
+	end
+	for _, k in ipairs({ "AbilityKeys", "AimCalls", "AimRules", "SpotCalls", "SpotRules" }) do merge(c[k], AB.BaseKey) end
+	for _, l in pairs(type(c.MySpots) == "table" and c.MySpots or {}) do merge(l, AB.BaseKey) end
+	for _, t in pairs(type(c.AbilitySeen) == "table" and c.AbilitySeen or {}) do merge(type(t) == "table" and t.List, AB.Base) end
+	if type(c.AbilityOff) == "table" then
+		local out, has = {}, {}
+		for _, k in ipairs(c.AbilityOff) do
+			local b = AB.BaseKey(k)
+			if not has[b] then has[b] = true table.insert(out, b) end
+		end
+		c.AbilityOff = out
+	end
+end
+AB.Tidy(Cfg)
 function AB.Allowed(key)
 	for _, n in ipairs(Cfg.AbilityOff) do if n == key then return false end end
 	return true
@@ -10242,7 +10345,7 @@ function AB.Collect()
 				local key = AB.Key(e.Name, a.Name)
 				local g = groups[key]
 				if not g then
-					g = { Key = key, Tower = e.Name, Name = a.Name, Auto = a.Auto, Kind = a.Kind, Num = a.Num, Items = {}, Hashes = {} }
+					g = { Key = key, Tower = e.Name, Name = AB.Base(a.Name), Auto = a.Auto, Kind = a.Kind, Num = a.Num, Items = {}, Hashes = {} }
 					groups[key] = g
 					table.insert(order, g)
 				end
@@ -10260,16 +10363,21 @@ end
 -- countdown right after a use.
 AB.FullCd, AB.ChainLast = {}, {}
 function AB.FullCooldown(g)
-	local best = AB.FullCd[g.Key] or 0
-	for _, ab in ipairs(g.Items) do
-		for _, k in ipairs(AB.CD_KEYS) do
-			local v = AB.Get(ab, k)
-			if type(v) == "number" and v > best and v < 900 then best = v end
-		end
-		local r = AB.Cooldown(ab)
-		if r > best and r < 900 then best = r end
+	local best = 0
+	for _, ab in ipairs(g.Items) do best = math.max(best, AB.CdOf(g, ab)) end
+	return best
+end
+-- the same for one tower's (each level can have its own)
+function AB.CdOf(g, ab)
+	local at = g.Key .. "|" .. AB.Info(ab, g.Name, g.Tower).Name
+	local best = AB.FullCd[at] or 0
+	for _, k in ipairs(AB.CD_KEYS) do
+		local v = AB.Get(ab, k)
+		if type(v) == "number" and v > best and v < 900 then best = v end
 	end
-	AB.FullCd[g.Key] = best
+	local r = AB.Cooldown(ab)
+	if r > best and r < 900 then best = r end
+	AB.FullCd[at] = best
 	return best
 end
 -- seconds between two uses in a chained group, or nil when the group isn't chained
@@ -12997,7 +13105,8 @@ function App.RenderInspector(e)
 				if nq then nq.Group, nq.GroupSig = nil, nil end
 				UQ.Hand[tostring(e.Hash)] = true
 				UQ.Assign[tostring(e.Hash)] = nil
-				App.Flash((res == "updated" and "Changed: " or "Queued: ") .. e.Name .. " #" .. tostring(e.Hash) .. " to " .. UQ.Text(UQ.Find(e.Hash).Target), T.Good)
+				local at = UQ.Find(e.Hash)
+				App.Flash((res == "updated" and "Changed: " or "Queued: ") .. e.Name .. " #" .. tostring(e.Hash) .. " to " .. UQ.Text(at and at.Target or App.QTarget or {}) .. UQ.Wake(), T.Good)
 			else
 				App.Flash(res, T.Warn)
 			end
@@ -13108,7 +13217,7 @@ function App.UpdateInspStats(e)
 	if not (e and App.InspDmg and App.InspDmg.Parent) then return end
 	if App.InspQStatus and App.InspQStatus.Parent then
 		local q, i = UQ.Find(e.Hash)
-		App.InspQStatus.Text = q and string.format("Number %d in the queue, to %s  ·  %s%s", i, UQ.Text(q.Target), q.Why or "waiting", Cfg.UpgradeQueue and "" or " (queue is paused)")
+		App.InspQStatus.Text = q and string.format("Number %d in the queue, to %s  ·  %s%s", i, UQ.Text(q.Target), Cfg.UpgradeQueue and (q.Why or "waiting") or "not bought: upgrades are switched off for every tower", Cfg.UpgradeQueue and "" or " (Setup tab)")
 			or "Not queued. Pick the levels you want and Wspr buys them as soon as you can afford them."
 	end
 	local d, c, h = AB.Num(e.Obj, "DamageDealt"), AB.Num(e.Obj, "CashEarned"), AB.Num(e.Obj, "HealingDealt")
@@ -13760,7 +13869,7 @@ function App.TC.Draw(x, d, cols, wide)
 		up.Set = U.Switch(up.Slot, g.On, function(v)
 			UQ.SetGroup(id, name, table.clone(g.Target), v, type(g.First) == "table" and table.clone(g.First) or nil)
 			App.UQSig = nil
-			App.Flash(v and ("Every " .. name .. " goes up to " .. UQ.Text(g.Target)) or (name .. ": Wspr doesn't upgrade it"), v and T.Good or T.Sub)
+			App.Flash(v and ("Every " .. name .. " goes up to " .. UQ.Text(g.Target) .. UQ.Wake()) or (name .. ": Wspr doesn't upgrade it"), v and T.Good or T.Sub)
 			TC.Paint()
 		end)
 	else U.Button(up.Slot, "Pick levels", nil, function() App.SU.Show(k) end, 94) end
@@ -14499,7 +14608,7 @@ function App.MB.PaintTiles(w)
 		if any then goals += 1 end
 		if mine[AR.Key(n)] then picks += 1 end
 	end
-	say(2, not Cfg.UpgradeQueue and "Off" or #UQ.List > 0 and #UQ.List .. " in the queue" or UQ.Bought > 0 and UQ.Bought .. " bought" or goals > 0 and U.Plural(goals, "goal") or "No goal yet", not Cfg.UpgradeQueue and T.Muted or nil, UQ.Bought)
+	say(2, not Cfg.UpgradeQueue and (#UQ.List > 0 and "Off, " .. #UQ.List .. " waiting" or "Off") or #UQ.List > 0 and #UQ.List .. " in the queue" or UQ.Bought > 0 and UQ.Bought .. " bought" or goals > 0 and U.Plural(goals, "goal") or "No goal yet", not Cfg.UpgradeQueue and T.Muted or nil, UQ.Bought)
 	say(3, not Cfg.AimAuto and "Off" or picks > 0 and U.Plural(picks, "kind") .. " set" or "No pick yet", not Cfg.AimAuto and T.Muted or nil)
 	local any, ready, soon = App.NextAbility()
 	say(4, not Cfg.AutoAbility and "Off" or not any and "None to use" or AB.Used > 0 and AB.Used .. " used" or ready > 0 and ready .. " ready" or (soon < math.huge and soon > 0) and "Next in " .. math.ceil(soon) .. "s" or "Waiting", not Cfg.AutoAbility and T.Muted or nil, AB.Used)
@@ -14669,7 +14778,12 @@ do
 	addB.AnchorPoint, addB.Position = Vector2.new(1, 0), UDim2.new(1, 0, 0, 0)
 	field.FocusLost:Connect(function(enter) if enter then U.Safe("loadout add", addName) end end)
 end
-App.SwitchAfter.UpgradeQueue = function(v) App.Flash(v and "Upgrades you picked are bought again" or "Upgrades are paused", v and T.Good or T.Sub) end
+App.SwitchAfter.UpgradeQueue = function(v)
+	UQ.OffSaid, App.UQSig = nil, nil
+	if App.UQOff then App.UQOff.Visible = not v end
+	if UQ.Waking then return end   -- (it's told with what you just did)
+	App.Flash(v and "Upgrades you picked are bought again" or "Upgrades are off: Wspr buys none of the levels you picked", v and T.Good or T.Sub)
+end
 App.SwitchAfter.AimAuto = function(v) App.Flash(v and "Auto targeting is on" or "Auto targeting is off", v and T.Good or T.Sub) App.SU.Draw() end
 function App.SU.AnyOpen()
 	for k in pairs(App.SU.Cards) do if App.SU.Open[k] then return true end end
@@ -14996,7 +15110,15 @@ do
 		App.Flash("Cleared the upgrade queue (" .. U.Plural(n, "tower") .. ")", T.Sub)
 	end, nil, 1)
 	App.UQCount = U.Text({ Parent = list, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 1 })
-	App.UQList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
+	-- the main switch is off: said here, where the towers wait, with a button that turns it on
+	App.UQOff = U.Frame({ Parent = list, Name = "Off", BackgroundColor3 = T.Warn, BackgroundTransparency = 0.88, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = 2, Visible = not Cfg.UpgradeQueue })
+	U.Corner(10).Parent = App.UQOff
+	App.UQOffText = U.Text({ Parent = App.UQOff, Text = "Upgrades are switched off, so Wspr buys nothing here.", Font = T.Bold, TextSize = 13, TextColor3 = T.Text, TextWrapped = true, Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -152, 1, 0) })
+	do
+		local b = U.Button(App.UQOff, "Turn it on", "primary", function() App.SetOption("UpgradeQueue", true) pcall(App.PageUpdate.Queue) end, 110)
+		b.AnchorPoint, b.Position = Vector2.new(1, 0.5), UDim2.new(1, -12, 0.5, 0)
+	end
+	App.UQList = U.Frame({ Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3 })
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.UQList
 	App.UQRows, App.UQSig = {}, nil
 
@@ -15055,11 +15177,12 @@ App.PageUpdate.Queue = function()
 		local q = x.Q
 		if q and x.Sub then
 			local cur = AR.FindByHash(q.Hash)
-			x.Sub.Text = string.format("%s  →  %s  ·  %s", cur and App.LevelText(cur.Level) or "?", UQ.Text(q.Target), Cfg.UpgradeQueue and (q.Why or "waiting") or "paused")
+			x.Sub.Text = string.format("%s  →  %s  ·  %s", cur and App.LevelText(cur.Level) or "?", UQ.Text(q.Target), Cfg.UpgradeQueue and (q.Why or "waiting") or "not bought: upgrades are off")
 			if x.Strip then x.Strip(Cfg.UpgradeQueue and true or false) end
 		end
 	end
-	App.UQCount.Text = U.Plural(UQ.Bought, "level") .. " bought from the queue this match" .. (Cfg.UpgradeQueue and "" or "  ·  paused")
+	App.UQCount.Text = U.Plural(UQ.Bought, "level") .. " bought from the queue this match"
+	if App.UQOff.Visible == (Cfg.UpgradeQueue and true or false) then App.UQOff.Visible = not Cfg.UpgradeQueue end
 end
 
 --// ==========================================================
@@ -15326,6 +15449,8 @@ function App.ABLine(x, g)
 		return table.concat(bits, "  ·  ")
 	end
 	local cd, gap = AB.FullCooldown(g), g.Auto and AB.ChainGap(g)
+	local now = g.Items[1] and AB.Info(g.Items[1], x.Name, g.Tower).Name
+	if now and now ~= x.Name and not string.find(now, "%d", 1, true) then table.insert(bits, U.Esc(now)) end   -- (what it's called at its level)
 	if #g.Items > 1 then table.insert(bits, U.Plural(#g.Items, "tower")) end
 	if cd > 0 then table.insert(bits, math.ceil(cd) .. "s cooldown" .. (gap and (", one every " .. math.ceil(gap) .. "s") or "")) elseif gap then table.insert(bits, "taking turns") end
 	local cost = g.Items[1] and AB.InfoAt[g.Items[1]] and AB.InfoAt[g.Items[1]].Cost
@@ -15647,7 +15772,7 @@ function App.SU.Upgrades(c, parent, order, name)
 				App.Flash("Pick a goal above 0 for " .. name .. " first", T.Warn)
 			elseif v then
 				local f = UQ.GroupFirst(ng)
-				App.Flash((count > 0 and ("The first " .. U.Plural(count, name)) or ("Every " .. name)) .. (f and (" goes to " .. UQ.Text(f) .. ", then to ") or " goes up to ") .. UQ.Text(target), T.Good)
+				App.Flash((count > 0 and ("The first " .. U.Plural(count, name)) or ("Every " .. name)) .. (f and (" goes to " .. UQ.Text(f) .. ", then to ") or " goes up to ") .. UQ.Text(target) .. UQ.Wake(), T.Good)
 			else
 				App.Flash(name .. ": Wspr doesn't upgrade it", T.Sub)
 			end
@@ -22138,6 +22263,7 @@ function Prof.Apply(data)
 		local v = data[k]
 		if v ~= nil and Store.Accept(k, v) then Cfg[k] = Prof.Copy(v) end
 	end
+	AB.Tidy(Cfg)
 	Store.Save()
 	-- every screen that shows these settings draws again
 	for _, k in ipairs(Prof.KEYS) do
@@ -28490,7 +28616,7 @@ function AB.FindButton(g, ab)
 	local pg = LP:FindFirstChildOfClass("PlayerGui")
 	if not pg then return nil end
 	local names = {}
-	for _, n in ipairs({ g.Name, rawget(ab, "Name"), rawget(ab, "DisplayName") }) do
+	for _, n in ipairs({ g.Name, AB.Info(ab, g.Name, g.Tower).Name, rawget(ab, "Name") or false, rawget(ab, "DisplayName") or false }) do
 		if type(n) == "string" and n ~= "" then names[AR.Key(n)] = true end
 	end
 	local icon = AB.IconOf(ab)
@@ -28624,6 +28750,14 @@ function AB.Fire(key, fromKey)
 		App.Flash(label .. ": point at a tower and press again (" .. want .. ")", T.Warn)
 		App.ABarPop(key, false)
 		return false
+	end
+	if AB.SPOT[g.Kind] then
+		-- you aim it yourself: the game's own aiming starts. When there's no icon to press for that, the key sends it
+		-- where Wspr would aim it, so it always does something
+		local b = AB.FindButton(g, list[1])
+		if not (b and AB.PressButton(b)) then return AB.SpotKey(g, list, readyAt) end
+		App.ABarPop(key, true)
+		return true
 	end
 	for _, ab in ipairs(list) do
 		AB.Busy[ab] = true
@@ -29389,10 +29523,11 @@ function AB.Ground(p, foes)
 end
 -- how far a tower's ability reaches (nil: the game doesn't say), and how big the area it hits is
 function AB.RangeOf(e, ab)
-	local r = AB.NumOf(ab, AB.RANGE_KEYS, 1, 2000)
+	if AB.Get(ab, "ManualAimInfiniteRange") == true then return nil end   -- (everywhere)
+	local r = AB.NumOf(ab, AB.AIM_RANGE, 1, 2000) or AB.NumOf(ab, AB.RANGE_KEYS, 1, 2000)
 	if r then return r, true end   -- (true: the ability's own)
 	local obj = e and e.Obj
-	for _, k in ipairs({ "GetRange", "GetCurrentRange" }) do
+	for _, k in ipairs({ "GetCurrentRange", "GetRange" }) do   -- (the first is what the game itself checks an aimed spot with)
 		if type(AB.Field(obj, k)) == "function" then
 			local ok, v = Hash.Game(function() return obj[k](obj) end)
 			if ok and type(v) == "number" and v > 0 and v < 2000 then return v end
@@ -29408,6 +29543,34 @@ function AB.RangeOf(e, ab)
 	end
 	return nil
 end
+AB.AIM_RANGE = { "ManualAimCustomRange" }
+-- the game's own modules that know where the path runs
+function AB.PathMods()
+	if AB.PathSet then return AB.PathSet end
+	if os.clock() - (AB.PathTry or -99) < 10 then return nil end
+	AB.PathTry = os.clock()
+	local shared = S.ReplicatedStorage:FindFirstChild("TDX_Shared")
+	local common, set = shared and shared:FindFirstChild("Common"), {}
+	for k, name in pairs({ Near = "PathUtilities", Lines = "PathHandler", Map = "MapHandler", Team = "TeamUtilities" }) do
+		local m = common and common:FindFirstChild(name)
+		if not (m and m:IsA("ModuleScript")) then return nil end
+		local ok, mod = Hash.Require(m)
+		if not (ok and type(mod) == "table") then return nil end
+		set[k] = mod
+	end
+	AB.PathSet = set
+	return set
+end
+-- an ability that goes on the path wants a spot ON it, and enemies walk a little beside it: the spot the game itself would
+-- take when you point there. nil when the game can't be asked
+function AB.OnPath(p)
+	local m = AB.PathMods()
+	if not m then return nil end
+	local ok, q = Hash.Game(function()
+		return (m.Near.GetClosestPointOnPath(p, m.Lines.GetPathLineSegments(m.Team.GetLocalPlayerTeamIndex()), nil, m.Map.GetFreeAimForPathTargeting()))
+	end)
+	return ok and typeof(q) == "Vector3" and AB.Flat(q, p) < 40 and q or nil
+end
 function AB.RadiusOf(ab, key) return AB.NumOf(ab, AB.RADIUS_KEYS, 2, 200) or (AB.IsPatrol(key) and 25 or 15) end
 
 -- ---------- where to aim ----------
@@ -29416,20 +29579,27 @@ AB.SPOTS = {
 	{ "strong", "Strongest", "the strongest enemy" }, { "near", "Closest", "the closest enemy" }, { "mine", "Your spot", "your spot" },
 }
 AB.MySpot, AB.SpotArea, AB.SpotFree, AB.SpotBad, AB.SpotFails, AB.SpotWhy, AB.SpotGone, AB.SpotHit = {}, {}, {}, {}, {}, {}, {}, {}
+-- [tower|ability] = the furthest spot that worked, and { D, Till }: closer than this for a while, after a no.
+-- LastNo: what the game said (for reports). Marked: [enemy] = when Wspr put a bounty on it
+AB.SpotReach, AB.SpotCap, AB.LastNo, AB.Marked, AB.SpotWait = {}, {}, {}, {}, {}
 AB.SpotNext = setmetatable({}, { __mode = "k" })
 AB.SentAt = {}   -- [tower] = the last spot Wspr itself sent
 AB.KEEP = 10     -- seconds until a Patrol that stays where it is gets the same spot again, in case the game let it run out
 function AB.IsPatrol(key) return string.find(string.lower(string.match(tostring(key), "·%s*(.+)$") or ""), "patrol", 1, true) ~= nil end
+-- Golden Mobster's and Mobster's bounty: it pays by the health of who has it, and an enemy can have only one
+function AB.IsBounty(key) return string.find(string.lower(string.match(tostring(key), "·%s*(.+)$") or ""), "bounty", 1, true) ~= nil end
+function AB.FoeKey(f) return f.Model or tostring(f.Id) end
 -- it keeps working where you put it (Patrol): only moved when the enemies have moved on
 function AB.Stays(g) return AB.IsPatrol(g.Key) end
 function AB.SpotRules()
 	if type(Cfg.SpotRules) ~= "table" then Cfg.SpotRules = {} end
 	return Cfg.SpotRules
 end
--- what you picked for an ability. Patrol costs nothing, so it starts switched on; the others wait for you
+-- what you picked for an ability. Patrol and a bounty cost nothing, so they start switched on; the others wait for you
 function AB.SpotRule(key)
 	local r = AB.SpotRules()[key]
 	if r then return r end
+	if AB.IsBounty(key) then return { On = true, Aim = "strong", Wave = 0, Min = 3 } end
 	return { On = AB.IsPatrol(key), Aim = "crowd", Wave = 0, Min = AB.IsPatrol(key) and 1 or 3 }
 end
 function AB.AreaOf(at, key) return string.sub(at, -#key - 1) == "|" .. key end   -- (a whole name: not "Super Hangar" for "Hangar")
@@ -29438,6 +29608,7 @@ function AB.SetSpot(key, k, v)
 	r[k] = v
 	AB.SpotRules()[key] = r
 	AB.SpotBad[key], AB.SpotFails[key], AB.SpotHit[key], AB.SpotWhy[key] = nil, nil, nil, nil
+	for at in pairs(AB.SpotCap) do if AB.AreaOf(at, key) then AB.SpotCap[at] = nil end end
 	for at in pairs(AB.SpotArea) do if AB.AreaOf(at, key) then AB.SpotArea[at] = nil end end
 	-- waiting after a no, or for an answer: what you just picked goes as soon as the game lets it
 	for _, g in ipairs(AB.Collect()) do
@@ -29514,6 +29685,17 @@ function AB.PickSpot(g, e, ab, rule)
 	AB.FoeFresh(foes)
 	if #foes == 0 and rule.Aim ~= "mine" then return nil, AB.FoeFrom and "no enemies on the map" or "looking for the enemies" end
 	local r, here, now = AB.RadiusOf(ab, g.Key), e.M and D.Pivot(e.M), os.clock()
+	local path, at = g.Kind == "path", tostring(e.Hash) .. "|" .. g.Key
+	-- only the enemies it reaches, when the ability itself says how far that is. The tower's own range is often just how
+	-- far it shoots, and a Patrol flies further: then the game gets asked once, a no means it does count. One that goes on
+	-- the path (a bounty) is always kept to its range: that's how the game checks it
+	local range, own = AB.RangeOf(e, ab)
+	if range and AB.SpotReach[at] then range = math.max(range, AB.SpotReach[at]) end
+	local free = AB.SpotFree[g.Key]
+	local limit = range and here and (path or free ~= true and (free == false or (own and not AB.Stays(g))))
+	if path and limit then range = math.max(range - 1.5, range * 0.8) end   -- (they walk a little beside the path)
+	local cap = here and AB.SpotCap[at]
+	if cap and now < cap.Till and rule.Aim ~= "mine" then range, limit = math.min(range or math.huge, cap.D), true end
 	local function near(p, by)
 		local out = {}
 		for _, f in ipairs(foes) do if AB.Flat(f.P, p) <= by then table.insert(out, f) end end
@@ -29532,6 +29714,9 @@ function AB.PickSpot(g, e, ab, rule)
 	if rule.Aim == "mine" then
 		local m = AB.SpotFor(g.Key, e.Hash)
 		if not m then return nil, "it has no spot yet: press Pick on the map" end
+		local on = path and AB.OnPath(m.P)
+		if on then m = { P = on, DX = m.DX, DZ = m.DZ } end
+		if path and limit and AB.Flat(m.P, here) > range + 2 then return nil, "your spot is too far away for it" end
 		local group = near(m.P, r * 1.2)
 		local n, min = #group, math.max(tonumber(rule.Min) or 1, 1)
 		-- a Patrol goes there and stays, whether they're there yet or not. One with a cooldown waits for them
@@ -29544,17 +29729,31 @@ function AB.PickSpot(g, e, ab, rule)
 		end
 		return s
 	end
-	-- only the enemies it reaches, when the ability itself says how far that is. The tower's own range is often just how
-	-- far it shoots, and a Patrol flies further: then the game gets asked once, a no means it does count
-	local range, own = AB.RangeOf(e, ab)
-	local free, list, far = AB.SpotFree[g.Key], foes, false
-	local limit = range and here and free ~= true and (free == false or (own and not AB.Stays(g)))
+	local list, far = foes, false
 	if limit then
 		list = near(here, range)
+		local least = path and AB.Field(e.Obj, "GetCurrentMinRange")
+		if type(least) == "function" then
+			-- (some towers can't aim right next to themselves)
+			local ok, v = Hash.Game(function() return least(e.Obj) end)
+			if ok and type(v) == "number" and v > 0 then for i = #list, 1, -1 do if AB.Flat(list[i].P, here) < v then table.remove(list, i) end end end
+		end
 		if #list == 0 then
-			if free == false then return nil, "no enemies in its range" end
+			if free == false or path or cap then return nil, "no enemies in its range" end
 			list, far = foes, true
 		end
+	end
+	if AB.IsBounty(g.Key) then
+		-- one that has a bounty already doesn't get another: the next one is worth more
+		-- (after a while it's tried once more: it may have missed)
+		local new, old = {}, {}
+		for _, f in ipairs(list) do
+			local t = AB.Marked[AB.FoeKey(f)]
+			if not t then table.insert(new, f) elseif now - t > 90 then table.insert(old, f) end
+		end
+		if #new == 0 then new = old end
+		if #new == 0 and not rule.Now then return nil, "everyone in its range has a bounty" end
+		if #new > 0 then list = new end
 	end
 	AB.SortWant = now + 2
 	AB.FoeSort(foes)
@@ -29636,8 +29835,8 @@ function AB.PickSpot(g, e, ab, rule)
 		end
 	end
 	p = ahead or p
-	if range and here and free == nil and AB.Flat(p, here) > range then far = true end
-	local s = { P = AB.Ground(p, foes), N = #group, R = r, Foe = best, Far = far, Lead = ahead ~= nil }
+	if range and here and free ~= false and not limit and AB.Flat(p, here) > range then far = true end
+	local s = { P = path and AB.OnPath(p) or AB.Ground(p, foes), N = #group, R = r, Foe = best, Far = far, Lead = ahead ~= nil }
 	if g.Kind == "line" then s.DX, s.DZ = along(p) end
 	return s
 end
@@ -29708,9 +29907,15 @@ function AB.SendSpot(c, e, s, done)
 		AR.MarkOwn(inst, args, "spot")
 		local res = table.pack(pcall(inst[method], inst, table.unpack(args, 1, n)))
 		AR.OwnDone(args)
-		local said = nil
-		if method == "InvokeServer" then said = res[2] end   -- (false is an answer too)
-		done(res[1], said)
+		local said, cd, why = nil, nil, nil
+		if method == "InvokeServer" then
+			said = res[2]   -- (false is an answer too: then it says why)
+			for i = 2, math.min(res.n, 6) do
+				if type(res[i]) == "string" and #res[i] > 1 then why = why or res[i] elseif type(res[i]) == "number" then cd = cd or res[i] end
+			end
+		end
+		if not res[1] then why = tostring(res[2]) end
+		done(res[1], said, why, cd)
 	end)
 	return true
 end
@@ -29724,12 +29929,23 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 	AB.SpotArea[h .. "|" .. key], AB.SentAt[h] = set, set
 	-- it didn't go: back to what was there, unless you've picked something else in the meantime
 	local function back() if AB.SpotArea[h .. "|" .. key] == set then AB.SpotArea[h .. "|" .. key] = area end end
-	local function over(took, said)
+	local here = e.M and D.Pivot(e.M)
+	local dist, at = here and AB.Flat(s.P, here), h .. "|" .. key
+	if AB.IsBounty(key) and s.Foe then
+		for k, t in pairs(AB.Marked) do if now - t > 600 then AB.Marked[k] = nil end end
+		AB.Marked[AB.FoeKey(s.Foe)] = now
+	end
+	local function over(took, said, wait)
 		AB.Busy[ab] = nil
-		local cd = math.max(AB.Cooldown(ab), AB.FullCooldown(g) - (os.clock() - now), took == nil and 4 or 0.5)
+		local cd = math.max(AB.Cooldown(ab), (wait or AB.CdOf(g, ab)) - (os.clock() - now), took == nil and 4 or 0.5)
 		if took ~= false then
 			AB.SpotNext[ab] = os.clock() + cd
-			if s.Far then AB.SpotFree[key] = took == true end
+			if s.Far and (took or AB.SpotFree[key] == nil) then AB.SpotFree[key] = took == true end
+			if took and dist then AB.SpotReach[at] = math.max(AB.SpotReach[at] or 0, dist) end
+			-- (a tower that doesn't say how far it reaches keeps what was found out)
+			local c = AB.SpotCap[at]
+			if took and c and dist and not AB.RangeOf(e, ab) then c.D, c.Till = math.max((AB.SpotReach[at] + c.No) / 2, AB.SpotReach[at]), os.clock() + 300 else AB.SpotCap[at] = nil end
+			AB.SpotWait[key] = nil
 			if took == nil then AB.SpotHit[key] = AB.SpotHit[key] or "sent, the game doesn't say if it worked" else AB.SpotFails[key], AB.SpotHit[key] = nil, nil end
 			if s.Again then return end   -- the same spot once more: nothing new to tell
 			AB.SpotGone[key] = (AB.SpotGone[key] or 0) + 1
@@ -29741,6 +29957,10 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 			return
 		end
 		back()
+		if s.Foe then AB.Marked[AB.FoeKey(s.Foe)] = nil end
+		local range = AB.RangeOf(e, ab)
+		AB.LastNo[key] = string.format("%s  ·  %s from the tower, reach %s, %s, wave %s", tostring(said or "no reason given"), dist and string.format("%.0f studs", dist) or "?",
+			range and string.format("%.0f", range) or "not limited", s.Mine and "your spot" or tostring(rule.Aim), tostring((App.Data or {}).Wave))
 		if s.Again and area then
 			-- it's there already and the game doesn't want to hear it twice: that's not a no to the spot
 			area.T = os.clock()
@@ -29753,31 +29973,55 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 			AB.SpotNext[ab] = os.clock() + 1
 			return
 		end
-		if s.Far then
+		local words = string.lower(tostring(said or ""))
+		local tooFar = string.find(words, "range", 1, true) ~= nil or string.find(words, "too far", 1, true) ~= nil
+		if s.Far and (tooFar or AB.SpotFree[key] ~= true) then
 			-- that far doesn't work, so its range does count
 			AB.SpotFree[key] = false
 			AB.SpotNext[ab] = os.clock() + 1
+			if s.Press == 1 then AB.SpotKey(g, { ab }, { [ab] = ai }, 1) end
 			return
+		end
+		if dist and not s.Mine and (tooFar or said == nil and g.Kind == "path") then
+			-- that's too far: closer to the tower for a while. When the game says so itself that's no reason to stop
+			local c, yes = AB.SpotCap[at] or { No = dist }, AB.SpotReach[at]
+			if yes and yes >= dist then AB.SpotReach[at], yes = nil, nil end
+			c.No = math.min(c.No, dist)
+			c.D, c.Till = math.max(range and dist * 0.85 or yes and (yes + c.No) / 2 or dist * 0.7, 8), os.clock() + 60
+			AB.SpotCap[at] = c
+			if tooFar and dist > 10 then
+				AB.SpotNext[ab] = os.clock() + 1
+				if s.Press and s.Press < 6 then AB.SpotKey(g, { ab }, { [ab] = ai }, s.Press) end
+				return
+			end
 		end
 		local f = (AB.SpotFails[key] or 0) + 1
 		AB.SpotFails[key] = f
 		AB.SpotNext[ab] = os.clock() + 2 * f
-		Con.Log("WARN", "aimed " .. g.Name .. " wasn't taken by the game: " .. tostring(said))
-		if f >= 4 then
+		Con.Log("WARN", "aimed " .. g.Name .. " wasn't taken by the game: " .. tostring(said or "it didn't say why"))
+		if s.Press then App.Flash("The game didn't take " .. g.Name .. (said and ": " .. tostring(said) or ""), T.Warn) end
+		if f >= 4 and AB.SpotCalls()[key] and not s.Mine then
+			-- how it's sent is right (that's how you sent it), so it's something that passes: again in a while
+			local pause = math.min(30 * 2 ^ (f - 4), 120)
+			AB.SpotWait[key] = os.clock() + pause
+			AB.SpotBad[key] = "the game keeps saying no" .. (said and " (" .. tostring(said) .. ")" or "") .. ". Wspr tries again in a moment"
+			if f == 4 then App.Flash("The game keeps saying no to " .. g.Name .. ". Wspr tries again every now and then.", T.Warn) end
+		elseif f >= 4 then
 			AB.SpotBad[key] = s.Mine and "stopped: the game said no to your spot " .. f .. " times. Pick another one"
 				or "stopped: the game said no " .. f .. " times. Use it once yourself and Wspr sees how it's aimed"
 			App.Flash("Stopped aiming " .. g.Name .. (s.Mine and ": the game doesn't take your spot. Pick another one." or ": the game doesn't take it. Use it once yourself, then Wspr knows how."), T.Warn)
 		end
 	end
-	local ok, why = AB.SendSpot(call, e, s, function(sent, reply)
+	local ok, why = AB.SendSpot(call, e, s, function(sent, reply, words, wait)
 		task.wait(0.9)
 		if not Live.Alive then return end
-		if not sent or reply == false or type(reply) == "string" then over(false, sent and reply or "error")
-		elseif reply == true or type(reply) == "table" or AB.Cooldown(ab) > before + 0.3 or not AB.Ready(ab) then over(true)
+		if not sent or reply == false or type(reply) == "string" then over(false, words)
+		elseif reply == true or type(reply) == "table" or AB.Cooldown(ab) > before + 0.3 or not AB.Ready(ab) then over(true, nil, wait and wait > 0 and wait < 900 and wait or nil)
 		else over(nil) end
 	end)
 	if not ok then
 		AB.Busy[ab] = nil
+		if s.Foe then AB.Marked[AB.FoeKey(s.Foe)] = nil end
 		back()
 		AB.SpotNext[ab] = os.clock() + 5
 		return false, why
@@ -29786,7 +30030,10 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 end
 -- one ability on all your towers that have it. Says what it's doing
 function AB.SpotTry(g, rule)
-	if AB.SpotBad[g.Key] then return AB.SpotBad[g.Key] end
+	if AB.SpotBad[g.Key] then
+		if not AB.SpotWait[g.Key] or os.clock() < AB.SpotWait[g.Key] then return AB.SpotBad[g.Key] end
+		AB.SpotBad[g.Key], AB.SpotWait[g.Key] = nil, nil
+	end
 	local from = tonumber(rule.Wave) or 0
 	if from > (tonumber((App.Data or {}).Wave) or 0) then return "waiting for wave " .. from end
 	local call, why = AB.SpotCall(g)
@@ -29834,14 +30081,14 @@ function AB.SpotStep()
 			local rule = AB.SpotRule(g.Key)
 			-- they're watched while it cools down too, and for your key: that's how Wspr knows who's in front
 			-- (that's done a few at a time, from frame to frame: AB.FoeBeat)
-			if rule.On and (Cfg.AutoAbility or AB.BindOf(g.Key)) then AB.FoeWant = os.clock() + 2 end
+			if rule.On and Cfg.AutoAbility or AB.BindOf(g.Key) then AB.FoeWant = os.clock() + 2 end
 			local doing = rule.On and Cfg.AutoAbility and (AB.SpotTry(g, rule) or AB.Stays(g) and AB.SpotWhy[g.Key]) or nil
 			AB.SpotWhy[g.Key] = doing
 		end
 	end
 end
 -- your key for it, while Wspr aims it: straight at the enemies. True if it went
-function AB.SpotKey(g, list, at)
+function AB.SpotKey(g, list, at, again)
 	local rule = AB.SpotRule(g.Key)
 	if rule.Aim == "mine" and not AB.SpotFor(g.Key) then return AB.PickStart(g.Key) end   -- no spot yet: pick it now
 	local call, why = AB.SpotCall(g)
@@ -29851,6 +30098,7 @@ function AB.SpotKey(g, list, at)
 		local s, w
 		if e then s, w = AB.PickSpot(g, e, ab, { Aim = rule.Aim, Min = 1, Now = true }) end
 		if s then
+			s.Press = (tonumber(again) or 0) + 1   -- (your key: a no is told to you, and one that was too far goes again, closer)
 			AB.SpotBad[g.Key] = nil
 			local ok, w2 = AB.FireSpot(g, at[ab], e, ab, call, s, rule)
 			if ok then n, sent, mine = n + s.N, true, s.Mine else why = w2 end
@@ -30149,7 +30397,16 @@ function AB.Learn(e, a, remote, method, args, at)
 		-- you moved a Patrol yourself: it stays there for a bit
 		AB.SpotArea[tostring(e.Hash) .. "|" .. key] = { P = s.P, R = AB.RadiusOf(a.Ab, key), T = os.clock(), Until = os.clock() + 15 }
 		local here, range = e.M and D.Pivot(e.M), AB.RangeOf(e, a.Ab)
-		if here and range and AB.Flat(here, p) > range * 1.05 then AB.SpotFree[key] = true end
+		if here and range and AB.Flat(here, p) > range * 1.05 then
+			-- further than its range: for a spot on the path only that far counts, the others go anywhere then
+			if a.Kind == "path" then AB.SpotReach[tostring(e.Hash) .. "|" .. key] = AB.Flat(here, p) else AB.SpotFree[key] = true end
+		end
+		if AB.IsBounty(key) then
+			-- (you put a bounty there: the strongest around it has it now)
+			local got
+			for _, f in ipairs(AB.Foes()) do if AB.Flat(f.P, p) <= AB.RadiusOf(a.Ab, key) and (not got or f.Hp > got.Hp) then got = f end end
+			if got then AB.Marked[AB.FoeKey(got)] = os.clock() end
+		end
 		App.SU.Stale = true
 		local rule = AB.SpotRule(key)
 		if rule.On and rule.Aim == "mine" and Cfg.AutoAbility then App.Flash(a.Name .. (AB.IsPatrol(key) and " stays on that spot now" or ": that's your spot now"), T.Good) end
@@ -30219,9 +30476,10 @@ function AB.Remember()
 					s = { Name = e.Name, List = {} }
 					AB.Seen()[k] = s
 				end
-				local was, kind = s.List[a.Name], a.Kind or "auto"
-				if (not was or was.Kind ~= kind) and #a.Name <= 60 then
-					s.List[a.Name] = { Kind = kind }
+				local name = AB.Base(a.Name)
+				local was, kind = s.List[name], a.Kind or "auto"
+				if (not was or was.Kind ~= kind) and #name <= 60 then
+					s.List[name] = { Kind = kind }
 					new = true
 				end
 			end
@@ -30280,6 +30538,7 @@ function AB.Towers()
 		return by[k]
 	end
 	local function has(t, name, kind, g)
+		name = AB.Base(name)
 		local x = t.Has[AR.Key(name)]
 		if x then x.G = x.G or g return end
 		x = { Name = name, Key = AB.Key(t.Name, name), Kind = kind, G = g }
@@ -30350,6 +30609,7 @@ function AB.FoeReport(out)
 		if #names > 0 then table.insert(out, "  its fields: " .. table.concat(names, ", ")) end
 	end
 	for _, x in ipairs(AB.Saw) do table.insert(out, "  used by hand: " .. x) end
+	for key, x in pairs(AB.LastNo) do table.insert(out, "  last no to " .. key .. ": " .. x) end
 	for _, g in ipairs(AB.Collect()) do
 		if not g.Auto then
 			local rule, own, m = AB.SpotRule(g.Key), 0, AB.SpotFor(g.Key)
@@ -30358,6 +30618,7 @@ function AB.FoeReport(out)
 				m and string.format("%.0f %.0f %.0f%s", m.P.X, m.P.Y, m.P.Z, m.Old and " (kept from before)" or "") or "none", own))
 			local ab, fl = g.Items[1], {}
 			for _, x in ipairs(AB.KIND_FLAGS) do if AB.Get(ab, x[1]) then table.insert(fl, x[1]) end end
+			for k, v in next, ab do if type(k) == "string" and string.sub(k, 1, 9) == "ManualAim" and v and #fl < 12 then table.insert(fl, k .. "=" .. tostring(v)) end end
 			local c = AB.SpotCalls()[g.Key]
 			table.insert(out, string.format("  %s  kind=%s (%s)  number=%s  range=%s  radius=%s  call=%s  used=%d  now: %s", g.Key, tostring(g.Kind), #fl > 0 and table.concat(fl, ",") or "no flag",
 				tostring(AB.NumSeen[g.Key] or g.Num), tostring(AB.RangeOf(AR.FindByHash(g.Hashes[1]) or {}, ab)), tostring(AB.NumOf(ab, AB.RADIUS_KEYS, 2, 200)),
