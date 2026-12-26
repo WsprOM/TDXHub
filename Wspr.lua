@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.47.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.48.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -108,7 +108,7 @@ local Cfg = {
 	Theme = "Runic Violet", Look = 1, Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", TowerView = "kind", Zoomed = false, BigMinimize = false, DevMode = false, UpgradeQueue = true, ChainAbilities = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false, SkipMaps = {}, SkipHold = false,
 	AutoRepair = false, RepairWarn = true, RepairSkip = {},
-	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideLine = true, GuideAuto = false, GuideAbilities = false, PlanPos = false, PlanNumbers = true, GuideKey = "RightBracket",
+	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideLine = true, GuideAuto = false, GuideAbilities = false, PlanPos = false, PlanNumbers = true, EndScreen = true, GuideKey = "RightBracket",
 	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyGuideAuto = false, KeyDraw = false, KeyHide = false, KeyVote = false, HideVote = false, HudHide = {}, HudScale = 1, HudClear = "Off",
 	Dust = "Calm", RuneCircle = true, Motion = true, Intro = true, GuideSmall = false,
 	TestReport = false,
@@ -1048,6 +1048,11 @@ App.Art6 = { Wait = {}, Pre = "r4_", Names = { "seal" }, Kit = "seal", KIT = {
 	bigS = { 0, 0, 500, 500 }, bigL = { 504, 0, 500, 500 }, bigC = { 0, 504, 500, 500 }, bigT = { 504, 504, 500, 500 }
 } }
 App.Art7 = { Wait = {}, Pre = "r4_", Names = { "dial" }, Kit = "dial", KIT = { dialS = { 0, 0, 500, 500 }, dialW = { 504, 0, 500, 500 }, dialB = { 0, 504, 500, 500 }, dialG = { 504, 504, 500, 500 } } }
+-- the end of a match: the rays, and the W in its four blades (w: steel, wg: the light round it)
+App.Art8 = { Wait = {}, Pre = "r4_", Names = { "end" }, Kit = "end", KIT = {
+	rays = { 0, 0, 500, 500 }, w1 = { 504, 0, 83, 175 }, wg1 = { 504, 200, 133, 225 }, w2 = { 641, 0, 45, 155 }, wg2 = { 641, 200, 95, 205 }, w3 = { 740, 0, 83, 175 }, wg3 = { 740, 200, 133, 225 },
+	w4 = { 877, 0, 45, 155 }, wg4 = { 877, 200, 95, 205 }, crack = { 0, 504, 120, 260 }, line = { 124, 504, 600, 12 }
+} }
 App.Art9 = { Wait = {}, Pre = "r4_", Names = { "stripe" }, KIT = {} }   -- (a tile that repeats: it can't be on a sheet)
 function App.Art.Load(A)
 	if A.Left then return end
@@ -1090,6 +1095,7 @@ App.Art.Load(App.Art4)
 App.Art.Load(App.Art5)
 App.Art.Load(App.Art6)
 App.Art.Load(App.Art7)
+App.Art.Load(App.Art8)
 App.Art.Load(App.Art9)
 -- the set a small picture is in
 function App.Art.Of(name)
@@ -5144,6 +5150,7 @@ function BL.Ended(res, how)
 	if not R or R.Rec.Result then return end
 	R.Rec.Result = res
 	R.Rev += 1
+	pcall(App.Fin.Note, R)
 	Con.Event("info", "Battle " .. res .. " at wave " .. tostring(R.Rec.Waves))
 	Con.Log("INFO", "battle " .. res .. ": " .. how)
 	BL.SaveNow()
@@ -5234,6 +5241,7 @@ function BL.Begin()
 		Steps = {}, WaveLog = {}, SpeedLog = {}, Loadout = table.clone(AR.Loadout), Players = #S.Players:GetPlayers(), Waves = 0, Duration = 0,
 	}
 	BL.R = SR.NewRecorder(rec)
+	BL.R.Zero = { Back = AR.Stats.Replaced, Fixes = App.RP.Done, Given = App.RP.Given }   -- (counted from here on)
 	local have = SR.TakeStart(BL.R)
 	Con.Log("INFO", "battle log: recording this match on " .. rec.Map .. (have > 0 and (" (" .. have .. " towers already placed)") or ""))
 end
@@ -5261,6 +5269,8 @@ function BL.Tick()
 	if now - (BL.TickAt or 0) < 1 then return end
 	BL.TickAt = now
 	local rec = R.Rec
+	-- it's over, and the game asks for a mode again: that's the next match, with a battle of its own
+	if rec.Result and App.Fin.Again() then return BL.Finish() end
 	if rec.Map == "unknown map" then rec.Map = SR.MapName() end
 	-- the game's own name for the mode wins (before it's picked, there's only what you joined)
 	local gm = BL.GameMode()
@@ -5283,7 +5293,7 @@ function BL.Tick()
 		table.insert(rec.SpeedLog, { V = sp, T = secs, W = w })
 		R.Rev += 1
 	end
-	rec.Duration, rec.Hp, rec.Max, rec.Cash = secs, d.Hp, d.Max, AR.Cash()
+	if not rec.Result then rec.Duration, rec.Hp, rec.Max, rec.Cash = secs, d.Hp, d.Max, AR.Cash() end   -- (the end screen isn't part of it)
 	-- save it every 10 seconds while something changed (the duration alone doesn't count)
 	if R.Rev ~= R.SavedRev and now - (BL.SavedAt or 0) > 10 then
 		R.SavedRev, BL.SavedAt = R.Rev, now
@@ -5915,6 +5925,7 @@ function RP.Let(why, now)
 	-- what it did, for the report: does the health go up, does it cost cash
 	local hp, cash = RP.Health(e), AR.Cash()
 	local line = string.format("%s: held %.1f s (%s%s)", e.Name, secs, why, h.Began and "" or ", the game didn't confirm it")
+	if h.Hp and hp and hp > h.Hp then RP.Given = (RP.Given or 0) + hp - h.Hp end
 	if h.Hp and hp then line ..= string.format("  health %.0f to %.0f", h.Hp, hp) end
 	if h.Cash and cash then line ..= string.format("  cash %.0f to %.0f", h.Cash, cash) end
 	table.insert(RP.Log, os.date("%H:%M:%S") .. "  " .. line)
@@ -8056,7 +8067,7 @@ end
 -- A lobby button on screen counts only on an end screen: a result word (Victory, Defeat, Game over...), words
 -- around it that only an end screen has (rewards, waves survived...), a parent named like one, or the base at 0.
 -- So the lobby button of a settings menu you opened mid-match is never pressed. Then the battle log is saved,
--- and with "Back to lobby after the match" on Wspr presses it after 5s, so auto join goes again
+-- and with "Back to lobby after the match" on Wspr presses it after 5s (20 with the victory screen), so auto join goes again
 App.End = {
 	LOBBY = { "returntolobby", "backtolobby", "returntothelobby", "backtothelobby", "gotolobby", "lobby" },
 	NAMES = { "result", "gameover", "victory", "defeat", "reward", "summary", "complete", "endscreen", "endgame", "gameend", "matchend", "matchover", "finish", "postgame" },
@@ -8150,7 +8161,19 @@ do
 		end
 		return false
 	end
+	-- how long it waits before it goes back, and how long that still is (nil: it doesn't)
+	function E.Wait()
+		if E.Asked then return 0 end
+		local F = App.Fin
+		local show = Cfg.EndScreen and BL.R ~= nil and (F.Want ~= nil or F.Rec == BL.R.Rec or os.clock() - (E.SeenAt or 0) < 4)
+		return (show and F.WAIT or E.WAIT) + (E.More or 0)
+	end
+	function E.Left()
+		if not E.SeenAt or not (Cfg.AutoLobby or E.Asked) then return nil end
+		return E.Wait() - (os.clock() - E.SeenAt)
+	end
 	function E.Reset()
+		E.Asked, E.More = nil, nil
 		E.SeenAt, E.Why, E.Pressed, E.Tries, E.Told, E.GoneAt, E.TeleAt, E.ToldAgain, E.Lines = nil, nil, nil, nil, nil, nil, nil, nil, nil
 	end
 	-- once a second in a match (from App.Tick)
@@ -8158,6 +8181,7 @@ do
 		local now = os.clock()
 		if now - (E.CheckAt or 0) < 1 then return end
 		E.CheckAt = now
+		App.Fin.Step()
 		-- over? The game says so itself, or its end screen is up: then look right away
 		local state = App.VT.State()
 		local hot = state == "EndScreen" or E.Panel() ~= nil
@@ -8195,7 +8219,7 @@ do
 				return
 			end
 			E.SeenAt, E.Tries = now, 0
-			Con.Event("info", "The match is over (" .. tostring(sign) .. ")" .. (Cfg.AutoLobby and " - back to the lobby in " .. E.WAIT .. "s" or ""))
+			Con.Event("info", "The match is over (" .. tostring(sign) .. ")" .. (Cfg.AutoLobby and " - back to the lobby in " .. E.Wait() .. "s" or ""))
 			Con.Log("INFO", "match end: " .. tostring(sign) .. ", lobby button " .. b:GetFullName())
 			pcall(BL.SaveNow)
 		end
@@ -8204,15 +8228,16 @@ do
 			pcall(E.Note)
 		end
 		pcall(E.Judge, now)
-		if not Cfg.AutoLobby then
+		if not Cfg.AutoLobby and not E.Asked then
 			E.Why = "match over (Back to lobby is off)"
 			return
 		end
-		local left = E.WAIT - (now - E.SeenAt)
+		local left = E.Left()
 		if left > 0 then
 			E.Why = "back to the lobby in " .. math.ceil(left) .. "s"
 			return
 		end
+		if App.Fin.Gui then App.Fin.Close() return end   -- (it lies over the button)
 		if E.Tries >= E.TRIES then
 			-- the button doesn't take Wspr's press: go the way Settings' Go to lobby goes (a teleport to the lobby)
 			if not E.Told then
@@ -8237,6 +8262,750 @@ do
 		pcall(Store.Flush)
 		task.spawn(App.MV.Click, b)
 	end
+end
+
+--// ----------------------------------------------------------
+--// VICTORY SCREEN  (and Defeated: how the match went, over the game, when it has ended)
+--// ----------------------------------------------------------
+-- BL.Ended says a battle is over (App.Fin.Want), App.End.Step opens this a moment later. Everything is drawn for a screen of 1280 x 720
+-- and made bigger as a whole; on a small screen there's a smaller drawing without the two charts. The engine moves what it can
+-- (App.Fin.Glide), the rest is one function that runs while the screen is up (App.Fin.Beat)
+App.Fin = { WAIT = 20, Counts = {}, Runes = {}, Marks = {}, Loops = {}, WIDE = { V = 0.55, I = 0.283, C = 0.558, T = 0.465, O = 0.678, R = 0.553, Y = 0.502, D = 0.639, E = 0.542, F = 0.495, A = 0.565 } }
+do
+local F, MID, TS = App.Fin, Vector2.new(0.5, 0.5), Enum.EasingStyle
+F.BIG = { W = 1280, H = 720, Y = 170, K = 1, Word = 330, Z = 62, Gap = 12, Sub = 371, Say = 706, Btn = 648, X = 191, Top = 396, PW = 214, PH = 68, Room = 14, Reach = 560, Cards = 478 }
+F.SMALL = { W = 844, H = 390, Y = 74, K = 0.6, Word = 160, Z = 40, Gap = 8, Sub = 190, Say = 362, Btn = 302, X = 14, Top = 212, PW = 198, PH = 68, Room = 8, Reach = 390 }
+-- ---------- what there is to tell ----------
+-- how long a battle took, from its first wave on (waiting and voting aren't in it). nil: Wspr came in later, so it can't be compared
+function F.Took(b)
+	for _, x in ipairs(type(b.WaveLog) == "table" and b.WaveLog or {}) do
+		local w = type(x) == "table" and tonumber(x.W)
+		if w and w >= 1 then
+			if w > 1 then return nil end
+			return math.max(1, (tonumber(b.EndT) or tonumber(b.Duration) or 0) - (tonumber(x.T) or 0))
+		end
+	end
+	return nil
+end
+-- "Yesterday", "Thursday", "Dec 3"
+function F.Day(created)
+	local y, mo, d, h, mi = string.match(tostring(created or ""), "^(%d+)%-(%d+)%-(%d+) (%d+):(%d+)")
+	if not y then return "Before" end
+	local at = os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = 12 })
+	local n = os.date("*t")
+	local days = math.floor((os.time({ year = n.year, month = n.month, day = n.day, hour = 12 }) - at) / 86400 + 0.5)
+	if days <= 0 then return "Today " .. h .. ":" .. mi end
+	if days == 1 then return "Yesterday" end
+	if days < 7 then return os.date("%A", at) end
+	return os.date("%b ", at) .. tonumber(d)
+end
+function F.Gather(rec)
+	local win, m, c = rec.Result == "won", BL.R and BL.R.Rec == rec and BL.GameMode() or nil, BL.Counts(rec)
+	local took, wave = F.Took(rec), tonumber(rec.Waves) or 0
+	local o = { Win = win, Wave = wave, Last = m and m.Last or win and wave or nil, Rows = {}, Plates = {} }
+	local parts = { tostring(App.Maps.Display(rec.Map or "") or rec.Map) }
+	if rec.Mode then table.insert(parts, rec.Mode) end
+	if wave > 0 then table.insert(parts, o.Last and o.Last >= wave and ("wave " .. wave .. " of " .. o.Last) or "wave " .. wave) end
+	o.Sub = table.concat(parts, "   ·   ")
+	-- the battles before this one on the same map, in the same mode (newest first)
+	local past, best = {}, nil
+	BL.Load()
+	for _, b in ipairs(BL.List) do
+		if b ~= rec and b.Id ~= rec.Id and b.Map == rec.Map and b.Mode == rec.Mode and (b.Result == "won" or b.Result == "lost" and not win) then
+			local t = F.Took(b)
+			if win and t then best = math.min(best or t, t) end
+			if #past < 2 and (t or not win) then table.insert(past, { B = b, T = t }) end
+		end
+	end
+	o.Best = win and took ~= nil and best ~= nil and took < best
+	-- the four plates: { sign, name, number, how it's written, what's under it, is that good }
+	local function add(...) table.insert(o.Plates, { ... }) end
+	local secs = took or tonumber(rec.EndT) or tonumber(rec.Duration) or 0
+	local under, good = "", false
+	if not win then under = o.Last and o.Last > wave and U.Plural(o.Last - wave, "wave") .. " to go" or "from the first wave"
+	elseif not took then under = "since Wspr came in"
+	elseif not best then under = "your first win here"
+	elseif took < best then under, good = BL.Clock(best - took) .. " faster than before", true
+	else under = BL.Clock(took - best) .. " over your best" end
+	add("i_clock", "Time", secs, BL.Clock, under, good)
+	local hp, max = tonumber(rec.Hp), tonumber(rec.Max)
+	local pct = function(v) return math.floor(v + 0.5) .. "%" end
+	if not win then add("i_heart", "Base", 0, pct, wave > 0 and "fell in wave " .. wave or "")
+	elseif hp and max and max > 0 then add("i_heart", "Base", hp / max * 100, pct, App.MB.Comma(hp) .. " of " .. App.MB.Comma(max))
+	else add("i_heart", "Base", 100, function() return "–" end, "it stood") end
+	local whole = function(v) return App.MB.Comma(math.floor(v + 0.5)) end
+	local back = tonumber(rec.Back) or 0
+	add("i_towers", "Towers", c.place, whole, back > 0 and back .. " brought back" or c.sell > 0 and c.sell .. " sold" or "placed")
+	local fixes, given = tonumber(rec.Fixes) or 0, tonumber(rec.Given) or 0
+	if fixes > 0 then add("i_hammer", "Repairs", fixes, whole, given >= 1 and App.MB.Comma(given) .. " health given back" or "done by Wspr")
+	else add("i_match", "Upgrades", c.upgrade, whole, c.act > 0 and U.Plural(c.act, "ability", "abilities") .. " used" or "bought") end
+	-- this one and the two before it, as bars
+	if win then
+		local top = took or secs
+		for _, p in ipairs(past) do top = math.max(top, p.T) end
+		table.insert(o.Rows, { "Now", (took or secs) / top / 1.08, BL.Clock(took or secs), true })
+		for _, p in ipairs(past) do table.insert(o.Rows, { F.Day(p.B.Created), p.T / top / 1.08, BL.Clock(p.T), false }) end
+	else
+		local top = math.max(o.Last or 0, wave, 1)
+		for _, p in ipairs(past) do top = math.max(top, tonumber(p.B.Waves) or 0) end
+		table.insert(o.Rows, { "Now", wave / top, "wave " .. wave, true })
+		for _, p in ipairs(past) do
+			local won = p.B.Result == "won"
+			table.insert(o.Rows, { F.Day(p.B.Created), won and 1 or (tonumber(p.B.Waves) or 0) / top, won and "won" or "wave " .. tostring(p.B.Waves or "?"), won })
+		end
+	end
+	-- wave by wave: the cash, or what was left of the base
+	local by, last = {}, 0
+	for _, x in ipairs(rec.WaveLog or {}) do
+		local w = tonumber(x.W)
+		local v = win and tonumber(x.Cash) or not win and (tonumber(x.Hp) and tonumber(x.Max) and tonumber(x.Max) > 0 and tonumber(x.Hp) / tonumber(x.Max) * 100) or nil
+		if w and w >= 1 and w <= 400 and v then by[w], last = math.max(0, v), math.max(last, w) end
+	end
+	if not win and wave > 0 and last > 0 then last = math.max(last, wave) by[last] = 0 end
+	o.Pts, o.Top, o.From, o.To = {}, win and 1 or 100, nil, nil
+	for w = 1, last do
+		if by[w] then
+			table.insert(o.Pts, { W = w, V = by[w] })
+			o.From, o.To = o.From or w, w
+			if by[w] > o.Top then o.Top, o.TopW = by[w], w end
+		end
+	end
+	if o.To then o.To = math.max(o.To, not win and o.Last and o.Last <= 400 and o.Last or 0) end
+	return o
+end
+-- ---------- moving things ----------
+-- the engine moves it, so it stays smooth. loops: -1 for ever
+function F.Glide(o, t, props, delay, style, dir, loops, back)
+	if F.Still then
+		if not loops then for k, v in pairs(props) do o[k] = v end end
+		return
+	end
+	local ok, tw = pcall(function() return S.TweenService:Create(o, TweenInfo.new(t, style or TS.Quint, dir or Enum.EasingDirection.Out, loops or 0, back or false, delay or 0), props) end)
+	if not ok then for k, v in pairs(props) do o[k] = v end return end
+	table.insert(F.Loops, tw)   -- (closing it stops them all, also those that were still to come)
+	tw:Play()
+end
+function F.Fades(x)
+	if x:IsA("UIStroke") then return { "Transparency" } end
+	if not x:IsA("GuiObject") then return {} end
+	if x:IsA("ImageLabel") then return { "ImageTransparency", "BackgroundTransparency" } end
+	if x:IsA("TextLabel") or x:IsA("TextButton") then return { "TextTransparency", "BackgroundTransparency" } end
+	return { "BackgroundTransparency" }
+end
+-- it comes from below, and all that's in it fades in with it
+function F.Come(o, at, from)
+	if F.Still then return end
+	local to, all = o.Position, o:GetDescendants()
+	o.Position = to + UDim2.fromOffset(0, from or 42)
+	F.Glide(o, 0.75, { Position = to }, at)
+	table.insert(all, o)
+	for _, x in ipairs(all) do
+		for _, p in ipairs(F.Fades(x)) do
+			local v = x[p]
+			if v < 1 then x[p] = 1 F.Glide(x, 0.5, { [p] = v }, at, TS.Quad) end
+		end
+	end
+end
+-- it fades in where it is
+function F.In(o, at, t)
+	if F.Still then return o end
+	for _, p in ipairs(F.Fades(o)) do
+		local v = o[p]
+		if v < 1 then o[p] = 1 F.Glide(o, t or 0.5, { [p] = v }, at, TS.Quad) end
+	end
+	return o
+end
+function F.After(t, fn)
+	local gui = F.Gui
+	if F.Still then return fn() end
+	task.delay(t, function() if F.Gui == gui and not F.Ending then U.Safe("victory screen", fn) end end)
+end
+-- ---------- its pieces ----------
+function F.Colors(win)
+	if win then return { A = T.Accent, Hi = T.AccentHi, Lo = T.AccentLo, Text = T.Text, Sub = T.Sub, Muted = T.Muted, Card = T.Card, Raised = T.Raised, Ink = T.Ink } end
+	return { A = rgb(240, 48, 79), Hi = rgb(255, 154, 166), Lo = rgb(134, 16, 42), Text = rgb(250, 240, 243), Sub = rgb(196, 168, 176), Muted = rgb(143, 116, 128), Card = rgb(36, 22, 29), Raised = rgb(48, 30, 38), Ink = rgb(16, 8, 11) }
+end
+function F.Words(parent, text, x, y, w, z, font, col, align)
+	return U.Text({ Parent = parent, Text = text, Font = font or T.Font, TextSize = z, TextColor3 = col or F.C.Text, TextXAlignment = Enum.TextXAlignment[align or "Left"], AnchorPoint = Vector2.new(align == "Right" and 1 or align == "Center" and 0.5 or 0, 0.5),
+		Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, math.ceil(z * 1.3)), ZIndex = 4, TextTruncate = Enum.TextTruncate.None })
+end
+function F.Card(name, x, y, w, h)
+	local C = F.C
+	local f = U.Frame({ Parent = F.Stage, Name = name, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), ZIndex = 6 })
+	local face, fill = U.Skin(f, "cut", 11)
+	U.New("UIGradient", { Parent = face, Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 164)) })
+	fill(C.Card, 0.05)
+	local _, line = U.Skin(f, "edge", 11, { Name = "Edge", ZIndex = 1 })
+	line(C.A:Lerp(T.White, 0.12), 0.3)
+	return f
+end
+-- a button in this screen's own colours (Defeated is red whatever the theme is)
+function F.Btn(text, sign, x, w, main, cb)
+	local C = F.C
+	local b = U.Text({ Class = "TextButton", Parent = F.Stage, Name = "Go", Text = "", AnchorPoint = MID, Position = UDim2.fromOffset(x + w / 2, F.L.Btn + 19), Size = UDim2.fromOffset(w, 38), ZIndex = 7 })
+	local grow = U.New("UIScale", { Parent = b })
+	local light = main and U.Pic(b, "halo", { Name = "Light", AnchorPoint = MID, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 70, 1, 60), ImageColor3 = C.A, ImageTransparency = 0.45, ZIndex = 0 })
+	local face, fill = U.Skin(b, "cut", 10, { ZIndex = 1 })
+	local shade = U.New("UIGradient", { Parent = face, Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(126, 124, 150)) })
+	local _, line = U.Skin(b, "line", 10, { Name = "Line", ZIndex = 2 })
+	local tw = U.TextWidth(text, 14, T.Font)
+	local function pic(name, wide) return (U.Pic(b, name, { Name = "Sign", AnchorPoint = MID, Position = UDim2.new(0.5, -math.floor(wide / 2) - 2, 0.5, 0), Size = UDim2.fromOffset(21, 21), ZIndex = 3 })) end
+	local ic = pic(sign, tw)
+	local say = F.Words(b, text, w / 2 + 11, 19, w, 14, T.Font, C.Text, "Center")
+	local o = { B = b, Say = say }
+	local hover, col = false, C.A
+	local function paint(animate)
+		if main then fill(hover and col:Lerp(T.White, 0.16) or col, 0, animate) line(col:Lerp(T.White, 0.6), hover and 0 or 0.25, animate)
+		else fill(hover and C.Raised:Lerp(C.A, 0.34) or C.Raised, 0, animate) line(hover and C.Hi or C.Sub, hover and 0.2 or 0.6, animate) end
+	end
+	paint()
+	function o.Color(c, words, name)
+		col = c
+		say.Text = words
+		ic:Destroy()
+		ic = pic(name, U.TextWidth(words, 14, T.Font))
+		if light then light.ImageColor3 = c end
+		paint(true)
+	end
+	-- (not before you can see it: where the buttons come up the game has its towers, and you may still be clicking there)
+	local function there() return not F.Ending and (F.Still or os.clock() - F.At > 5.3) end
+	b.MouseEnter:Connect(function() if not there() then return end hover = true paint(true) U.Tween(grow, 0.18, { Scale = 1.035 }, TS.Back) end)
+	b.MouseLeave:Connect(function() if not hover then return end hover = false paint(true) U.Tween(grow, 0.2, { Scale = 1 }) end)
+	b.MouseButton1Down:Connect(function() if there() then U.Tween(grow, 0.08, { Scale = 0.96 }, TS.Quad) end end)
+	b.MouseButton1Up:Connect(function() U.Tween(grow, 0.25, { Scale = hover and 1.035 or 1 }, TS.Back) end)
+	b.MouseButton1Click:Connect(function() if there() then U.Safe("victory screen", cb, o) end end)
+	return o
+end
+-- the circle: it draws itself, the W's four blades fly together in it. Defeated: then the W breaks
+function F.Circle()
+	local L, C, win = F.L, F.C, F.D.Win
+	local c = U.Frame({ Parent = F.Stage, Name = "Circle", AnchorPoint = MID, Position = UDim2.fromOffset(L.W / 2, L.Y), Size = UDim2.fromOffset(200, 200), ZIndex = 4 })
+	F.CirF, F.CirS = c, U.New("UIScale", { Parent = c, Scale = L.K })
+	local function pic(parent, name, z, size, col, tr, props)
+		props = props or {}
+		props.Name, props.AnchorPoint, props.Position, props.Size, props.ImageColor3, props.ImageTransparency, props.ZIndex = props.Name or name, MID, props.Position or UDim2.fromScale(0.5, 0.5), UDim2.fromOffset(size, size), col, tr, z
+		return U.Pic(parent, name, props)
+	end
+	-- the light and the rays behind it
+	F.In(pic(c, "halo", 1, 420, C.A, 0.45), 0.7, 0.9)
+	for i, r in ipairs({ { 940, win and 0.42 or 0.62, 90 }, { 740, win and 0.6 or 0.75, -130 } }) do
+		local o = F.In(pic(c, "rays", 1, r[1], C.A, r[2], { Name = "Rays" .. i, Rotation = i * 20 }), 1.9, 1)
+		F.Glide(o, math.abs(r[3]), { Rotation = i * 20 + (r[3] > 0 and 360 or -360) }, 0, TS.Linear, nil, -1)
+	end
+	local disc = U.Frame({ Parent = c, Name = "Disc", AnchorPoint = MID, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(138, 138), BackgroundColor3 = C.Ink, BackgroundTransparency = 0.12, ZIndex = 2 })
+	U.Corner(UDim.new(1, 0)).Parent = disc
+	F.In(disc, 1.2, 0.5)
+	local edge = U.Stroke(0.35, C.A, 1.4)
+	edge.Parent = disc
+	F.In(edge, 1.3, 0.5)
+	local dash = F.In(pic(c, "bigL", 3, 178, T.White, 0.42, { Name = "Dashes" }), 1.5, 0.6)
+	F.Glide(dash, 30, { Rotation = 360 }, 0, TS.Linear, nil, -1)
+	-- the ring of runes, drawn clockwise; then it turns
+	local ring = U.Frame({ Parent = c, Name = "Ring", AnchorPoint = MID, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(254, 254), ZIndex = 4 })
+	local grads = {}
+	local whole = U.New("ImageLabel", { Parent = ring, Name = "Whole", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ImageColor3 = C.Hi:Lerp(T.White, 0.45), Visible = F.Still, ZIndex = 2 })
+	local parts = {}
+	for i = 1, 2 do
+		local cut = U.Frame({ Parent = ring, Name = "Cut", ClipsDescendants = true, Position = UDim2.fromScale(i == 1 and 0.5 or 0, 0), Size = UDim2.fromScale(0.5, 1), Visible = not F.Still })
+		local o = U.New("ImageLabel", { Parent = cut, Name = "Part", BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromScale(i == 1 and -1 or 0, 0), Size = UDim2.fromScale(2, 1), ImageColor3 = C.Hi:Lerp(T.White, 0.45) })
+		grads[i] = U.New("UIGradient", { Parent = o, Rotation = i == 1 and 0 or 180, Transparency = App.Boot.Seq({ 0, 0 }, { 0.496, 0 }, { 0.504, 1 }, { 1, 1 }) })
+		parts[i] = { Cut = cut, O = o }
+	end
+	App.Art.Need(function() if ring.Parent then whole.Image, parts[1].O.Image, parts[2].O.Image = App.Art4.ring, App.Art4.ring, App.Art4.ring end end, App.Art4)
+	F.Glide(grads[1], 0.65, { Rotation = 180 }, 0.7, TS.Sine, Enum.EasingDirection.In)
+	F.Glide(grads[2], 0.65, { Rotation = 360 }, 1.35, TS.Sine)
+	F.After(2.05, function()
+		whole.Visible = true
+		for _, p in ipairs(parts) do p.Cut.Visible = false end
+		F.Glide(whole, win and 46 or 90, { Rotation = 360 }, 0, TS.Linear, nil, -1)
+	end)
+	-- its four points
+	local tips = pic(c, "bigC", 3, win and 306 or 300, C.A, 0, { Name = "Points", Rotation = 45 })
+	F.In(tips, 1.5, 0.4)
+	if not F.Still then
+		tips.Size = UDim2.fromOffset(180, 180)
+		F.Glide(tips, 0.7, { Size = UDim2.fromOffset(306, 306) }, 1.5, TS.Back)
+		F.Glide(tips, win and 60 or 140, { Rotation = -315 }, 2.3, TS.Linear, nil, -1)
+	end
+	-- the W. Without its picture Wspr's own sign
+	local k = 1.137
+	F.W = {}
+	for i = 1, 2 do F.W[i] = U.Frame({ Parent = c, Name = "W" .. i, AnchorPoint = MID, Position = UDim2.new(0.5, 0, 0.5, 1), Size = UDim2.fromOffset(100 * k, 100 * k), ZIndex = 5 }) end
+	for i, b in ipairs({ { 22.6, 53, 33.2, 70, 1, -46, -30 }, { 43, 57, 18, 62, 1, -14, 60 }, { 77.4, 53, 33.2, 70, 2, 46, -30 }, { 57, 57, 18, 62, 2, 14, 60 } }) do
+		for g = 1, 2 do
+			local more = g == 1 and 20 or 0
+			local to = UDim2.fromScale(b[1] / 100, b[2] / 100)
+			local o = U.Pic(F.W[b[5]], (g == 1 and "wg" or "w") .. i, { Name = "Blade", AnchorPoint = MID, Position = to, Size = UDim2.fromScale((b[3] + more) / 100, (b[4] + more) / 100), ImageColor3 = g == 1 and C.A or T.White, ImageTransparency = g == 1 and 0.25 or 0, ZIndex = g })
+			F.In(o, 1.4 + i * 0.09, 0.3)
+			if not F.Still then
+				o.Position = to + UDim2.fromOffset(b[6], b[7])
+				F.Glide(o, 0.6, { Position = to }, 1.4 + i * 0.09, TS.Back)
+			end
+		end
+	end
+	if not App.Art8.On then
+		local logo = U.Logo(c, 92, { Name = "Logo", AnchorPoint = MID, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 5 })
+		App.Art.Need(function() logo:Destroy() end, App.Art8)
+	end
+	F.In(pic(c, "star", 6, 26, T.White, 0, { Name = "Crown", Position = UDim2.new(0.5, 0, 0.5, -42) }), 2.0, 0.4)
+	F.After(2.05, function() U.Burst(F.Stage, UDim2.fromOffset(L.W / 2, L.Y), 500 * L.K, C.A, 5) end)
+	if win then return end
+	local crack = U.Pic(c, "crack", { Name = "Crack", AnchorPoint = MID, Position = UDim2.new(0.5, 0, 0.5, -1), Size = UDim2.fromOffset(64, 139), ImageColor3 = C.Hi:Lerp(T.White, 0.6), ImageTransparency = 0.15, ZIndex = 7 })
+	F.In(crack, 2.45, 0.12)
+	for i, m in ipairs({ -1, 1 }) do F.Glide(F.W[i], 0.6, { Position = UDim2.new(0.5, m * 6, 0.5, i == 1 and 4 or 9), Rotation = m * 7 }, 2.5) end
+	F.After(2.5, function() U.Burst(F.Stage, UDim2.fromOffset(L.W / 2, L.Y), 340 * L.K, C.A, 5) end)
+end
+-- the two lines of light beside the circle, with runes that wander outwards over them
+function F.Lines()
+	local L, C = F.L, F.C
+	local x0 = 98 * 1.32 * L.K
+	local long = L.Reach - x0
+	F.Way = { X0 = x0, Long = long }
+	for i, m in ipairs({ -1, 1 }) do
+		local at = UDim2.fromOffset(L.W / 2 + m * x0, L.Y)
+		local glow = U.Frame({ Parent = F.Stage, Name = "Way", AnchorPoint = Vector2.new(m < 0 and 1 or 0, 0.5), Position = at, Size = UDim2.fromOffset(long, 14), BackgroundColor3 = C.A, BackgroundTransparency = 0.5, ZIndex = 2 })
+		U.New("UIGradient", { Parent = glow, Rotation = 90, Transparency = App.Boot.Seq({ 0, 1 }, { 0.5, 0.3 }, { 1, 1 }) })
+		F.In(glow, 0.3, 0.6)
+		local line = U.Pic(F.Stage, "line", { Name = "Line", AnchorPoint = MID, Position = UDim2.fromOffset(L.W / 2 + m * (x0 + long / 2), L.Y), Size = UDim2.fromOffset(long, 9), Rotation = m < 0 and 180 or 0, ImageColor3 = C.Hi:Lerp(T.White, 0.5), ZIndex = 3 })
+		local tip = U.Pic(F.Stage, "star", { Name = "Tip", AnchorPoint = MID, Position = UDim2.fromOffset(L.W / 2 + m * L.Reach, L.Y), Size = UDim2.fromOffset(34, 34), ImageColor3 = C.Hi:Lerp(T.White, 0.7), ZIndex = 4 })
+		if not F.Still then
+			local short = UDim2.fromOffset(L.W / 2 + m * (x0 + 20), L.Y)
+			line.Size, line.Position, tip.Position, glow.Size = UDim2.fromOffset(4, 9), short, short, UDim2.fromOffset(4, 14)
+			F.Glide(line, 0.95, { Size = UDim2.fromOffset(long, 9), Position = UDim2.fromOffset(L.W / 2 + m * (x0 + long / 2), L.Y) }, 0.25)
+			F.Glide(glow, 0.95, { Size = UDim2.fromOffset(long, 14) }, 0.25)
+			F.Glide(tip, 0.95, { Position = UDim2.fromOffset(L.W / 2 + m * L.Reach, L.Y) }, 0.25)
+		end
+		local n = L.Cards and 9 or 6
+		for j = 1, n do
+			table.insert(F.Marks, { M = m, U = j / n, O = U.Pic(F.Stage, "g" .. ((j + (i - 1) * 4 - 1) % 10 + 1), { Name = "Mark", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(0, L.Y - 7), Size = UDim2.fromOffset(12, 17), ImageColor3 = C.Hi, ImageTransparency = 1, ZIndex = 3 }) })
+		end
+	end
+end
+-- the word, letter by letter out of runes
+function F.Title()
+	local L, C, win = F.L, F.C, F.D.Win
+	local word = win and "VICTORY" or "DEFEATED"
+	local all = L.Gap * (#word - 1)
+	for i = 1, #word do all += F.WIDE[string.sub(word, i, i)] * L.Z end
+	local x = (L.W - all) / 2
+	F.In(U.Pic(F.Stage, "halo", { Name = "Shade", AnchorPoint = MID, Position = UDim2.fromOffset(L.W / 2, L.Word), Size = UDim2.fromOffset(all * 1.7, L.Z * 3), ImageColor3 = C.A, ImageTransparency = 0.72, ZIndex = 3 }), 2.2, 0.8)
+	F.Letters = {}
+	for i = 1, #word do
+		local ch = string.sub(word, i, i)
+		local w = F.WIDE[ch] * L.Z
+		local at, wait = UDim2.fromOffset(math.floor(x + w / 2 + 0.5), L.Word), 2.2 + math.abs(i - (#word + 1) / 2) * 0.09
+		local l = U.Titled(U.Text({ Parent = F.Stage, Name = "Letter", Text = ch, Font = T.Bold, TextSize = L.Z, TextColor3 = T.White, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = MID, Position = at, Size = UDim2.fromOffset(math.ceil(L.Z * 1.2), math.ceil(L.Z * 1.3)), ZIndex = 5, TextTruncate = Enum.TextTruncate.None }))
+		U.New("UIGradient", { Parent = l, Rotation = 90, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, T.White), ColorSequenceKeypoint.new(0.49, C.Hi:Lerp(T.White, 0.5)), ColorSequenceKeypoint.new(0.51, C.A:Lerp(T.White, 0.28)), ColorSequenceKeypoint.new(0.8, T.White), ColorSequenceKeypoint.new(1, T.White) }) })
+		if not F.Still then
+			local rune = U.Pic(F.Stage, "g" .. (i * 3 % 10 + 1), { Name = "Rune", AnchorPoint = MID, Position = at + UDim2.fromOffset(0, L.Z / 2), Size = UDim2.fromOffset(L.Z * 0.5, L.Z * 0.72), ImageColor3 = C.Hi, ImageTransparency = 1, ZIndex = 5 })
+			F.Glide(rune, 0.3, { ImageTransparency = 0.05, Position = at }, wait)
+			F.After(wait + 0.32, function() F.Glide(rune, 0.22, { ImageTransparency = 1 }, 0, TS.Quad) end)
+			F.After(wait + 0.6, function() rune:Destroy() end)
+			local pop = U.New("UIScale", { Parent = l, Scale = 1.4 })
+			F.Glide(pop, 0.45, { Scale = 1 }, wait + 0.3)
+			F.In(l, wait + 0.3, 0.3)
+		end
+		F.Letters[i] = l
+		x += w + L.Gap
+	end
+	F.WordW = all
+	for _, m in ipairs({ -1, 1 }) do
+		local a, len = L.W / 2 + m * (all / 2 + 28), 150 * (L.Cards and 1 or 0.62)
+		local o = U.Pic(F.Stage, "line", { Name = "Wing", AnchorPoint = MID, Position = UDim2.fromOffset(a + m * len / 2, L.Word), Size = UDim2.fromOffset(len, 7), Rotation = m < 0 and 180 or 0, ImageColor3 = C.Hi, ZIndex = 4 })
+		local d = U.Pic(F.Stage, "dia", { Name = "Dia", AnchorPoint = MID, Position = UDim2.fromOffset(a, L.Word), Size = UDim2.fromOffset(11, 11), ImageColor3 = C.A, ZIndex = 5 })
+		local s = U.Pic(F.Stage, "star", { Name = "End", AnchorPoint = MID, Position = UDim2.fromOffset(a + m * len, L.Word), Size = UDim2.fromOffset(22, 22), ImageColor3 = C.Hi:Lerp(T.White, 0.6), ZIndex = 5 })
+		for _, q in ipairs({ o, d, s }) do F.In(q, 2.7, 0.6) end
+	end
+	-- (long names on a small screen: smaller letters rather than cut off)
+	local z = L.Cards and 15 or 13
+	while z > 9 and U.TextWidth(F.D.Sub, z, T.Font) > L.W - 40 do z -= 1 end
+	F.In(F.Words(F.Stage, F.D.Sub, L.W / 2, L.Sub, L.W - 20, z, T.Font, C.Sub, "Center"), 2.9, 0.8)
+	F.Shine = U.Pic(F.Stage, "star", { Name = "Shine", AnchorPoint = MID, Size = UDim2.fromOffset(L.Z * 0.6, L.Z * 0.6), ImageColor3 = T.White, ImageTransparency = 1, ZIndex = 6 })
+end
+function F.Plate(i, p)
+	local L, C = F.L, F.C
+	local at = 3.2 + i * 0.12
+	local f = F.Card(p[2], L.X + (i - 1) * (L.PW + L.Room), L.Top, L.PW, L.PH)
+	local sign = U.Frame({ Parent = f, Name = "Sign", AnchorPoint = MID, Position = UDim2.fromOffset(35, 34), Size = UDim2.fromOffset(44, 44), ZIndex = 3 })
+	U.Pic(sign, "halo", { Name = "Light", AnchorPoint = MID, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1.7, 1.7), ImageColor3 = C.A, ImageTransparency = 0.5, ZIndex = 0 })
+	U.New("UIGradient", { Parent = U.Pic(sign, "dia", { ImageColor3 = T.White, ZIndex = 1 }), Rotation = 90, Color = ColorSequence.new(C.A, C.Lo:Lerp(C.A, 0.35)) })
+	U.Pic(sign, "diabox", { ImageColor3 = C.Hi, ImageTransparency = 0.15, ZIndex = 2 })
+	U.Pic(sign, p[1], { Name = "Rune", Size = UDim2.fromOffset(23, 23), AnchorPoint = MID, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 3 })
+	F.Words(f, p[2], L.PW - 14, 20, 90, 12, T.Font, C.Sub, "Right")
+	local z = 11.5
+	while z > 9 and U.TextWidth(p[5], z, T.Regular) > L.PW - 80 do z -= 0.5 end
+	F.Words(f, p[5], 66, 50, L.PW - 74, z, T.Regular, p[6] and T.Good:Lerp(T.White, 0.4) or C.Muted)
+	local l = F.Words(f, p[4](F.Still and p[3] or 0), 66, 27, L.PW - 74, 25, T.Black, C.Text)
+	F.Come(f, at)
+	if not F.Still then
+		sign.Size = UDim2.fromOffset(24, 24)
+		F.Glide(sign, 0.5, { Size = UDim2.fromOffset(44, 44) }, at + 0.15, TS.Back)
+		table.insert(F.Counts, { L = l, At = at + 0.25, To = p[3], Say = p[4] })
+	end
+end
+-- this battle beside the ones before it
+function F.Before()
+	local L, C, D1 = F.L, F.C, F.D
+	local w = 442
+	local f = F.Card("Before", 191, L.Cards, w, 152)
+	local title = U.Titled(F.Words(f, D1.Win and "Your last wins" or "How far you got", 18, 23, 200, 18, T.Bold, C.Hi))
+	F.Words(f, D1.Win and "shorter is faster" or "waves", w - 16, 23, 140, 11.5, T.Regular, C.Muted, "Right")
+	for i, r in ipairs(D1.Rows) do
+		local y, me = 54 + (i - 1) * 31, i == 1
+		local col = (D1.Win and me or not D1.Win and r[4] and not me) and T.Good or C.A
+		F.Words(f, r[1], 18, y, 82, 12.5, T.Font, me and C.Text or C.Sub)
+		F.Words(f, r[3], w - 16, y, 74, me and 14 or 12.5, me and T.Bold or T.Font, me and (D1.Win and T.Good:Lerp(T.White, 0.35) or C.Hi) or C.Sub, "Right")
+		local h = me and 11 or 9
+		local bar, set = GD.NewBlade(f, h, { Name = "Bar", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(100, y), Size = UDim2.fromOffset(w - 190, h), ZIndex = 3 })
+		local track = bar:FindFirstChild("Track")
+		if track and not D1.Win then track.ImageColor3 = C.Raised:Lerp(C.Sub, 0.14) end
+		set(F.Still and r[2] or 0.02, me and col or col:Lerp(C.Ink, 0.35))
+		F.After(4.6 + i * 0.16, function()
+			local fill, star = bar:FindFirstChild("Fill"), bar:FindFirstChild("Star")
+			set(r[2])
+			-- (longer than that bar usually takes)
+			if fill and star and not F.Still then
+				local a, b, x = fill.Size, star.Position, math.floor((1 - r[2]) * h * 3)
+				U.Tween(fill, 1, { Size = UDim2.new(math.floor(r[2] * 200 + 0.5) / 200, x, 1, 0) })
+				U.Tween(star, 1, { Position = UDim2.new(math.floor(r[2] * 200 + 0.5) / 200, x - 1, 0.5, 0) })
+			end
+		end)
+	end
+	if #D1.Rows == 1 then F.Words(f, D1.Win and "Your next wins on this map in this mode are shown beside it." or "Your other tries on this map in this mode are shown beside it.", 18, 100, w - 36, 12, T.Regular, C.Muted) end
+	if D1.Best then
+		local cw = math.ceil(U.TextWidth("NEW BEST", 11, T.Bold)) + 26
+		local tag = U.Frame({ Parent = f, Name = "Best", AnchorPoint = MID, Position = UDim2.fromOffset(18 + math.ceil(U.TextWidth("Your last wins", 18, T.Bold)) + 8 + cw / 2, 23), Size = UDim2.fromOffset(cw, 22), ZIndex = 5 })
+		local face, fill = U.Skin(tag, "hex", 10)
+		U.New("UIGradient", { Parent = face, Rotation = 90, Color = GD.Solid(T.Warn) })
+		fill(T.White, 0)
+		local _, line = U.Skin(tag, "hexline", 10, { Name = "Line", ZIndex = 1 })
+		line(T.Warn:Lerp(T.White, 0.6), 0.1)
+		U.Text({ Parent = tag, Text = "NEW BEST", Font = T.Bold, TextSize = 11, TextColor3 = rgb(28, 18, 3), TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 2, TextTruncate = Enum.TextTruncate.None })
+		if not F.Still then
+			tag.Visible = false
+			local pop = U.New("UIScale", { Parent = tag, Scale = 2.4 })
+			F.After(6, function()
+				tag.Visible = true
+				F.Glide(pop, 0.28, { Scale = 1 }, 0, TS.Quad, Enum.EasingDirection.In)
+				F.After(0.27, function() U.Burst(f, tag.Position, 130, T.Warn, 4) end)
+			end)
+		end
+	end
+	F.Come(f, 4.1)
+	return title
+end
+-- the cash, or the base, wave by wave: it's drawn from left to right, and tells about the wave under the mouse
+function F.Chart()
+	local L, C, D1 = F.L, F.C, F.D
+	local w, H = 442, 72
+	local f = F.Card("Chart", 647, L.Cards, w, 152)
+	U.Titled(F.Words(f, D1.Win and "Cash, wave by wave" or "Base, wave by wave", 18, 23, 220, 18, T.Bold, C.Hi))
+	F.Told = F.Words(f, "", w - 16, 23, 200, 11.5, T.Regular, C.Muted, "Right")
+	local G = { F = U.Frame({ Parent = f, Name = "Plot", Position = UDim2.fromOffset(20, 126 - H), Size = UDim2.fromOffset(w - 40, H), ZIndex = 3 }), Segs = {}, Cols = {}, W = w - 40, H = H }
+	F.G = G
+	U.Frame({ Parent = G.F, Name = "Floor", BackgroundColor3 = C.Sub, BackgroundTransparency = 0.6, Position = UDim2.fromOffset(0, H), Size = UDim2.new(1, 0, 0, 1), ZIndex = 2 })
+	local P = D1.Pts
+	if #P < 2 then
+		F.Words(f, "Too few waves for a line", w / 2, 88, 300, 12, T.Regular, C.Muted, "Center")
+		G.Off = true
+		F.Come(f, 4.22)
+		return
+	end
+	local from, to = D1.From, D1.To
+	local function X(v) return G.W * (v - from) / math.max(1, to - from) end
+	local function Y(v) return H - (H - 6) * v / D1.Top end
+	-- the waves under it: a short line for each (when they fit), a number for every fifth
+	local step = to - from > 100 and 25 or to - from > 40 and 10 or 5
+	for v = from, to do
+		local big = v % step == 0 or v == from or v == to
+		if big or to - from <= 60 then U.Frame({ Parent = G.F, Name = "Tick", BackgroundColor3 = C.Sub, BackgroundTransparency = 0.4, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(math.floor(X(v) + 0.5), H), Size = UDim2.fromOffset(1, big and 4 or 2), ZIndex = 2 }) end
+		if v == from or v == to or v % step == 0 and to - v >= step * 0.4 and v - from >= step * 0.4 then F.Words(G.F, tostring(v), X(v), H + 12, 30, 10, T.Font, v <= D1.Pts[#P].W and C.Sub or C.Muted, "Center") end
+	end
+	-- the light under the line: thin columns, so the slope looks smooth
+	local a, n = 1, 67
+	local x1, x2 = X(P[1].W), X(P[#P].W)
+	for i = 1, n do
+		local x = x1 + (x2 - x1) * (i - 0.5) / n
+		while a < #P - 1 and X(P[a + 1].W) < x do a += 1 end
+		local p, q = P[a], P[a + 1]
+		local v = p.V + (q.V - p.V) * math.clamp((x - X(p.W)) / math.max(0.01, X(q.W) - X(p.W)), 0, 1)
+		local l, r = math.floor(x1 + (x2 - x1) * (i - 1) / n + 0.5), math.floor(x1 + (x2 - x1) * i / n + 0.5)
+		local y = math.floor(Y(v) + 0.5)
+		if r > l then
+			local c = U.Frame({ Parent = G.F, Name = "Col", BackgroundColor3 = C.A, BackgroundTransparency = 0, Position = UDim2.fromOffset(l, y), Size = UDim2.fromOffset(r - l, math.max(0, H - y)), Visible = F.Still, ZIndex = 1 })
+			U.New("UIGradient", { Parent = c, Rotation = 90, Transparency = NumberSequence.new(0.6, 1) })
+			table.insert(G.Cols, { O = c, X = r })
+		end
+	end
+	for i = 1, #P - 1 do
+		local ax, ay, bx, by = X(P[i].W), Y(P[i].V), X(P[i + 1].W), Y(P[i + 1].V)
+		local dx, dy, k = bx - ax, by - ay, i / (#P - 1)
+		local s = { A = Vector2.new(ax, ay), B = Vector2.new(bx, by), Turn = math.deg(math.atan2(dy, dx)) }
+		s.Glow = U.Frame({ Parent = G.F, Name = "Shine", BackgroundColor3 = C.A, BackgroundTransparency = 0.8, AnchorPoint = MID, Rotation = s.Turn, Visible = false, ZIndex = 3 })
+		s.O = U.Frame({ Parent = G.F, Name = "Seg", BackgroundColor3 = k < 0.5 and C.Lo:Lerp(C.A, k * 2) or C.A:Lerp(C.Hi, k * 2 - 1), BackgroundTransparency = 0, AnchorPoint = MID, Rotation = s.Turn, Visible = false, ZIndex = 4 })
+		G.Segs[i] = s
+	end
+	G.Star = U.Pic(G.F, "star", { Name = "Star", AnchorPoint = MID, Size = UDim2.fromOffset(24, 24), ImageColor3 = T.White, Visible = false, ZIndex = 6 })
+	G.Bar = U.Frame({ Parent = G.F, Name = "Here", BackgroundColor3 = C.Hi, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(0, -6), Size = UDim2.fromOffset(1, H + 6), Visible = false, ZIndex = 5 })
+	U.New("UIGradient", { Parent = G.Bar, Rotation = 90, Transparency = NumberSequence.new(1, 0.1) })
+	G.Dot = U.Pic(G.F, "star", { Name = "Dot", AnchorPoint = MID, Size = UDim2.fromOffset(22, 22), ImageColor3 = C.Hi:Lerp(T.White, 0.6), Visible = false, ZIndex = 6 })
+	G.X, G.Y = X, Y
+	F.Most = D1.Win and D1.TopW and ("most: $" .. App.MB.Comma(D1.Top) .. " in wave " .. D1.TopW) or not D1.Win and ("gone in wave " .. D1.Wave) or ""
+	local over = U.New("TextButton", { Parent = f, Name = "Over", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 40), Size = UDim2.new(1, 0, 1, -40), ZIndex = 8 })   -- (a click here doesn't close the screen)
+	over.MouseEnter:Connect(function() F.Over = true end)
+	over.MouseLeave:Connect(function() F.Over = false end)
+	F.Come(f, 4.22)
+	if F.Still then F.Draw(1) F.Told.Text = F.Most end
+end
+-- the line as far as it's drawn (0 to 1)
+function F.Draw(k)
+	local G = F.G
+	local x = G.Segs[1].A.X + (G.Segs[#G.Segs].B.X - G.Segs[1].A.X) * k
+	for _, c in ipairs(G.Cols) do if c.X <= x + 1 and not c.O.Visible then c.O.Visible = true end end
+	for _, s in ipairs(G.Segs) do
+		if not s.Done and s.A.X <= x then
+			s.Done = s.B.X <= x + 0.01
+			local b = s.Done and s.B or s.A:Lerp(s.B, (x - s.A.X) / math.max(0.01, s.B.X - s.A.X))
+			local len, mid = (b - s.A).Magnitude, (b + s.A) / 2
+			s.O.Visible, s.Glow.Visible = true, true
+			s.O.Position, s.O.Size = UDim2.fromOffset(mid.X, mid.Y), UDim2.fromOffset(len + 1.2, 2.3)
+			s.Glow.Position, s.Glow.Size = s.O.Position, UDim2.fromOffset(len, 8)
+			G.Star.Visible, G.Star.Position = true, UDim2.fromOffset(b.X, b.Y)
+		end
+	end
+	G.K = k
+end
+-- the wave under the mouse
+function F.Point()
+	local G = F.G
+	local at = nil
+	if F.Over and G.K == 1 then
+		local s = math.max(0.01, F.Size.Scale)
+		local x, best = (S.UserInputService:GetMouseLocation().X - G.F.AbsolutePosition.X) / s, math.huge
+		for _, p in ipairs(F.D.Pts) do
+			local d = math.abs(G.X(p.W) - x)
+			if d < best then at, best = p, d end
+		end
+	end
+	if at == G.At then return end
+	G.At = at
+	G.Bar.Visible, G.Dot.Visible = at ~= nil, at ~= nil
+	F.Told.Font, F.Told.TextColor3 = at and T.Bold or T.Regular, at and F.C.Hi or F.C.Muted
+	if not at then F.Told.Text = F.Most return end
+	G.Bar.Position, G.Dot.Position = UDim2.fromOffset(G.X(at.W), -6), UDim2.fromOffset(G.X(at.W), G.Y(at.V))
+	F.Told.Text = "wave " .. at.W .. "  ·  " .. (F.D.Win and "$" .. App.MB.Comma(at.V) or math.floor(at.V + 0.5) .. "%")
+end
+-- ---------- the screen ----------
+-- rec: the battle. test: from Settings, to look at it
+function F.Open(rec, test)
+	F.Drop()
+	F.Still, F.Ending, F.At, F.Test, F.Rec = Cfg.Motion == false, false, os.clock(), test, rec
+	F.Counts, F.Runes, F.Marks, F.Loops, F.G, F.Over, F.SaidN = {}, {}, {}, {}, nil, false, nil
+	F.D = F.Gather(rec)
+	F.C = F.Colors(F.D.Win)
+	local C, win = F.C, F.D.Win
+	local gui = U.New("ScreenGui", { Name = "WsprEnd", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 63 })
+	F.Gui = gui
+	table.insert(App.Guis, gui)
+	local cam = workspace.CurrentCamera
+	local v = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	F.L = math.min(v.X / 1280, v.Y / 720) >= 0.85 and F.BIG or F.SMALL
+	local L = F.L
+	-- the match goes dark behind it
+	local dim = U.Frame({ Parent = gui, Name = "Dim", Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.Ink:Lerp(Color3.new(0, 0, 0), 0.45), BackgroundTransparency = 0.17, ZIndex = 1 })
+	F.In(dim, 0.05, 0.8)
+	F.In(U.Pic(gui, "halo", { Name = "Sky", AnchorPoint = MID, Position = UDim2.new(0.5, 0, 0.5, (L.Y - L.H / 2)), Size = UDim2.fromScale(1.3, 1.5), ImageColor3 = C.A, ImageTransparency = 0.82, ZIndex = 1 }), 0.3, 1.2)
+	local catch = U.New("TextButton", { Parent = gui, Name = "Cover", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 2 })
+	catch.MouseButton1Click:Connect(function() if os.clock() - F.At > 2 then F.Close() end end)   -- (not by a click that was meant for the game)
+	F.Sky = U.Frame({ Parent = gui, Name = "Runes", Size = UDim2.fromScale(1, 1), ZIndex = 2 })
+	for i = 1, F.Still and 0 or 18 do
+		local rnd = function(k) return (math.sin(i * 12.9898 + k * 78.233) * 43758.5453) % 1 end
+		local z = 0.8 + 0.7 * rnd(5)
+		table.insert(F.Runes, { X = rnd(3), U = rnd(2), Fast = 0.045 + 0.045 * rnd(1), Lean = (rnd(6) - 0.5) * 50, Turn = i % 2 == 0 and 5 or -5, I = i,
+			O = U.Pic(F.Sky, "g" .. (i % 10 + 1), { Name = "Rune", AnchorPoint = MID, Size = UDim2.fromOffset(19 * z, 27 * z), ImageColor3 = C.Hi, ImageTransparency = 1 }) })
+	end
+	F.Stage = U.Frame({ Parent = gui, Name = "Stage", AnchorPoint = MID, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(L.W, L.H), ZIndex = 3 })
+	F.Size = U.New("UIScale", { Parent = F.Stage })
+	local function fit()
+		local s = gui.AbsoluteSize
+		if s.X < 60 or s.Y < 60 then s = v end
+		F.Size.Scale = math.max(0.3, math.min(s.X / L.W, s.Y / L.H))
+	end
+	F.Lines()
+	F.Circle()
+	F.Title()
+	for i, p in ipairs(F.D.Plates) do F.Plate(i, p) end
+	if L.Cards then F.Before() F.Chart() end
+	-- what now
+	local list = {}
+	if win then
+		table.insert(list, { "Save as strategy", "i_strategy", 178, function(o)
+			if F.Saved then return end
+			if F.Test and not table.find(BL.List, rec) then F.Saved = true o.Color(T.Good, "Saved", "i_check") return end
+			local r, why = BL.ToStrategy(rec)
+			if not r then App.Flash("Can't save it: " .. tostring(why), T.Warn) return end
+			F.Saved, App.SRSavedSig = true, nil
+			o.Color(T.Good, "Saved", "i_check")
+			U.Burst(F.Stage, o.B.Position, 170, T.Good, 8)
+		end })
+	end
+	table.insert(list, { "Open the battle log", "i_book", 192, function()
+		if not F.Test then App.End.More = 120 end   -- (time to read it)
+		F.Close()
+		App.SetVisible(true)
+		App.Go("Battle log")
+		if BL.R and BL.R.Rec == rec or table.find(BL.List, rec) then App.BLOpenBattle(rec) end
+		if not F.Test and Cfg.AutoLobby then App.Flash("Wspr waits 2 more minutes before it goes back to the lobby.", T.Accent) end
+	end })
+	table.insert(list, { F.Test and "Close" or "Back to the lobby", F.Test and "i_check" or "i_door", F.Test and 110 or 186, function() F.Leave() end })
+	local all = 14 * (#list - 1)
+	for _, b in ipairs(list) do all += b[3] end
+	local x = (L.W - all) / 2
+	F.Saved = false
+	for i, b in ipairs(list) do
+		F.Come(F.Btn(b[1], b[2], x, b[3], i == 1, b[4]).B, 4.9 + i * 0.1)
+		x += b[3] + 14
+	end
+	F.Say = F.Words(F.Stage, "", L.W / 2, L.Say, L.W - 40, 12, T.Regular, C.Sub, "Center")
+	F.In(F.Say, 5.4, 0.6)
+	F.Clock = U.Dial(F.Stage, "dialW", { Name = "Clock", AnchorPoint = MID, Size = UDim2.fromOffset(17, 17), ZIndex = 4, Visible = false })
+	F.Clock.Color(C.A)
+	fit()
+	gui.Enabled = not App.RbxMenu
+	gui.Parent = App.Host
+	F.Conns = {
+		gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() if F.Gui == gui then fit() end end),
+		S.RunService.Heartbeat:Connect(function(dt)
+			if F.Gui ~= gui or F.Ending then return end
+			local ok, err = pcall(F.Beat, dt)
+			if not ok then Con.Log("WARN", "victory screen: " .. tostring(err)) F.Drop() end
+		end),
+	}
+	Con.Log("INFO", "victory screen: " .. tostring(rec.Result) .. ", " .. #F.D.Pts .. " waves, " .. (#F.D.Rows - 1) .. " before it" .. (test and " (from Settings)" or ""))
+end
+function F.Up() return F.Gui ~= nil and not F.Ending end
+-- every frame while it's up: the runes, the numbers that count, the line that's drawn
+function F.Beat(dt)
+	local t = os.clock() - F.At
+	local win, L = F.D.Win, F.L
+	if not F.Still then
+		local on = math.clamp((t - 1.6) / 1.4, 0, 1)
+		if on > 0 then
+			for _, r in ipairs(F.Runes) do
+				r.U = (r.U + dt * r.Fast) % 1
+				r.O.Position = UDim2.new(r.X, math.sin(t * 0.6 + r.I) * 16, win and 1.02 - r.U * 1.04 or r.U * 1.04 - 0.02, 0)
+				r.O.Rotation = r.Lean + t * r.Turn
+				r.O.ImageTransparency = 1 - 0.34 * on * math.sin(r.U * math.pi)
+			end
+			for _, m in ipairs(F.Marks) do
+				m.U = (m.U + dt * 0.05) % 1
+				m.O.Position = UDim2.fromOffset(L.W / 2 + m.M * (F.Way.X0 + 22 + (F.Way.Long - 40) * m.U), L.Y - 7)
+				m.O.ImageTransparency = 1 - 0.75 * on * math.sin(m.U * math.pi)
+			end
+		end
+		for i = #F.Counts, 1, -1 do
+			local c = F.Counts[i]
+			local k = math.clamp((t - c.At) / 1.2, 0, 1)
+			if k > 0 then
+				local s = c.Say(c.To * (1 - (1 - k) ^ 3))
+				if c.Was ~= s then c.Was, c.L.Text = s, s end
+				if k == 1 then table.remove(F.Counts, i) end
+			end
+		end
+		-- a light that runs over the word
+		local q = (t - 3.6) % 4.2 / 1.1
+		if t > 3.6 and q < 1 then
+			local e = q * q * (3 - 2 * q)
+			F.Shine.Position, F.Shine.ImageTransparency, F.Lit = UDim2.fromOffset((L.W - F.WordW) / 2 - 30 + (F.WordW + 60) * e, L.Word + L.Z * 0.02), 1 - math.sin(q * math.pi), true
+		elseif F.Lit then F.Lit, F.Shine.ImageTransparency = false, 1 end
+	end
+	local G = F.G
+	if G and not G.Off then
+		if G.K ~= 1 then
+			local k = math.clamp((t - 4.6) / 1.5, 0, 1)
+			if k > 0 then F.Draw(k < 1 and k * k * (3 - 2 * k) or 1) end
+			if G.K == 1 then F.Told.Text = F.Most end
+		else F.Point() end
+	end
+	-- how long until Wspr leaves
+	local E = App.End
+	local left = not F.Test and t > 1 and E.Left() or nil
+	local n = left and math.max(0, math.ceil(left)) or -1
+	if n ~= F.SaidN then
+		F.SaidN = n
+		F.Say.Text = n >= 0 and ("Wspr goes back to the lobby in " .. U.Plural(n, "second") .. ". Click anywhere else to close this.") or "Click anywhere else to close this."
+		F.Clock.F.Visible = n >= 0 and App.Art7.On == true and t > 5.4
+		F.Clock.F.Position = UDim2.fromOffset(L.W / 2 - math.floor(U.TextWidth(F.Say.Text, 12, T.Regular) / 2) - 16, L.Say)
+		F.Clock.Set(math.clamp(n / math.max(1, E.Wait()), 0, 1), 0.9)
+	end
+end
+-- it fades away; then the match (or the game's own end screen) is there again
+function F.Close()
+	local gui = F.Gui
+	if not gui or F.Ending then return end
+	F.Ending = true
+	for _, tw in ipairs(F.Loops) do pcall(function() tw:Cancel() end) end
+	if F.Still then return F.Drop() end
+	for _, x in ipairs(gui:GetDescendants()) do
+		for _, p in ipairs(F.Fades(x)) do if x[p] < 1 then U.Tween(x, 0.28, { [p] = 1 }, TS.Quad) end end
+	end
+	U.Tween(F.Size, 0.3, { Scale = F.Size.Scale * 0.965 }, TS.Quad)
+	task.delay(0.32, function() if F.Gui == gui then F.Drop() end end)
+end
+function F.Drop()
+	for _, c in ipairs(F.Conns or {}) do pcall(function() c:Disconnect() end) end
+	F.Conns = nil
+	local gui = F.Gui
+	if not gui then return end
+	F.Gui = nil
+	local i = table.find(App.Guis, gui)
+	if i then table.remove(App.Guis, i) end
+	pcall(function() gui:Destroy() end)
+	Theme.Prune()
+end
+-- "Back to the lobby": the game's own button, or a teleport when there is none
+function F.Leave()
+	F.Close()
+	if F.Test then return end
+	if App.End.SeenAt then App.End.Asked = true else App.GoLobby("the button on the victory screen") end
+end
+-- a battle has ended (from BL.Ended): the numbers it's told with stay as they are now
+function F.Note(R)
+	local rec, z = R.Rec, R.Zero or {}
+	rec.EndT = BL.Secs()
+	rec.Back = math.max(0, AR.Stats.Replaced - (z.Back or 0))
+	rec.Fixes, rec.Given = math.max(0, App.RP.Done - (z.Fixes or 0)), math.floor(math.max(0, (App.RP.Given or 0) - (z.Given or 0)))
+	F.Want, F.WantAt = rec, os.clock()
+	task.delay(0.5, function() pcall(F.Step) end)   -- (not only with the next look at the match's end)
+end
+-- the game asks for a mode: the next match in the same server
+function F.Again() return string.find(App.VT.State() or "", "Vot", 1, true) ~= nil end
+-- once a second, from the match end: is there one to show?
+function F.Step()
+	-- the game went on to a new match: away with it
+	if F.Up() and not F.Test and os.clock() - F.At > 3 and (App.MV.ScreenUp() or F.Again()) then F.Close() end
+	local rec = F.Want
+	if not rec or os.clock() - F.WantAt < 0.4 then return end
+	F.Want = nil
+	if not Cfg.EndScreen or Live.Lobby or App.Boot.Gui then return end
+	if rec.EndT < 20 or (tonumber(rec.Waves) or 0) < 1 then return end   -- Wspr came in at the very end: nothing to tell
+	if App.Planner.Gui or App.Planner.W.Edit then return end   -- you're busy drawing
+	local ok, err = pcall(F.Open, rec)
+	if not ok then Con.Log("WARN", "victory screen: " .. tostring(err)) pcall(F.Drop) end
+end
+-- from Settings: with your newest battle that ended, or a made-up one
+function F.Show()
+	BL.Load()
+	local rec
+	for _, b in ipairs(BL.List) do if b.Result and #(b.WaveLog or {}) >= 3 then rec = b break end end
+	if not rec then
+		rec = { Id = "show", Map = "Xenon Invasion", Mode = "Nightmare", Result = "won", Waves = 26, EndT = 1635, Hp = 22500, Max = 22500, Steps = {}, WaveLog = {}, Back = 3, Fixes = 7, Given = 41200, Created = "" }
+		for w = 1, 26 do table.insert(rec.WaveLog, { W = w, T = (w - 1) * 62, Cash = math.floor(900 + 480 * w * w * (1 + 0.12 * math.sin(w * 1.7))), Hp = 22500, Max = 22500 }) end
+		for _ = 1, 28 do table.insert(rec.Steps, { K = "place", Wave = 1 }) end
+	end
+	local ok, err = pcall(F.Open, rec, true)
+	if not ok then Con.Log("WARN", "victory screen: " .. tostring(err)) pcall(F.Drop) App.Flash("It couldn't be shown: " .. tostring(err), T.Warn) end
+end
 end
 
 --// ----------------------------------------------------------
@@ -9575,7 +10344,7 @@ function App.Own(o)
 end
 App.Host = App.Parent()
 do
-	local OLD = { WsprVote = 1, WsprMaker = 1, WsprPick = 1, WsprPlan = 1, WsprPlanMap = 1, WsprGuide = 1, WsprRing = 1, WsprDraw = 1, WsprAbilityBar = 1, Wspr = 1, WsprLobby = 1, WsprHud = 1, WsprToasts = 1, WsprWorld = 1, WsprTag = 1, Eleven = 1, ElevenLobby = 1, ElevenHud = 1, ElevenToasts = 1, ElevenWorld = 1, ElevenTag = 1, PrismHolo = 1, PrismHoloWorld = 1, PrismTag = 1, PrismHUD = 1 }
+	local OLD = { WsprEnd = 1, WsprVote = 1, WsprMaker = 1, WsprPick = 1, WsprPlan = 1, WsprPlanMap = 1, WsprGuide = 1, WsprRing = 1, WsprDraw = 1, WsprAbilityBar = 1, Wspr = 1, WsprLobby = 1, WsprHud = 1, WsprToasts = 1, WsprWorld = 1, WsprTag = 1, Eleven = 1, ElevenLobby = 1, ElevenHud = 1, ElevenToasts = 1, ElevenWorld = 1, ElevenTag = 1, PrismHolo = 1, PrismHoloWorld = 1, PrismTag = 1, PrismHUD = 1 }
 	for _, old in ipairs(App.Host:GetChildren()) do if OLD[old.Name] then pcall(function() old:Destroy() end) end end
 end
 App.Root = U.New("ScreenGui", { Name = "Wspr", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 60 })
@@ -11658,7 +12427,7 @@ function App.IsRenaming() return App.Renaming ~= nil and App.Renaming.Parent ~= 
 App.FindWords = {
 	Overview = "home status wave cash health", Towers = "list hash level stats inspect", Setup = "loadout equipped min money auto-replace replace dead towers rebuild upgrades levels path goal split abilities skills cooldown keys aim patrol hangar uber enemies crowd targeting first last strongest closest weakest",
 	Queue = "waiting auto-replace replaced died sold upgrades to buy", Strategy = "record guide share code notes speed add make edit type steps plan create", Planner = "draw map plan write picture",
-	["Battle log"] = "history matches record", Match = "auto skip waves vote boss base health goals reminders back to lobby leave return", Players = "team teammates", ["Auto join"] = "matchmaking party solo mode",
+	["Battle log"] = "history matches record", Match = "auto skip waves vote boss base health goals reminders back to lobby leave return victory defeated end screen summary", Players = "team teammates", ["Auto join"] = "matchmaking party solo mode",
 	Profiles = "setups save switch", Theme = "colour color look dark light accent", Settings = "options keys keyboard shortcuts size", About = "version keys credits", Teach = "learn relearn",
 }
 -- "Towers  ·  Loadout"
@@ -20750,7 +21519,10 @@ do
 	U.Section(mt, "The lobby", 0)
 	local _, lslot = U.OptionRow(mt, "Back to the lobby", "Leave this match and go to the TDX lobby. Wspr starts again there.", 1, 140)
 	App.LobbyBtn = U.Button(lslot, "Go to lobby", "danger", function(btn) App.BackToLobby(btn) end, 130)
-	App.OptionSwitch(mt, "Back to lobby after the match", "When the match ends (Victory, Defeat or Game over on screen), saves the battle log and presses RETURN TO LOBBY 5s later. With auto join on, the next match is joined from there.", "AutoLobby", 2)
+	App.OptionSwitch(mt, "Back to lobby after the match", "When the match ends (Victory, Defeat or Game over on screen), saves the battle log and presses RETURN TO LOBBY 5s later (20s with the victory screen). With auto join on, the next match is joined from there.", "AutoLobby", 2)
+	App.OptionSwitch(mt, "Victory screen", "When the match has ended, shows how it went: your time beside your last wins, the base, towers, repairs, and the cash wave by wave. Needs the battle log.", "EndScreen", 3)
+	local _, fslot = U.OptionRow(mt, "See the victory screen", "With your newest battle, or with a made-up one when there's none yet.", 4, 100)
+	U.Button(fslot, "Show it", nil, function() App.Fin.Show() end, 90, 1)
 
 	local wg = U.Panel(sc, 6, 8)
 	local _, slot = U.Section(wg, "Wave source", 0, true)
@@ -22567,6 +23339,7 @@ function App.FoldCheck()
 		if os.clock() - App.BootedAt < 8 then return end
 		App.Shown = true
 		pcall(App.Boot.Drop)
+		pcall(App.Fin.Drop)
 	end
 	App.FoldAt = nil
 	local why = {}
@@ -23017,6 +23790,7 @@ function App.RbxMenuLook()
 	W.SetHidden(W.Hidden)
 	if P and W.Screen2 then W.Screen2.Enabled = not open end
 	if App.VT.Gui then App.VT.Gui.Enabled = not open end
+	if App.Fin.Gui then App.Fin.Gui.Enabled = not open end
 	if open then App.ABarGui.Enabled = false end   -- (back by itself: App.ABarTick)
 	App.UpdateHud()
 end
@@ -23865,7 +24639,7 @@ function App.ReportLines(out, rest)
 	table.insert(out, string.format("BATTLE LOG  on=%s  saved=%d  keep=%s%s", tostring(Cfg.BattleLog), #BL.List, tostring(Cfg.BattleKeep),
 		blr and string.format("  now: %s, mode %s, wave %s, %d steps, %d speed changes", tostring(blr.Map), tostring(blr.Mode), tostring(blr.Waves), #blr.Steps, #blr.SpeedLog) or ""))
 	local gm = BL.GM
-	table.insert(out, string.format("MATCH  mode=%s  waves=%s  end screen=%s  result=%s", gm and (gm.Name .. " (" .. gm.Id .. ")") or "not known", gm and tostring(gm.Last) or "?", App.End.SeenAt and "up" or "no", tostring(blr and blr.Result)))
+	table.insert(out, string.format("MATCH  mode=%s  waves=%s  end screen=%s  victory screen=%s  result=%s", gm and (gm.Name .. " (" .. gm.Id .. ")") or "not known", gm and tostring(gm.Last) or "?", App.End.SeenAt and "up" or "no", App.Fin.Gui and "up" or App.Fin.Rec and "was shown" or Cfg.EndScreen and "not yet" or "off", tostring(blr and blr.Result)))
 	for _, l in ipairs(App.End.Lines or {}) do table.insert(out, "  " .. l) end
 	rest("match")
 	local MW = App.Planner.W
@@ -32524,6 +33298,7 @@ G.Wspr = {
 		for _, g in ipairs({ App.Root, App.ToastGui, App.Hud, App.World, App.ABarGui, App.Planner.W.Screen, App.Planner.W.Screen2 }) do pcall(function() g:Destroy() end) end
 		pcall(App.Planner.W.Unbind)
 		pcall(App.Boot.Drop)
+		pcall(App.Fin.Drop)
 		print("[Wspr] unloaded")
 	end,
 	Hash = Hash, Registry = Reg, Containers = D.Containers, Version = VERSION, AR = AR, AB = AB, App = App, Con = Con, Cfg = Cfg, Tele = Tele, D = D, UQ = UQ, SR = SR, VS = VS, AJ = AJ,

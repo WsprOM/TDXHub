@@ -28,7 +28,7 @@ The sidebar has five entries. The pages that belong together are **tabs** of one
   - **Planner** (beta): plan a strategy on a picture of the map from above, alone or for a team of 2 to 4. Draw areas and lines, place tower pictures with their levels, targeting and range, add arrows, text and icons, write the strategy as text wave by wave, and share the plan as a code or a picture. **Make a strategy** turns it into steps for the guide. In a match you can also draw on the real map, and **Hide the voting screen** keeps the vote for the difficulty out of your way while you do. It only draws: nothing is sent to the game.
   - **Battle log**: every match recorded by itself: map, mode, time, game speed, each wave with cash and base health, every move and how it ended. Save any battle as a strategy to follow it again with Guide.
 - **Match**
-  - **This match**: the match right now, **Wave skip** (click the waves to skip or to keep), **Auto repair** on maps where the base can be repaired, your cash goals, and **Back to the lobby**.
+  - **This match**: the match right now, **Wave skip** (click the waves to skip or to keep), **Auto repair** on maps where the base can be repaired, your cash goals, the **Victory screen** that shows how it went when a match ends, and **Back to the lobby**.
   - **Players**: everyone in your server with their loadout as tower pictures.
 - **Settings**
   - **General**: sections you click to open: appearance, your **shortcut keys**, the **status card** (what it shows, its size, how see-through it is), tags, glow and notifications, starting up, and troubleshooting with reset.
@@ -59,6 +59,21 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.48.0
+When a match ends, a victory screen shows how it went.
+
+**New**
+- **Victory** and **Defeated**, over the whole screen: the ring of runes draws itself, the W's four blades fly together, and the word comes out of runes. When you lose, the W breaks.
+- **How it went**: your time, the base, how many towers you placed and how many Wspr brought back, and the repairs (or your upgrades, on maps without repairs).
+- **Beside your last wins** on the same map in the same mode, with **NEW BEST** when you were faster. After a defeat it shows how far you got the times before.
+- **Your cash wave by wave**, or the base when you lost. Move the mouse over the line to see each wave.
+- **Save as strategy**, **Open the battle log** and **Back to the lobby** right there. A click anywhere else closes it.
+- **See it any time**: Match → This match → The lobby → **Show it**. You can switch it off there too.
+
+**Changed**
+- **Back to lobby after the match** waits 20 seconds instead of 5 while the victory screen is on, and counts down on it. The button on it leaves at once, and opening the battle log from it gives you 2 more minutes. With the victory screen off it's 5 seconds, as before.
+- A saved battle's time stops when the match ends. Before, the time on the end screen was counted too.
 
 ### 1.47.0
 The planner and the drawing bar are made new, in the Runic look and with more to draw with.
