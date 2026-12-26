@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.53.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.54.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -112,6 +112,7 @@ local Cfg = {
 	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyGuideAuto = false, KeyDraw = false, KeyHide = false, KeyVote = false, HideVote = false, HudHide = {}, HudScale = 1, HudClear = "Off",
 	Dust = "Calm", RuneCircle = true, Motion = true, Intro = true, GuideSmall = false,
 	TestReport = false,
+	Sfx = true, SfxStyle = "steel", SfxVol = "Medium", SfxOff = {}, SfxSaid = false,
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, SpotCalls = {}, SpotRules = {}, MySpots = {}, AbilitySeen = {}, AimAuto = true, AimPicks = {}, Profile = "Default", Profiles = {},
 	GameBuild = {}, LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, JoinEvents = false, LobbyPage = "Auto join", JoinMinimize = true, AutoLobby = false, EquipCall = false, UnequipCall = false, InvOpen = false,
 }
@@ -119,7 +120,7 @@ local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
 local FLEX = { KeyReplace = "string", KeyAbility = "string", KeySkip = "string", KeyGuideAuto = "string", KeyDraw = "string", KeyHide = "string", KeyVote = "string", EquipCall = "table", UnequipCall = "table", InvOpen = "table", AbilityBarPos = "table", GuidePos = "table", PlanPos = "table", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", JoinEvents = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
-local LISTS = { RepairSkip = true, HudHide = true, AbilityOff = true, ARSkip = true, LoadoutExtra = true }
+local LISTS = { SfxOff = true, RepairSkip = true, HudHide = true, AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
 -- upgrade groups: id ("refractor", "refractor#2"...) -> { Name = "Refractor", Target = { 2, 5 }, First = { 2, 4 } (optional),
@@ -1120,6 +1121,430 @@ App.Art.Load(App.Art7)
 App.Art.Load(App.Art8)
 App.Art.Load(App.Art9)
 App.Art.Load(App.Art11)
+-- ---------- sounds ----------
+-- three styles with the same 17 sounds each. A style is one file on GitHub (brand/s1_<style>.snd: a line with every name and its size, then
+-- the .ogg files one after the other). Only the style that's picked is downloaded, once; Wspr cuts it into files, a bit per frame.
+-- A sound that isn't there or can't play is silent, and nothing ever waits for one. X.Play(name) is all the rest of Wspr knows about it
+App.SFX = {
+	Packs = {}, Last = {}, Seen = {}, Tw = {}, Bad = 0, Played = 0, Token = 0, Dots = {},
+	NAMES = { "click", "on", "off", "step", "burst", "swap", "hover", "fold", "open", "turn", "vote", "lost", "back", "no", "win", "defeat", "boot" },
+	STYLES = {
+		{ K = "crystal", Name = "Crystal", Say = "Bells of glass, light and clear", Bars = { 100, 97, 92, 66, 73, 77, 69, 58, 44, 78, 87, 83, 89, 90, 87, 65, 57, 88, 88, 96, 80, 72, 62, 54, 53, 50, 45, 41, 36, 32, 26, 20 } },
+		{ K = "steel", Name = "Stone and steel", Say = "Struck stone, blades, deep drums", Bars = { 81, 84, 93, 78, 57, 45, 45, 47, 44, 72, 83, 80, 83, 80, 77, 51, 32, 100, 96, 81, 72, 65, 63, 63, 59, 56, 51, 44, 38, 31, 25, 19 } },
+		{ K = "voices", Name = "Old voices", Say = "A far choir, soft and old", Bars = { 70, 76, 83, 76, 63, 74, 77, 76, 66, 75, 75, 66, 73, 71, 68, 39, 30, 100, 95, 74, 74, 67, 67, 64, 60, 56, 61, 59, 45, 41, 42, 32 } },
+	},
+	VOL = { Quiet = 0.35, Medium = 0.8, Loud = 1.6 },
+	VOICES = { step = 4, click = 2, on = 2, off = 2, hover = 2, swap = 2 },   -- the ones that come quickly one after the other: the last one rings on
+	GAIN = { hover = 1.6, swap = 1.3 },
+	GAP = { hover = 0.25, step = 0.03, burst = 0.3, fold = 0.3, open = 0.3, no = 1.5, lost = 3, back = 3, turn = 2.5, vote = 4 },   -- seconds, at least, until the same one again
+	HUSH = { lost = true, back = true, turn = true, vote = true },   -- the pop-up that comes with one of these stays silent
+	STEPS = { 0, 3, 5, 7, 10 },   -- a level's note: five notes that always fit together
+	-- pop-ups in yellow that only tell you what to do next: nothing went wrong
+	CALM = { "^Click again", "^Click any", "^Click Clear", "^Press Go", "^Recording", "^Learning", "^Use .+ by hand", "^Picked", "replacing it$" },
+	-- what can be switched off by itself, and what its small button plays: { when, sound, pitch, from }
+	MOMENTS = {
+		{ K = "window", Say = "Wspr opens and folds", Of = { "fold", "open", "boot" }, Run = { { 0, "fold" }, { 1.5, "open" } } },
+		{ K = "hover", Say = "The W under the mouse", Of = { "hover" }, Run = { { 0, "hover" } } },
+		{ K = "press", Say = "Buttons and switches", Of = { "click", "on", "off" }, Run = { { 0, "click" }, { 0.35, "on" }, { 0.8, "off" } } },
+		{ K = "level", Say = "Picking upgrade levels", Of = { "step", "swap", "burst" }, Run = { { 0, "step", 0 }, { 0.12, "step", 3 }, { 0.24, "step", 5 }, { 0.36, "step", 7 }, { 0.48, "step", 10 }, { 0.62, "burst" } } },
+		{ K = "turn", Say = "Your turn in the guide", Of = { "turn" }, Run = { { 0, "turn" } } },
+		{ K = "vote", Say = "A vote waits for you", Of = { "vote" }, Run = { { 0, "vote" } } },
+		{ K = "lost", Say = "One of your towers dies", Of = { "lost" }, Run = { { 0, "lost" } } },
+		{ K = "back", Say = "A tower is replaced", Of = { "back" }, Run = { { 0, "back" } } },
+		{ K = "no", Say = "Something didn't work", Of = { "no" }, Run = { { 0, "no" } } },
+		{ K = "end", Say = "Victory and defeat", Of = { "win", "defeat" }, Run = { { 0, "win", 0, 1.6 } } },
+	},
+	SECS = 3.3,   -- how long a style's sample is: a call, five levels, the burst
+	SAMPLE = { { 0, "turn" }, { 1, "step", 0 }, { 1.12, "step", 3 }, { 1.24, "step", 5 }, { 1.36, "step", 7 }, { 1.48, "step", 10 }, { 1.62, "burst" } },
+	OF = {},
+}
+do
+	local X = App.SFX
+	for _, m in ipairs(X.MOMENTS) do for _, n in ipairs(m.Of) do X.OF[n] = m.K end end
+	function X.Style()
+		for _, s in ipairs(X.STYLES) do if s.K == Cfg.SfxStyle then return s end end
+		return X.STYLES[2]
+	end
+	function X.File(k, n) return "Wspr/sounds/s1_" .. k .. "_" .. n .. ".ogg" end
+	-- a pack -> its sounds by name; an error when anything about it isn't right
+	function X.Cut(data)
+		local head = type(data) == "string" and string.match(string.sub(data, 1, 2048), "^WSPRSND1 ([^\n]+)\n")
+		if not head then error("the download wasn't a sound pack", 0) end
+		local at, out = #head + 11, {}
+		for name, size in string.gmatch(head, "(%l+)=(%d+)") do
+			local part = string.sub(data, at, at + tonumber(size) - 1)
+			if #part ~= tonumber(size) or string.sub(part, 1, 4) ~= "OggS" then error("the sound pack is damaged", 0) end
+			out[name], at = part, at + #part
+		end
+		for _, n in ipairs(X.NAMES) do if not out[n] then error("the sound pack has no '" .. n .. "'", 0) end end
+		return out
+	end
+	-- between two files: the next frame, once this one has had its share
+	function X.Rest()
+		if not X.RestAt or os.clock() - X.RestAt > 0.002 then
+			task.wait()
+			X.RestAt = os.clock()
+		end
+		if not Live.Alive then error("Wspr was closed", 0) end
+	end
+	function X.Fetch(P)
+		local there = true
+		for _, n in ipairs(X.NAMES) do there = there and isfile(X.File(P.K, n)) end
+		if not there then
+			local parts = X.Cut(game:HttpGet((string.gsub(App.SOURCE, "Wspr%.lua$", "brand/s1_" .. P.K .. ".snd"))))
+			if typeof(makefolder) == "function" then pcall(makefolder, "Wspr") pcall(makefolder, "Wspr/sounds") end
+			for _, n in ipairs(X.NAMES) do
+				writefile(X.File(P.K, n), parts[n])
+				X.Rest()
+			end
+		end
+		X.Rest()
+		if not (X.Home and X.Home.Parent) then
+			local host = App.Host or App.Parent()
+			for _, o in ipairs(host:GetChildren()) do if o.Name == "WsprSound" then pcall(function() o:Destroy() end) end end
+			X.Home = U.New("Folder", { Name = "WsprSound", Parent = host })
+		end
+		for _, n in ipairs(X.NAMES) do
+			local id = App.AssetFn()(X.File(P.K, n))
+			if type(id) ~= "string" or id == "" then error("the executor gave nothing back for a sound file", 0) end
+			P.S[n], P.I[n] = {}, 0
+			for i = 1, X.VOICES[n] or 1 do P.S[n][i] = U.New("Sound", { Name = P.K .. "_" .. n, SoundId = id, Volume = 0.5, Parent = X.Home }) end
+			X.Rest()
+		end
+	end
+	-- gets the style that's picked, if it isn't there yet. again: also when it didn't work before (you clicked it)
+	function X.Load(again)
+		local k = X.Style().K
+		local P = X.Packs[k]
+		if not P then
+			P = { K = k, Tries = 0, S = {}, I = {} }
+			X.Packs[k] = P
+		end
+		if not Cfg.Sfx or P.On or P.Busy or not again and (P.Off or os.clock() < (P.Next or 0)) then return P end
+		if not (App.AssetFn() and typeof(writefile) == "function" and typeof(isfile) == "function") then
+			P.Off, P.Cant = true, true
+			return P
+		end
+		P.Busy, P.Off = true, nil
+		task.spawn(function()
+			local ok, err = pcall(X.Fetch, P)
+			P.Busy = nil
+			if not Live.Alive then X.Quit() return end
+			if ok then
+				P.On, P.Why, P.Tries = true, nil, 0
+				-- did the game load them? Only noted, for the report and the line in Settings
+				task.delay(10, function()
+					local n = 0
+					for _, list in pairs(P.S) do if pcall(function() return list[1].IsLoaded end) and list[1].IsLoaded then n += 1 end end
+					P.Loaded = n
+					X.Paint()
+				end)
+				local want = X.Want
+				if want and want.K == P.K and want.Token == X.Token then
+					X.Want = nil
+					want.Go()
+				end
+			else
+				P.Why = tostring(err)
+				P.Tries += 1
+				P.Off = P.Tries % 3 == 0
+				P.Next = os.clock() + P.Tries % 3 * 4   -- twice more, a little later
+				if P.Off then Con.Log("WARN", "sounds: " .. P.Why) else task.delay(P.Tries % 3 * 4 + 0.05, X.Load) end
+			end
+			X.Paint()
+		end)
+		X.Paint()
+		return P
+	end
+	-- ---------- playing ----------
+	function X.IsOff(group) return table.find(Cfg.SfxOff, group) ~= nil end
+	function X.Ring(name, o)
+		if not o.Test and X.IsOff(o.For or X.OF[name]) then return end
+		local P, now = X.Packs[X.Style().K], os.clock()
+		if not (P and P.On) then return end
+		if not o.Test and now - (X.Last[name] or -99) < (X.GAP[name] or 0) then return end
+		local list = P.S[name]
+		P.I[name] = P.I[name] % #list + 1
+		local s = list[P.I[name]]
+		if o.Sharp and not s.IsLoaded then return end   -- (it would come late)
+		if X.Tw[name] then   -- (it was fading out)
+			X.Tw[name]:Cancel()
+			X.Tw[name] = nil
+		end
+		s.Volume = (X.VOL[Cfg.SfxVol] or X.VOL.Medium) * (X.GAIN[name] or 1) * (o.Gain or 1)
+		s.PlaybackSpeed = 2 ^ ((o.Pitch or 0) / 12)
+		s.TimePosition = o.From or 0   -- (Play starts where a script last put it)
+		s:Play()
+		X.Last[name] = now
+		X.Played += 1
+		if X.Played <= 6 then   -- is anything to be heard? For the report
+			task.delay(0.15, function()
+				pcall(function()
+					X.Went = math.max(X.Went or 0, s.TimePosition - (o.From or 0))
+					X.Loud = math.max(X.Loud or 0, s.PlaybackLoudness)
+				end)
+			end)
+		end
+	end
+	-- o: { From = seconds into it, Pitch = half notes up, Gain, For = the moment it belongs to, Sharp = now or not at all, Test = you asked to hear it }
+	function X.Play(name, o)
+		if not Cfg.Sfx or not Live.Alive then return end
+		if X.HUSH[name] then X.Last.no = os.clock() end
+		local ok, err = pcall(X.Ring, name, o or {})
+		if not ok then X.Bad, X.Why = X.Bad + 1, name .. ": " .. tostring(err) end
+	end
+	-- the burst swells for 0.16 s before it hits. t: seconds until the light is there
+	function X.Burst(t)
+		if t > 0.16 then task.delay(t - 0.16, X.Play, "burst") else X.Play("burst", { From = math.min(0.12, 0.16 - t) }) end
+	end
+	function X.Click() X.Play("click") end
+	function X.Flip(on) X.Play(on and "on" or "off") end
+	-- it fades out (not when it was started again meanwhile)
+	function X.Fade(name, t)
+		local P, at = X.Packs[X.Style().K], X.Last[name]
+		local s = P and P.On and P.S[name] and P.S[name][1]
+		if not s or not at or os.clock() - at > 8 then return end
+		X.Tw[name] = U.Tween(s, t, { Volume = 0 }, Enum.EasingStyle.Quad)
+		task.delay(t + 0.05, function() if X.Last[name] == at then pcall(function() s:Stop() end) end end)
+	end
+	-- a level was picked: its note, higher for a higher level; something heavier when another path fell back for it
+	function X.Level(P, t, was)
+		local v, w = P.Lv[t.Path] or 0, was[t.Path] or 0
+		for p = 1, #P.Lv do if p ~= t.Path and P.Lv[p] < (was[p] or 0) then X.Play("swap") break end end
+		if v == w then return end
+		if v == 0 then X.Play("off", { For = "level" }) return end
+		X.Play("step", { Pitch = X.STEPS[math.clamp(v, 1, #X.STEPS)], Gain = v < w and 0.7 or 1 })
+		if Cfg.Motion == false and v == t.N and not P.Steel then X.Play("burst", { From = 0.12 }) end   -- (else it comes with the burst of light)
+	end
+	-- a pop-up that says something didn't work
+	function X.Flash(col, text)
+		if col ~= T.Warn and col ~= T.Bad then return end
+		for _, c in ipairs(X.CALM) do if string.find(text, c) then return end end
+		X.Play("no")
+	end
+	-- twice a second in a match: is it your turn, or does a vote wait? Each of them is said once
+	function X.Watch()
+		if not Cfg.Sfx or Live.Lobby then return end
+		local P, Seen = X.Load(), X.Seen   -- (a style that came with other settings is fetched too)
+		if not (X.IsOff("turn") and X.IsOff("vote")) then
+			local kind = App.Stone.State()
+			local st, c = GD.On and GD.Steps[GD.I] or nil, VS.Cur
+			if App.VT.On then
+				if not Seen.Start then X.Play("vote") end
+				Seen.Start = true
+			else
+				Seen.Start = nil
+				if kind == "vote" and c and not (Seen.C == c and Seen.N == c.Asks) then
+					Seen.C, Seen.N = c, c.Asks
+					X.Play("vote")
+				end
+			end
+			if not st then Seen.Turn = nil elseif kind == "turn" and Seen.Turn ~= st then
+				Seen.Turn = st
+				X.Play("turn")
+			end
+		end
+		if not Cfg.SfxSaid and Live.Booted and P.On then
+			X.SaidAt = X.SaidAt or os.clock()
+			if os.clock() - X.SaidAt > 6 then
+				Cfg.SfxSaid = true
+				Store.Save()
+				App.Flash("Wspr has sounds now, in three styles. Pick one, or switch them off.", T.Accent, X.Show, "Sounds")
+			end
+		end
+	end
+	function X.Quit()
+		if X.Home then pcall(function() X.Home:Destroy() end) end
+		X.Home, X.Packs = nil, {}
+	end
+	-- for the report
+	function X.Line()
+		local P = X.Packs[X.Style().K]
+		return string.format("SOUNDS  on=%s  style=%s  volume=%s  pack=%s  loaded=%s/%d  played=%d  moved on=%s  loudness=%s  faults=%d%s%s", tostring(Cfg.Sfx), X.Style().K, tostring(Cfg.SfxVol),
+			not P and "not asked for" or P.On and "there" or P.Busy and "downloading" or P.Cant and "this executor can't" or P.Off and "failed" or "waiting", P and tostring(P.Loaded or "?") or "?", #X.NAMES, X.Played,
+			X.Went and string.format("%.2fs", X.Went) or "?", X.Loud and string.format("%.0f", X.Loud) or "?", X.Bad, X.Why and ("  last: " .. X.Why) or "", (P and P.Why and ("  why: " .. P.Why) or "") .. (#Cfg.SfxOff > 0 and ("  silent: " .. table.concat(Cfg.SfxOff, ", ")) or ""))
+	end
+	-- ---------- Settings > Sounds ----------
+	function X.Show()
+		if not App.Visible then App.SetVisible(true) end
+		if App.Minimized then App.Restore() end
+		App.Go("Settings")
+		if X.Open then X.Open(true) end
+	end
+	-- plays a few of them one after the other. go(): when it starts (now, or once the style is there)
+	function X.Run(list, go)
+		X.Token += 1
+		local token = X.Token
+		if not Cfg.Sfx then App.SetOption("Sfx", true) end
+		if X.Long then X.Fade(X.Long, 0.2) X.Long = nil end
+		local function start()
+			if go then pcall(go) end
+			for _, q in ipairs(list) do
+				task.delay(q[1], function()
+					if X.Token ~= token then return end
+					X.Play(q[2], { Pitch = q[3], From = q[4], Test = true })
+					if q[2] == "win" then X.Long = "win" end
+				end)
+			end
+		end
+		local P = X.Load(true)
+		if P.On then start() else X.Want = { K = P.K, Token = token, Go = start } end
+	end
+	-- the line under the styles
+	function X.State()
+		local s = X.Style()
+		local P = X.Packs[s.K]
+		if not Cfg.Sfx then return "Sounds are off.", T.Sub end
+		if P and P.Cant then return "Your executor can't use sound files, so Wspr stays silent.", T.Warn end
+		if P and P.Off then return s.Name .. " couldn't be downloaded. Click it to try again.", T.Warn end
+		if not (P and P.On) then return "Getting " .. s.Name .. ". That's only needed once.", T.Info end
+		if P.Loaded == 0 and (X.Loud or 0) == 0 then return "Roblox didn't open these sound files, so Wspr stays silent.", T.Warn end
+		return "Click a style to hear it.", T.Sub
+	end
+	function X.Paint()
+		for _, f in ipairs(X.Dots) do pcall(f) end
+	end
+	-- one style: its name, and the shape of its sample, which lights up while it plays
+	function X.StyleCard(parent, s, order)
+		local f = U.Frame({ Parent = parent, Name = s.Name, LayoutOrder = order })
+		f:SetAttribute("WsprFind", s.Name)
+		f:SetAttribute("WsprFindMore", s.Say)
+		local _, fill = U.Skin(f, "cut", 9)
+		local _, line = U.Skin(f, "line", 9, { Name = "Line", ZIndex = 1 })
+		local hot = false
+		local glow = U.Glow(f, function() return T.Accent end, 9, 0.6, function() return hot end)
+		local name = U.Titled(U.Text({ Parent = f, Text = s.Name, Font = T.Bold, TextSize = 17, Position = UDim2.fromOffset(13, 10), Size = UDim2.new(1, -40, 0, 18), ZIndex = 3 }))
+		local say = U.Text({ Parent = f, Text = s.Say, Font = T.Regular, TextSize = 11, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(13, 30), Size = UDim2.new(1, -24, 0, 28), ZIndex = 3 })
+		local star = U.Pic(f, "star", { Name = "Star", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -17, 0, 18), Size = UDim2.fromOffset(26, 26), ZIndex = 3 })
+		local pop = U.New("UIScale", { Parent = star, Scale = 1 })
+		local wave = U.Frame({ Parent = f, Name = "Wave", Position = UDim2.fromOffset(13, 62), Size = UDim2.new(1, -26, 0, 36), ZIndex = 3 })
+		local bars, was = {}, nil
+		local function look() local on = X.Style() == s return on and T.AccentHi or T.Sub, on and 0.12 or hot and 0.3 or 0.5 end
+		local function paint(anim)
+			local on = X.Style() == s
+			U.Look(name, { TextColor3 = (on or hot) and T.Text or T.Sub }, anim)
+			U.Look(say, { TextColor3 = T.Sub }, anim)
+			fill(on and T.Raised:Lerp(T.Accent, 0.3) or T.Raised, on and 0.1 or hot and 0.25 or 0.45, anim)
+			line(on and T.AccentHi or T.Sub, on and 0.15 or hot and 0.4 or 0.72, anim)
+			star.ImageColor3 = T.AccentHi:Lerp(T.White, 0.4)
+			U.Tween(star, anim and 0.2 or 0, { ImageTransparency = on and 0 or 1 }, Enum.EasingStyle.Quad)
+			if on and was == false and anim then
+				pop.Scale = 0.3
+				U.Tween(pop, 0.45, { Scale = 1 }, Enum.EasingStyle.Back)
+			end
+			was = on
+			local c, tr = look()
+			for _, b in ipairs(bars) do U.Look(b, { BackgroundColor3 = c, BackgroundTransparency = tr }, anim) end
+			glow(anim)
+		end
+		-- (made when the section is opened for the first time)
+		function s.Fill()
+			if #bars > 0 then return end
+			local c, tr = look()
+			for i, h in ipairs(s.Bars) do
+				bars[i] = U.Frame({ Parent = wave, Name = "Bar", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale((i - 0.5) / #s.Bars, 0.5), Size = UDim2.new(0, 3, h / 100, 0), BackgroundColor3 = c, BackgroundTransparency = tr, ZIndex = 3 })
+				U.New("UICorner", { Parent = bars[i], CornerRadius = UDim.new(1, 0) })
+			end
+		end
+		-- the light runs through it with the sound
+		function s.Light()
+			for _, o in ipairs(X.STYLES) do if o ~= s and o.Calm then o.Calm() end end
+			s.Token = (s.Token or 0) + 1
+			local token = s.Token
+			if Cfg.Motion == false then return end
+			local c = look()
+			for i, b in ipairs(bars) do
+				local at = (i - 1) / #bars * X.SECS
+				b.BackgroundColor3, b.BackgroundTransparency, b.Size = c, 0.6, UDim2.new(0, 3, s.Bars[i] / 100, 0)
+				S.TweenService:Create(b, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, at), { BackgroundColor3 = c:Lerp(T.White, 0.55), BackgroundTransparency = 0 }):Play()
+				S.TweenService:Create(b, TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true, at), { Size = UDim2.new(0, 4, math.min(1.12, s.Bars[i] / 100 * 1.35 + 0.05), 0) }):Play()
+			end
+			task.delay(X.SECS + 0.35, function() if s.Token == token then s.Calm() end end)
+		end
+		function s.Calm()
+			s.Token = (s.Token or 0) + 1
+			local c, tr = look()
+			for i, b in ipairs(bars) do U.Tween(b, 0.4, { BackgroundColor3 = c, BackgroundTransparency = tr, Size = UDim2.new(0, 3, s.Bars[i] / 100, 0) }, Enum.EasingStyle.Quad) end
+		end
+		local b = U.New("TextButton", { Parent = f, Name = "Pick", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 5 })
+		b.MouseEnter:Connect(function() hot = true paint(true) end)
+		b.MouseLeave:Connect(function() hot = false paint(true) end)
+		b.MouseButton1Click:Connect(function()
+			U.Safe("sound style", function()
+				if X.Style() ~= s then
+					Cfg.SfxStyle = s.K
+					Store.Save()
+				end
+				X.Paint()
+				X.Run(X.SAMPLE, s.Light)
+			end)
+		end)
+		Theme.Paint(f, function() paint(false) end)
+		table.insert(X.Dots, function() if (X.Style() == s) ~= was then paint(true) end end)
+		return f
+	end
+	-- one moment: hear it, its name, its switch
+	function X.MomentRow(parent, m, order)
+		local f = U.Frame({ Parent = parent, Name = m.K, LayoutOrder = order })
+		f:SetAttribute("WsprFind", "Sound: " .. m.Say)
+		local b = U.Text({ Class = "TextButton", Parent = f, Name = "Hear", Text = "", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(26, 26) })
+		local _, fill = U.Skin(b, "hex", 13)
+		local _, line = U.Skin(b, "hexline", 13, { Name = "Line", ZIndex = 1 })
+		local _, sign = U.Icon(b, "play", 11, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2 })
+		local hot = false
+		local function paint(anim)
+			fill(hot and T.Accent or T.Raised, hot and 0.35 or 0.4, anim)
+			line(hot and T.AccentHi or T.Sub, hot and 0.2 or 0.65, anim)
+			sign(hot and T.White or T.Sub)
+		end
+		Theme.Paint(b, paint)
+		b.MouseEnter:Connect(function() hot = true paint(true) end)
+		b.MouseLeave:Connect(function() hot = false paint(true) end)
+		b.MouseButton1Click:Connect(function() U.Safe("hear a sound", X.Run, m.Run) end)
+		local say = U.Text({ Parent = f, Text = m.Say, Font = T.Font, TextSize = 12, Position = UDim2.fromOffset(36, 0), Size = UDim2.new(1, -74, 1, 0) })
+		local holder = U.Frame({ Parent = f, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(30, 17) })
+		local set = U.Switch(holder, not X.IsOff(m.K), function(v)
+			local at = table.find(Cfg.SfxOff, m.K)
+			if v and at then table.remove(Cfg.SfxOff, at) elseif not v and not at then table.insert(Cfg.SfxOff, m.K) end
+			Store.Save()
+			X.Paint()
+		end, true)
+		local function look() say.TextColor3 = X.IsOff(m.K) and T.Muted or T.Text end
+		Theme.Paint(say, look)
+		table.insert(X.Dots, function() set(not X.IsOff(m.K)) look() end)
+	end
+	function X.Section(sc, order)
+		local body, open = App.Fold(sc, order, "Sounds", "Three styles, how loud, and what makes a sound")
+		X.Open = open
+		App.OptionSwitch(body, "Sounds", "Short sounds when something happens: your turn, a vote that waits, a tower that dies, a level you pick.", "Sfx", 1, function() X.Load() X.Paint() end)
+		U.Divider(body, 2)
+		local styles = U.Frame({ Parent = body, Name = "Styles", Size = UDim2.new(1, 0, 0, 108), LayoutOrder = 3 })
+		styles:SetAttribute("WsprFind", "Sound style")
+		U.New("UIGridLayout", { Parent = styles, CellSize = UDim2.new(1 / 3, -7, 0, 108), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder })
+		for i, s in ipairs(X.STYLES) do X.StyleCard(styles, s, i) end
+		local state = U.Text({ Parent = body, Name = "State", Text = "", Font = T.Regular, TextSize = 12, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4 })
+		local function say() local text, col = X.State() state.Text, state.TextColor3 = text, col end
+		Theme.Paint(state, say)
+		table.insert(X.Dots, say)
+		U.Divider(body, 5)
+		local _, slot = U.OptionRow(body, "Volume", "On top of Roblox's own volume.", 6, 220)
+		local set = U.Segmented(slot, { "Quiet", "Medium", "Loud" }, X.VOL[Cfg.SfxVol] and Cfg.SfxVol or "Medium", function(v)
+			Cfg.SfxVol = v
+			Store.Save()
+			X.Run({ { 0, "turn" } })
+		end, 220)
+		table.insert(X.Dots, function() set(X.VOL[Cfg.SfxVol] and Cfg.SfxVol or "Medium") end)
+		U.Divider(body, 7)
+		U.Text({ Parent = body, Text = "What makes a sound", Font = T.Font, TextSize = 13, TextColor3 = T.Text, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = 8 })
+		local grid = U.Frame({ Parent = body, Name = "Moments", Size = UDim2.new(1, 0, 0, math.ceil(#X.MOMENTS / 2) * 36 - 6), LayoutOrder = 9 })
+		U.New("UIGridLayout", { Parent = grid, CellSize = UDim2.new(0.5, -14, 0, 30), CellPadding = UDim2.fromOffset(28, 6), SortOrder = Enum.SortOrder.LayoutOrder, FillDirectionMaxCells = 2 })
+		for i, m in ipairs(X.MOMENTS) do X.MomentRow(grid, m, i) end
+		body:GetPropertyChangedSignal("Visible"):Connect(function()
+			if body.Visible then for _, s in ipairs(X.STYLES) do U.Safe("sound bars", s.Fill) end end
+		end)
+	end
+	pcall(X.Load)
+end
 -- the set a small picture is in
 function App.Art.Of(name)
 	for _, n in ipairs({ "Art2", "Art3", "Art5", "Art6", "Art7", "Art8", "Art10", "Art11" }) do
@@ -1753,6 +2178,7 @@ end
 function B.Part(open)
 	local gui, H, cy = B.Gui, B.H, B.CY
 	B.Ending, B.Next = true, nil
+	App.SFX.Play("boot", { Sharp = true })
 	B.Catch.Visible, B.Out.Active = false, false   -- clicks reach the game again
 	local function out(t)
 		for _, f in ipairs(B.Fades) do B.Glide(f[1], t, { [f[2]] = 1 }, 0, TS.Quad) end
@@ -5695,7 +6121,7 @@ function VS.Prompts()
 		task.spawn(function()
 			local out = {}
 			pcall(Tele.Walk, pg, function(d) if VS.IsPrompt(d) then table.insert(out, d) end end, 24)
-			for _, d in ipairs(VS.PromptList) do if d.Parent and not table.find(out, d) then table.insert(out, d) end end
+			for _, d in ipairs(VS.PromptList or {}) do if d.Parent and not table.find(out, d) then table.insert(out, d) end end
 			VS.PromptList = out
 		end)
 		-- one the game makes just for this wave: seen at once, not at the next look through everything
@@ -8220,7 +8646,10 @@ function AR.Judge(k)
 	end
 	-- 3) died. Without the hook we can't see sells, so require evidence of death (low health)
 	if not Cfg.AutoReplace then
-		if k.DeadAt then Con.Event("died", k.Name .. " died") end
+		if k.DeadAt then
+			Con.Event("died", k.Name .. " died")
+			App.SFX.Play("lost")
+		end
 		return
 	end
 	local lowHp = k.DeadAt ~= nil or (k.Hp ~= nil and k.Max ~= nil and k.Max > 0 and k.Hp <= k.Max * 0.05)
@@ -8229,7 +8658,10 @@ function AR.Judge(k)
 		return
 	end
 	local how = wasSold and "was sold" or "died"
-	if not wasSold then AR.Stats.Died += 1 end
+	if not wasSold then
+		AR.Stats.Died += 1
+		App.SFX.Play("lost")
+	end
 	if not AR.Allowed(k.PlaceName) or not AR.Allowed(k.Name) then
 		Con.Log("INFO", k.Name .. " " .. how .. " - turned off in your loadout list, not replacing")
 		return
@@ -8330,6 +8762,7 @@ function AR.Adopt(q, e, how)
 	if q.OldHash ~= nil and e.Hash ~= nil then pcall(SR.Remap, q.OldHash, e.Hash) end
 	pcall(AR.RestoreAim, q.OldHash, e)
 	AR.Stats.Replaced += 1
+	App.SFX.Play("back")
 	Con.Log("HASH", "replaced " .. q.Name .. (how and (" (" .. how .. ")") or ""))
 	Con.Event("replaced", "Replaced " .. q.Name)
 	App.Flash("Replaced " .. q.Name, T.Green)
@@ -9099,7 +9532,7 @@ function F.Btn(text, sign, x, w, main, cb)
 	b.MouseLeave:Connect(function() if not hover then return end hover = false paint(true) U.Tween(grow, 0.2, { Scale = 1 }) end)
 	b.MouseButton1Down:Connect(function() if there() then U.Tween(grow, 0.08, { Scale = 0.96 }, TS.Quad) end end)
 	b.MouseButton1Up:Connect(function() U.Tween(grow, 0.25, { Scale = hover and 1.035 or 1 }, TS.Back) end)
-	b.MouseButton1Click:Connect(function() if there() then U.Safe("victory screen", cb, o) end end)
+	b.MouseButton1Click:Connect(function() App.SFX.Click() if there() then U.Safe("victory screen", cb, o) end end)
 	return o
 end
 -- the circle: it draws itself, the W's four blades fly together in it. Defeated: then the W breaks
@@ -9429,6 +9862,8 @@ function F.Open(rec, test)
 	F.Counts, F.Runes, F.Marks, F.Loops, F.G, F.Over, F.SaidN = {}, {}, {}, {}, nil, false, nil
 	F.D = F.Gather(rec)
 	F.C = F.Colors(F.D.Win)
+	F.Snd = F.D.Win and "win" or "defeat"
+	App.SFX.Play(F.Snd, { From = F.Still and 1.97 or 0 })
 	local C, win = F.C, F.D.Win
 	local gui = U.New("ScreenGui", { Name = "WsprEnd", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 63 })
 	F.Gui = gui
@@ -9570,6 +10005,7 @@ function F.Close()
 	local gui = F.Gui
 	if not gui or F.Ending then return end
 	F.Ending = true
+	App.SFX.Fade(F.Snd, 0.4)
 	for _, tw in ipairs(F.Loops) do pcall(function() tw:Cancel() end) end
 	if F.Still then return F.Drop() end
 	for _, x in ipairs(gui:GetDescendants()) do
@@ -11228,7 +11664,7 @@ function U.Filter(parent, onChange, props)
 	U.Corner(UDim.new(1, 0)).Parent = x
 	x.MouseEnter:Connect(function() U.Tween(x, 0.12, { BackgroundTransparency = 0.9, TextColor3 = T.Text }) end)
 	x.MouseLeave:Connect(function() U.Tween(x, 0.12, { BackgroundTransparency = 1, TextColor3 = T.Sub }) end)
-	x.MouseButton1Click:Connect(function() box.Text = "" end)
+	x.MouseButton1Click:Connect(function() App.SFX.Click() box.Text = "" end)
 	box:GetPropertyChangedSignal("Text"):Connect(function()
 		x.Visible = box.Text ~= ""
 		U.Safe("filter", onChange, string.lower((string.gsub(box.Text, "^%s*(.-)%s*$", "%1"))))
@@ -11698,7 +12134,7 @@ function U.Button(parent, text, kind, cb, width, order, only)
 	end)
 	b.MouseButton1Down:Connect(function(x) down = true paint(true) press(0.95, 0.09, Enum.EasingStyle.Quad) flare(x) end)
 	b.MouseButton1Up:Connect(function() down = false paint(true) press(1, 0.32, Enum.EasingStyle.Back) end)
-	b.MouseButton1Click:Connect(function() U.Safe("button '" .. text .. "'", cb, b) end)
+	b.MouseButton1Click:Connect(function() App.SFX.Click() U.Safe("button '" .. text .. "'", cb, b) end)
 	if only then U.Hint(b, function() return b.Text end) end
 	U.Faces[b] = { Say = say, In = function(l, r) left, right = l, r fit() end, Off = function(v) if off ~= v then off = v paint(false) end end }
 	return b
@@ -11783,7 +12219,10 @@ function U.CornerButton(parent, kind, w, h, cb, props)
 	b.MouseLeave:Connect(function() hover = false U.Tween(press, 0.2, { Scale = 1 }) paint(true) end)
 	b.MouseButton1Down:Connect(function() U.Tween(press, 0.1, { Scale = 0.84 }, Enum.EasingStyle.Quad) end)
 	b.MouseButton1Up:Connect(function() U.Tween(press, 0.35, { Scale = 1 }, Enum.EasingStyle.Back) end)
-	b.MouseButton1Click:Connect(function() U.Safe("window button " .. kind, cb) end)
+	b.MouseButton1Click:Connect(function()
+		if kind ~= "min" then App.SFX.Click() end   -- (folding has a sound of its own)
+		U.Safe("window button " .. kind, cb)
+	end)
 	-- arm: it glows for as long as a second click counts
 	local function arm(seconds)
 		armed += 1
@@ -11838,6 +12277,7 @@ function U.Switch(parent, on, cb, small)
 		state, held = not state, false
 		paint()
 		U.Safe("switch", cb, state)
+		App.SFX.Flip(state)
 	end)
 	return function(v)
 		v = v and true or false
@@ -11880,6 +12320,7 @@ function U.Segmented(parent, options, value, cb, width, order)
 			if value == opt then return end
 			value = opt
 			paint(true)
+			App.SFX.Click()
 			U.Safe("segment", cb, opt)
 		end)
 		btns[opt] = b
@@ -12699,7 +13140,7 @@ do
 		b.MouseEnter:Connect(function() item.Hover = true App.PaintNav(true) end)
 		b.MouseLeave:Connect(function() item.Hover = false App.PaintNav(true) end)
 		-- back to the tab you were on last. Towers always shows your towers first, also from its other tabs
-		b.MouseButton1Click:Connect(function()
+		b.MouseButton1Click:Connect(function() App.SFX.Click()
 			if name == "Towers" then if Cfg.Page ~= name then App.Go(name) end
 			elseif App.GroupOf[App.TabOf(Cfg.Page)] ~= name then App.Go(App.LastTab[name] or name) end
 		end)
@@ -12728,7 +13169,7 @@ for _, g in ipairs(App.GROUPS) do
 			tab.Badge, tab.Dot = App.NavMarks(b, 9)
 			b.MouseEnter:Connect(function() tab.Hover = true App.PaintNav(true) end)
 			b.MouseLeave:Connect(function() tab.Hover = false App.PaintNav(true) end)
-			b.MouseButton1Click:Connect(function() if Cfg.Page ~= page then App.Go(page) end end)
+			b.MouseButton1Click:Connect(function() App.SFX.Click() if Cfg.Page ~= page then App.Go(page) end end)
 			table.insert(row.Items, tab)
 			App.Tabs[page] = tab
 		end
@@ -12991,7 +13432,7 @@ function App.Menu(anchor, items)
 		end
 		b.MouseEnter:Connect(function() light(nil, 0.84, true) end)
 		b.MouseLeave:Connect(function() light(nil, 1, true) end)
-		b.MouseButton1Click:Connect(function() App.MenuClose() U.Safe("menu '" .. it.Text .. "'", it.Do) end)
+		b.MouseButton1Click:Connect(function() App.SFX.Click() App.MenuClose() U.Safe("menu '" .. it.Text .. "'", it.Do) end)
 	end
 	return cover
 end
@@ -13127,7 +13568,7 @@ function App.ListRow(key, o)
 		local st = U.Text({ Class = "TextButton", Parent = row, Name = "Star", Text = "★", Font = T.Bold, TextSize = 17, TextColor3 = o.Star and T.Warn or T.Muted, TextTransparency = o.Star and 0 or 0.55, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 4, 0.5, 0), Size = UDim2.fromOffset(28, 30) })
 		st.MouseEnter:Connect(function() st.TextColor3, st.TextTransparency = T.Warn, o.Star and 0 or 0.3 end)
 		st.MouseLeave:Connect(function() st.TextColor3, st.TextTransparency = o.Star and T.Warn or T.Muted, o.Star and 0 or 0.55 end)
-		st.MouseButton1Click:Connect(function() U.Safe("star", o.OnStar) end)
+		st.MouseButton1Click:Connect(function() App.SFX.Click() U.Safe("star", o.OnStar) end)
 	end
 	local bw = 0
 	local all = table.clone(o.Buttons)
@@ -13329,7 +13770,7 @@ do
 			U.Text({ Parent = b, Text = e.Where, Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, Position = UDim2.fromOffset(10, 21), Size = UDim2.new(1, -20, 0, 14), ZIndex = 62 })
 			b.MouseEnter:Connect(function() App.FindAt = i App.FindPaint() end)
 			-- on the way down: the box loses the keyboard then, which closes this list
-			b.MouseButton1Down:Connect(function() U.Safe("search", App.FindGo, e) end)
+			b.MouseButton1Down:Connect(function() App.SFX.Click() U.Safe("search", App.FindGo, e) end)
 			App.FindRows[i] = b
 			h += 42
 		end
@@ -13399,7 +13840,7 @@ function App.Fold(parent, order, title, about, help)
 	local b = U.New("TextButton", { Parent = top, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(-16, -10), Size = UDim2.new(1, 32, 1, 20), ZIndex = 2 })
 	b.MouseEnter:Connect(function() paintShut(T.AccentHi) paintDown(T.AccentHi) end)
 	b.MouseLeave:Connect(function() paintShut(T.Sub) paintDown(T.Text) end)
-	b.MouseButton1Click:Connect(function() set(not body.Visible) end)
+	b.MouseButton1Click:Connect(function() App.SFX.Click() set(not body.Visible) end)
 	U.HoverBorder(c)
 	if help then U.After(head, U.Help(top, help, { Position = UDim2.fromOffset(0, 1), ZIndex = 3 }, title), 8) end
 	App.Folds[top], App.Folds[body] = set, set
@@ -13608,8 +14049,8 @@ function App.NewRow()
 		App.PaintRow(r)
 		Reg.Dirty = true
 	end)
-	r.Btn.MouseButton1Click:Connect(function() if r.Model then App.Inspect(r.Model) end end)
-	r.Act.MouseButton1Click:Connect(function()
+	r.Btn.MouseButton1Click:Connect(function() App.SFX.Click() if r.Model then App.Inspect(r.Model) end end)
+	r.Act.MouseButton1Click:Connect(function() App.SFX.Click()
 		if r.Model then
 			App.Inspect(r.Model)
 			App.Focus(r.Model)
@@ -14314,7 +14755,7 @@ function App.TC.New(x)
 	for i, n in ipairs({ "i_replace", "i_match", "i_aim", "i_abilities" }) do c.Signs[i] = TC.Sign(f, n, 23, { Position = UDim2.fromOffset(16 + (i - 1) * 29, 181), ZIndex = 3 }) end
 	c.Word = U.Text({ Parent = f, Text = "", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.fromOffset(130, 184), Size = UDim2.new(1, -146, 0, 17), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
 	local go = U.New("TextButton", { Parent = f, Name = "Go", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 8 })
-	go.MouseButton1Click:Connect(function() App.TC.Show(x.K) end)
+	go.MouseButton1Click:Connect(function() App.SFX.Click() App.TC.Show(x.K) end)
 	TC.Hover(c, go, f, 10)
 	-- they light up one after the other when the page fills
 	if Cfg.Motion ~= false then
@@ -14419,7 +14860,7 @@ function App.TC.One(parent, order, name)
 	c.Say = U.Text({ Parent = f, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(64, 46), Size = UDim2.new(1, -106, 0, 15), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
 	c.Did = U.Text({ Parent = f, Text = "", Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, Position = UDim2.fromOffset(64, 61), Size = UDim2.new(1, -106, 0, 14), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
 	local go = U.New("TextButton", { Parent = f, Name = "Go", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 8 })
-	go.MouseButton1Click:Connect(function() if c.M then App.Inspect(c.M) end end)
+	go.MouseButton1Click:Connect(function() App.SFX.Click() if c.M then App.Inspect(c.M) end end)
 	TC.Hover(c, go, f, 10)
 	go.MouseEnter:Connect(function() App.Hover = c.M Reg.Dirty = true end)
 	go.MouseLeave:Connect(function() if App.Hover == c.M then App.Hover = nil Reg.Dirty = true end end)
@@ -14429,7 +14870,7 @@ function App.TC.One(parent, order, name)
 	function c.PaintEye() c.Eye.Paint(over or (c.M ~= nil and App.Focused == c.M)) end
 	eye.MouseEnter:Connect(function() over = true c.PaintEye() end)
 	eye.MouseLeave:Connect(function() over = false c.PaintEye() end)
-	eye.MouseButton1Click:Connect(function()
+	eye.MouseButton1Click:Connect(function() App.SFX.Click()
 		if not c.M then return end
 		if App.Focused == c.M then App.Unfocus() else App.Focus(c.M) end
 		c.PaintEye()
@@ -14887,7 +15328,7 @@ function App.MB.Build()
 		t.Name = x[2]
 		U.HoverBorder(t)
 		local go = U.New("TextButton", { Parent = t, Name = "Go", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 4 })
-		go.MouseButton1Click:Connect(function() App.Go(x[4]) end)
+		go.MouseButton1Click:Connect(function() App.SFX.Click() App.Go(x[4]) end)
 		local sign, set = U.Sign(t, x[1], 35, { Position = UDim2.fromOffset(9, 7), ZIndex = 3 })
 		local function lit(_, how)
 			local on = Cfg[key] and true or false
@@ -15213,7 +15654,7 @@ function App.MB.PaintGuide(w)
 			local line = g.F:FindFirstChild("Line")
 			line.Position, line.ZIndex = UDim2.fromOffset(92, 84), 3
 			local go = U.New("TextButton", { Parent = g.F, Name = "Go", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 2 })
-			go.MouseButton1Click:Connect(function() App.Go("Strategy") end)
+			go.MouseButton1Click:Connect(function() App.SFX.Click() App.Go("Strategy") end)
 		end
 		U.Edges[MB.GuideF](on)
 	end
@@ -15671,7 +16112,7 @@ function App.SU.Build(k, t)
 	paint(open and T.Text or T.Sub)
 	head.MouseEnter:Connect(function() paint(T.AccentHi) end)
 	head.MouseLeave:Connect(function() paint(open and T.Text or T.Sub) end)
-	head.MouseButton1Click:Connect(function() SU.Fold(k, not open) end)
+	head.MouseButton1Click:Connect(function() App.SFX.Click() SU.Fold(k, not open) end)
 	c.F, c.Head = f, head
 	if not open then return c end
 	local off = {}
@@ -16711,6 +17152,7 @@ end
 function App.LV.Burst(P, t, wait)
 	if Cfg.Motion == false or not App.Art11.On or (t.Blown and os.clock() - t.Blown < 0.9) then return end
 	t.Blown = os.clock()
+	App.SFX.Burst(math.max(0, wait - 0.06))
 	task.delay(math.max(0, wait - 0.06), function()
 		if not (P.F.Parent and t.V == t.N) then return end
 		App.LV.Try(App.LV.Blast, P, t)
@@ -16816,13 +17258,16 @@ function App.LV.Slide(D, x)
 	D.Hard = hard and at > shut - 0.5
 	at = math.max(low, math.min(at, hard and shut - 1 or t.N))
 	local n = math.floor(at + 0.5)
+	if D.Hard and not D.Wall then App.SFX.Play("no", { Gain = 0.6 }) end   -- the game doesn't allow more on this path
+	D.Wall = D.Hard
 	if n ~= D.At then
 		D.At = n
-		local want = table.clone(D.Start)
+		local want, was = table.clone(D.Start), table.clone(P.Lv)
 		want[t.Path] = n
 		want = UQ.Fit(P.Rules, want, t.Path)
 		for p = 1, #P.Lv do P.Lv[p] = math.max(want[p], P.O.Low and P.O.Low[p] or 0) end
 		LV.Try(LV.Show, P, true)
+		App.SFX.Level(P, t, was)
 		if P.O.Moved then P.O.Moved() end
 	end
 	if D.Moved then LV.Try(LV.Line, P, t, at, 0.06) end
@@ -16914,7 +17359,7 @@ function App.LV.Chip(parent, order, text, w, cb)
 	Theme.Paint(b, function() paint(false) end)
 	b.MouseEnter:Connect(function() hover = true paint(true) end)
 	b.MouseLeave:Connect(function() hover = false paint(true) end)
-	b.MouseButton1Click:Connect(function()
+	b.MouseButton1Click:Connect(function() App.SFX.Click()
 		LV.Try(LV.Pop, dip, 0.92)
 		LV.Try(cb)
 	end)
@@ -18823,7 +19268,7 @@ function PL.NewTool(parent, kind, label, cb)
 	end
 	b.MouseEnter:Connect(function() hover = true paint() end)
 	b.MouseLeave:Connect(function() hover = false paint() end)
-	b.MouseButton1Click:Connect(function() U.Safe("plan tool", cb, kind) end)
+	b.MouseButton1Click:Connect(function() App.SFX.Click() U.Safe("plan tool", cb, kind) end)
 	return t
 end
 -- a line drawn by hand (p: st numbers a point) with only the points it needs, at most `max`. tol: how far off it may be
@@ -19501,7 +19946,7 @@ function PL.Gems(parent, cur, cb, d)
 		end, App.Art5)
 		b.MouseEnter:Connect(function() U.Tween(dot, 0.16, { Size = UDim2.fromScale(0.96, 0.96) }) end)
 		b.MouseLeave:Connect(function() U.Tween(dot, 0.2, { Size = UDim2.fromScale(rest, rest) }) end)
-		b.MouseButton1Click:Connect(function() U.Safe("colour", cb, i) end)
+		b.MouseButton1Click:Connect(function() App.SFX.Click() U.Safe("colour", cb, i) end)
 	end
 end
 -- every tower as a button with its picture, your loadout first. used: how many of each are on the plan (tower -> number)
@@ -19533,7 +19978,7 @@ function PL.TowerGrid(parent, cur, cb, used)
 		paint(false)
 		b.MouseEnter:Connect(function() hover = true paint(true) end)
 		b.MouseLeave:Connect(function() hover = false paint(true) end)
-		b.MouseButton1Click:Connect(function() U.Safe("tower", cb, name) end)
+		b.MouseButton1Click:Connect(function() App.SFX.Click() U.Safe("tower", cb, name) end)
 		local n = used and used[AR.Key(name)]
 		if n then
 			local s = U.Frame({ Parent = b, Name = "Used", AnchorPoint = mid, Position = UDim2.new(1, -13, 0, 13), Size = UDim2.fromOffset(25, 25), ZIndex = 4 })
@@ -19577,7 +20022,7 @@ function PL.ListRow(host, it, num, look, on)
 	paint(false)
 	f.MouseEnter:Connect(function() hover = true paint(true) say.TextColor3 = T.White PL.HoverIt = it PL.Marks = true end)
 	f.MouseLeave:Connect(function() hover = false paint(true) say.TextColor3 = on and T.White or T.Text if PL.HoverIt == it then PL.HoverIt = nil PL.Marks = true end end)
-	f.MouseButton1Click:Connect(function() U.Safe("plan list", PL.Reveal, it) end)
+	f.MouseButton1Click:Connect(function() App.SFX.Click() U.Safe("plan list", PL.Reveal, it) end)
 	return { F = f, Look = look }
 end
 -- pick something from the list: the map moves to it when it's out of sight
@@ -19675,7 +20120,7 @@ function PL.TowerPage(sc, it, nxt, lab, W)
 				pip.Paint(false, lit)
 				b.MouseEnter:Connect(function() pip.Paint(false, lit and T.AccentHi:Lerp(T.White, 0.4) or T.Accent:Lerp(T.Ink, 0.35)) end)
 				b.MouseLeave:Connect(function() pip.Paint(false, lit) end)
-				b.MouseButton1Click:Connect(function() U.Safe("levels", PL.SetLevel, p, i) end)
+				b.MouseButton1Click:Connect(function() App.SFX.Click() U.Safe("levels", PL.SetLevel, p, i) end)
 			end
 		end
 	end
@@ -22241,7 +22686,7 @@ do
 		local b = U.Text({ Class = "TextButton", Parent = list, Text = "  " .. n, Font = T.Font, TextSize = 13, TextColor3 = T.Sub, BackgroundColor3 = T.Accent, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 26), LayoutOrder = i })
 		U.Corner(8).Parent = b
 		rows[n] = b
-		b.MouseButton1Click:Connect(function() PL.ChooseMap(n) end)
+		b.MouseButton1Click:Connect(function() App.SFX.Click() PL.ChooseMap(n) end)
 	end
 	Theme.Paint(list, function() for n, b in pairs(rows) do b.BackgroundColor3 = T.Accent b.TextColor3 = n == PL.PickMap and T.Text or T.Sub end end)
 	find:GetPropertyChangedSignal("Text"):Connect(function()
@@ -22878,7 +23323,7 @@ function App.AJRender()
 		elseif c.From then status = "worked out from " .. c.From .. "  ·  " .. AJ.Describe(label)
 		else status = "taught " .. U.Date(c.At) .. "  ·  " .. AJ.Describe(label) end
 		U.Text({ Parent = row, Text = status, Font = T.Regular, TextSize = 12, TextColor3 = type(c) == "table" and T.Sub or T.Muted, Position = UDim2.fromOffset(36, 25), Size = UDim2.new(1, -220, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd })
-		row.MouseButton1Click:Connect(function()
+		row.MouseButton1Click:Connect(function() App.SFX.Click()
 			Cfg.JoinPick = label
 			Store.Save()
 			AJ.Reset()
@@ -23082,7 +23527,7 @@ do
 		end)
 		-- a finger or a controller: a click without a press before it. With a mouse the press has done it already, whichever of
 		-- the two (the click, or the button let go) the game tells about first
-		b.MouseButton1Click:Connect(function()
+		b.MouseButton1Click:Connect(function() App.SFX.Click()
 			if App.VSHit == id and (App.VSUp == nil or os.clock() - App.VSUp < 0.5) then
 				App.VSOrder, App.VSHit = App.VSUp == nil and "click first" or "release first", nil
 				return
@@ -23644,7 +24089,7 @@ do
 		cards[th.Name] = { Ring = ring, Inner = inner }
 		card.MouseEnter:Connect(function() if T.ThemeName ~= th.Name then U.Look(ring, { Transparency = 0.6 }, true) end end)
 		card.MouseLeave:Connect(function() if T.ThemeName ~= th.Name then U.Look(ring, { Transparency = 0.88 }, true) end end)
-		card.MouseButton1Click:Connect(function()
+		card.MouseButton1Click:Connect(function() App.SFX.Click()
 			if T.ThemeName == th.Name and T.AccentName == th.Accent then return end
 			App.ApplyLook(th.Name, th.Accent)
 			App.Flash("Theme: " .. th.Name, T.Accent)
@@ -23669,7 +24114,7 @@ do
 		swatches[a[1]] = { Ring = ring, Name = name }
 		b.MouseEnter:Connect(function() if T.AccentName ~= a[1] then U.Look(ring, { Transparency = 0.6 }, true) end end)
 		b.MouseLeave:Connect(function() if T.AccentName ~= a[1] then U.Look(ring, { Transparency = 1 }, true) end end)
-		b.MouseButton1Click:Connect(function()
+		b.MouseButton1Click:Connect(function() App.SFX.Click()
 			if T.AccentName == a[1] then return end
 			App.ApplyLook(nil, a[1])
 			App.Flash("Accent colour: " .. a[1], T.Accent)
@@ -24068,6 +24513,8 @@ function App.OnShortcut(name)
 		elseif hit == "KeyDraw" then App.Planner.W.KeyDraw()
 		elseif hit == "KeyHide" then App.Planner.W.KeyHide()
 		elseif hit == "KeyVote" then App.VT.Toggle() end
+		local is = ({ KeyReplace = "AutoReplace", KeyAbility = "AutoAbility", KeySkip = "AutoSkip", KeyGuideAuto = "GuideAuto" })[hit]
+		if is then App.SFX.Flip(Cfg[is]) end
 	end)
 	App.KeyUsed = false
 	return true
@@ -24122,8 +24569,9 @@ do
 	end)
 	U.Divider(look, 12)
 	App.OptionSwitch(look, "Animations", "Pages that slide, buttons that react, the window folding into its seal. Off: everything is instant.", "Motion", 13)
+	U.Safe("sound settings", App.SFX.Section, sc, 2)
 
-	local world = App.Fold(sc, 4, "In the world", "Tags and glow on your towers, pop-ups, the voting screen")
+	local world = App.Fold(sc, 5, "In the world", "Tags and glow on your towers, pop-ups, the voting screen")
 	App.OptionSwitch(world, "Floating tags", "Hash, name and level above each of your towers.", "Tags", 1, function() App.Layout() end)
 	U.Divider(world, 2)
 	App.OptionSwitch(world, "Glow", "Colour each of your towers by its hash.", "Glow", 3)
@@ -24132,7 +24580,7 @@ do
 	U.Divider(world, 6)
 	App.OptionSwitch(world, "Hide the voting screen", App.VOTE_SAY, "HideVote", 7, function() App.VT.Step() end)
 
-	local card = App.Fold(sc, 3, "Status card", "The small card while the window is hidden")
+	local card = App.Fold(sc, 4, "Status card", "The small card while the window is hidden")
 	App.OptionSwitch(card, "Show the status card", "A small card with the match and automation while the window is hidden. Change it here and it shows itself for a few seconds.", "StatusHud", 1, function() App.ApplyHud(true) end)
 	U.Divider(card, 2)
 	local crow = U.Frame({ Parent = card, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3 })
@@ -24160,6 +24608,7 @@ do
 		b.MouseButton1Click:Connect(function()
 			local at = table.find(Cfg.HudHide, r[1])
 			if at then table.remove(Cfg.HudHide, at) else table.insert(Cfg.HudHide, r[1]) end
+			App.SFX.Flip(at ~= nil)
 			Store.Save()
 			App.ApplyHud(true)
 		end)
@@ -24181,7 +24630,7 @@ do
 		App.ApplyHud(true)
 	end, 260)
 
-	local keys = App.Fold(sc, 2, "Keyboard", "Wspr's own keys and your shortcuts")
+	local keys = App.Fold(sc, 3, "Keyboard", "Wspr's own keys and your shortcuts")
 	U.Text({ Parent = keys, Text = "Click a key, then press the one you want. Backspace empties a shortcut. Shortcuts work in a match while the window is hidden too, not while you type in chat.", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 	for i, k in ipairs(App.KEYS) do
 		App.KeyRow(keys, k.Label, k.Key, i * 2)
@@ -24190,7 +24639,7 @@ do
 	local _, eslot = U.OptionRow(keys, "Cancel a pick, the camera or the inspector", nil, 40, 60)
 	U.Pill(eslot, "Esc", T.Sub)
 
-	local det = App.Fold(sc, 6, "Troubleshooting", "Missing towers, logs, starting over with your settings")
+	local det = App.Fold(sc, 7, "Troubleshooting", "Missing towers, logs, starting over with your settings")
 	U.Text({ Parent = det, Text = "If towers are missing from the list, try these in order.", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
 	local acts = U.Frame({ Parent = det, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 2 })
 	U.List(Enum.FillDirection.Horizontal, 8).Parent = acts
@@ -24200,7 +24649,7 @@ do
 	U.Divider(det, 3)
 	App.OptionSwitch(det, "Log tower remotes", "Writes every place / upgrade / sell call to the console and the report.", "SpyLog", 4)
 
-	local start = App.Fold(sc, 5, "Starting up", "After a teleport, in the lobby, the loading screen")
+	local start = App.Fold(sc, 6, "Starting up", "After a teleport, in the lobby, the loading screen")
 	App.OptionSwitch(start, "Start again after a teleport", "Wspr starts by itself in your next match, even if your executor's auto-execute doesn't run after a teleport.", "LoadAfterTeleport", 6,
 		function() if Cfg.LoadAfterTeleport then pcall(App.QueueTeleport) end end)
 	U.Divider(start, 7)
@@ -24246,7 +24695,7 @@ do
 	end, nil, 2)
 
 	-- developer mode: the Teach page and the teach buttons
-	local dev = App.Fold(sc, 7, "Developer", "Teach Wspr how the game does something", "Teaching shows Wspr how the game does something (a new mode, the speed gamepass, an aimed ability). What Wspr already knows keeps working with this off.")
+	local dev = App.Fold(sc, 8, "Developer", "Teach Wspr how the game does something", "Teaching shows Wspr how the game does something (a new mode, the speed gamepass, an aimed ability). What Wspr already knows keeps working with this off.")
 	App.OptionSwitch(dev, "Developer mode", "Shows the Teach page and the Teach / Relearn buttons.", "DevMode", 1, function() App.DevApply() end)
 	local _, oslot = U.OptionRow(dev, "Teach Wspr", "Game modes, game speed, aimed abilities and more.", 2, 120)
 	App.DevOpen = U.Button(oslot, "Open Teach", "primary", function() App.Go("Teach") end, 110)
@@ -24599,6 +25048,7 @@ function App.Flash(text, col, undo, label)   -- (label: what the button says, in
 	if not App.Visible and not Cfg.Toasts and not App.KeyUsed then return end   -- (a key you pressed always gets its answer)
 	col = col or T.Accent
 	text = tostring(text)
+	App.SFX.Flash(col, text)
 	-- the same message twice in a row: refresh it instead of stacking a copy
 	local top = App.ToastList[1]
 	if top and top.Text == text and not undo and not top.Undo then
@@ -25096,6 +25546,7 @@ function App.Seal.Hover(B, on)
 	local X = App.Seal
 	if B.Hot == on then return end
 	B.Hot, B.MX, B.MY = on, nil, nil
+	if on then App.SFX.Play("hover") end
 	X.Aim(B, on and 0.4 or 0.3, not on and Enum.EasingStyle.Quint or nil)
 	X.To(B.Halo, 0.25, { ImageTransparency = X.LOOK[B.Kind].Halo - (on and 0.2 or 0) }, Enum.EasingStyle.Quad)
 	X.To(B.LetterS, on and 0.45 or 0.3, { Scale = on and 1.07 or 1 }, on and Enum.EasingStyle.Back or nil)
@@ -25132,6 +25583,7 @@ function App.Seal.Carry(B, on)
 		App.Seal.To(B.Letter, 0.2, { Position = UDim2.fromScale(0.5, 0.5), Rotation = 0 })
 	else
 		App.Seal.Land(B)
+		App.SFX.Play("fold", { From = Cfg.Motion == false and 0.79 or 0.37, Gain = 0.7 })   -- only the blades
 	end
 end
 -- the blades strike into place, one after the other
@@ -25495,6 +25947,7 @@ function App.Minimize()
 	local ap, as = App.WindowRect()
 	if App.Holder.Visible and App.Holder.AbsoluteSize.X > 0 then ap, as = App.Holder.AbsolutePosition - App.ToastTop.AbsolutePosition, App.Holder.AbsoluteSize end
 	App.Minimized, App.FoldAt = true, os.clock()
+	App.SFX.Play("fold", { From = Cfg.Motion == false and 0.79 or 0 })
 	App.Holder.Visible = false
 	pcall(App.UpdateMiniHud, true)   -- the right width first (it's wider while teaching auto join)
 	local x, y = App.MiniHudHome()
@@ -25513,6 +25966,7 @@ function App.Restore()
 	if App.JoinMin then App.JoinWasOpened = true end
 	App.JoinMin = nil
 	App.Minimized, App.FoldAt = false, os.clock()
+	App.SFX.Play("open")
 	App.MiniDrag = nil
 	-- opened by its key with the mouse on it: no MouseLeave comes, so its label is put away here
 	U.HintFor = nil
@@ -25756,7 +26210,7 @@ function App.HudRow(title, kind, key)
 		row.MouseLeave:Connect(function() light(T.AccentHi, 1, true) end)
 		local holder = U.Frame({ Parent = row, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 1), Size = UDim2.fromOffset(30, 17), ZIndex = 3 })
 		App.BindSwitch(key, (U.Switch(holder, Cfg[key], function(v) App.SetOption(key, v, true) end, true)))
-		row.MouseButton1Click:Connect(function() App.SetOption(key, not Cfg[key]) end)
+		row.MouseButton1Click:Connect(function() App.SetOption(key, not Cfg[key]) App.SFX.Flip(Cfg[key]) end)
 	end
 	function R.Say(text, col, live)
 		if R.Value.Text ~= text then
@@ -25800,6 +26254,8 @@ function App.ApplyHud(show)
 	for _, d in ipairs(App.HudCard:GetDescendants()) do if d:IsA("TextLabel") then d.TextStrokeColor3, d.TextStrokeTransparency = Color3.new(0, 0, 0), clear > 0.3 and 0.55 or 1 end end
 	for _, paint in pairs(App.HudChips or {}) do paint() end
 	App.HudSizeSet(App.HudSizeName())
+	App.SFX.Load()
+	App.SFX.Paint()
 	App.HudClearSet(App.HUD_CLEAR[Cfg.HudClear] and Cfg.HudClear or "Off")
 	App.ClampHud()
 	if show and Cfg.StatusHud then
@@ -26710,6 +27166,7 @@ function App.ReportLines(out, rest)
 			fit and string.format("  lined up: %.5f %.5f %.2f %.2f from %d", fit.A, fit.B, fit.C, fit.D, fit.N) or "", GD.Err and ("  problem=" .. tostring(GD.Err)) or ""))
 	end
 	table.insert(out, string.format("GAME CALLS  access lost and put back: %d times  (can put back: %s)", Hash.IdLost or 0, tostring(Hash.Id() ~= nil)))
+	table.insert(out, App.SFX.Line())
 	table.insert(out, "WINDOW  " .. App.FoldSay())
 	for _, l in ipairs(App.FoldLog) do table.insert(out, "  " .. l) end
 	rest("guide")
@@ -27114,6 +27571,7 @@ On(S.UserInputService.InputBegan, function(input, gp)
 	if input.KeyCode.Name == Cfg.ToggleKey and not gp then
 		if App.Minimized and App.Visible then App.Restore() return end
 		App.SetVisible(not App.Visible)
+		App.SFX.Play(App.Visible and "open" or "off", { For = "window", Gain = 0.8 })
 		return
 	end
 	if App.Planner.Up() or App.Maker.Up() then return end   -- an editor is open: its keys are its own
@@ -27301,6 +27759,7 @@ App.TickParts[9] = function()
 		Theme.Prune()
 	end
 end
+App.TickParts[10] = function() Perf.Part("sounds", App.SFX.Watch) end
 function App.LobbyTick()
 	App.Data = {}
 	if App.EQ.Teaching then U.Safe("equip learning", App.EQ.TeachTick) end
@@ -29732,7 +30191,7 @@ function GD.BuildUI()
 	local sw
 	C.AutoSet, sw = U.Switch(auto, Cfg.GuideAuto, flip)
 	sw.AnchorPoint, sw.Position, sw.ZIndex = Vector2.new(1, 0.5), UDim2.new(1, -16, 0.5, 0), 12
-	auto.MouseButton1Click:Connect(flip)
+	auto.MouseButton1Click:Connect(function() flip() App.SFX.Flip(Cfg.GuideAuto) end)
 	-- up next (a low screen has no room for it: GD.Lay)
 	C.NextF = U.Frame({ Parent = C.Low, Position = UDim2.fromOffset(0, 292), Size = UDim2.new(1, 0, 0, 78), ZIndex = 11 })
 	local un = U.Titled(U.Text({ Parent = C.NextF, Text = "Up next", TextSize = 15, TextColor3 = T.AccentHi, Position = UDim2.fromOffset(18, 3), Size = UDim2.fromOffset(0, 18), AutomaticSize = Enum.AutomaticSize.X, TextTruncate = Enum.TextTruncate.None }))
@@ -33331,7 +33790,7 @@ function App.ABarBuild()
 		end
 		tag(AB.KeyShort(x.B.K), 11, T.Accent:Lerp(T.Ink, 0.25), { Name = "Key", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 5, 0, -5), Size = UDim2.fromOffset(math.max(22, U.TextWidth(AB.KeyShort(x.B.K), 11, T.Black) + 14), 18) })
 		local count, countF = tag("", 10, T.Raised, { Name = "Count", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, -5, 1, 5), Size = UDim2.fromOffset(30, 16), Visible = false })
-		f.MouseButton1Click:Connect(function() AB.Fire(key) end)
+		f.MouseButton1Click:Connect(function() App.SFX.Click() AB.Fire(key) end)
 		App.ABarSlots[key] = { F = f, Line = line, Scale = sc, Back = back, Curtain = curtain, Cd = cd, Count = count, CountF = countF, Icon = icon }
 	end
 end
@@ -34611,7 +35070,7 @@ function SM.Choose()
 		z = 12
 		while z > 8 and U.TextWidth(sub, z, T.Regular) > cw - 26 do z -= 1 end
 		U.Text({ Parent = b, Text = sub, Font = T.Regular, TextSize = z, TextColor3 = T.Sub, Position = UDim2.fromOffset(12, ph + 34), Size = UDim2.new(1, -24, 0, 16) })
-		b.MouseButton1Click:Connect(function() U.Safe("pick a plan", cb, b) end)
+		b.MouseButton1Click:Connect(function() App.SFX.Click() U.Safe("pick a plan", cb, b) end)
 		return pic
 	end
 	for i, e in ipairs(App.ListSort(PL.Plans, function(p) return p.Map end, function(p) return p.Star end)) do
@@ -35046,7 +35505,7 @@ function SM.Live()
 			local b = U.Text({ Class = "TextButton", Parent = SM.ChipF, Name = "Idea", Text = d[1], Font = T.Font, TextSize = 12, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = T.Raised, BackgroundTransparency = 0, Position = UDim2.fromOffset(x, y * 30), Size = UDim2.fromOffset(w, 26) })
 			U.Corner(UDim.new(1, 0)).Parent = b
 			U.HoverBorder(b)
-			b.MouseButton1Click:Connect(function()
+			b.MouseButton1Click:Connect(function() App.SFX.Click()
 				if d[3] then
 					SM.Box.Text = d[2] .. " "
 					SM.Box:CaptureFocus()
@@ -35158,9 +35617,9 @@ function SM.Row(i, l, text, sub, sel, how, mark)
 		local c = U.Frame({ Parent = d, BackgroundColor3 = SM.Dot(how), BackgroundTransparency = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(8, 8) })
 		U.Corner(UDim.new(1, 0)).Parent = c
 		U.Hint(d, SM.DOT_TEXT[how])
-		d.MouseButton1Click:Connect(function() SM.Select(i) end)
+		d.MouseButton1Click:Connect(function() App.SFX.Click() SM.Select(i) end)
 	end
-	b.MouseButton1Click:Connect(function() U.Safe("select a step", SM.Select, i) end)
+	b.MouseButton1Click:Connect(function() App.SFX.Click() U.Safe("select a step", SM.Select, i) end)
 	b.MouseEnter:Connect(function() SM.Lit = l.I SM.DrawPins() end)
 	b.MouseLeave:Connect(function() if SM.Lit == l.I then SM.Lit = nil SM.DrawPins() end end)
 	if sel then
@@ -35361,7 +35820,7 @@ function SM.DrawPins()
 					if now.On[p.I] then return n .. "  ·  " .. SM.Lv(now.Lv[p.I]) .. (now.Aim[p.I] and ("  ·  " .. now.Aim[p.I]) or "") .. "  ·  click for upgrades" end
 					return n .. (now.Gone[p.I] and "  ·  sold" or "  ·  click to place it")
 				end)
-				f.MouseButton1Click:Connect(function() U.Safe("tower click", SM.ClickPin, p.I) end)
+				f.MouseButton1Click:Connect(function() App.SFX.Click() U.Safe("tower click", SM.ClickPin, p.I) end)
 				SM.PinF[p.I] = { Sig = sig, F = f }
 			end
 		end
@@ -35583,7 +36042,7 @@ function SM.DrawCard()
 					BackgroundColor3 = have and T.Accent or T.Raised, BackgroundTransparency = have and (v <= base[path] and 0.45 or 0) or (can and 0 or 0.6), Position = UDim2.fromOffset(50 + (v - 1) * 33, 0), Size = UDim2.fromOffset(29, 28) })
 				U.Corner(8).Parent = b
 				if can then U.HoverBorder(b) end
-				b.MouseButton1Click:Connect(function()
+				b.MouseButton1Click:Connect(function() App.SFX.Click()
 					if not can then
 						App.Flash(SM.CantReach(p.N, to) or (name .. " is " .. SM.Lv(base) .. " already by then"), T.Warn)
 						return
@@ -36032,6 +36491,7 @@ G.Wspr = {
 		pcall(App.Planner.W.Unbind)
 		pcall(App.Boot.Drop)
 		pcall(App.Fin.Drop)
+		pcall(App.SFX.Quit)
 		print("[Wspr] unloaded")
 	end,
 	Hash = Hash, Registry = Reg, Containers = D.Containers, Version = VERSION, AR = AR, AB = AB, App = App, Con = Con, Cfg = Cfg, Tele = Tele, D = D, UQ = UQ, SR = SR, VS = VS, AJ = AJ,

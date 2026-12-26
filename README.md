@@ -60,6 +60,19 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.54.0
+Wspr has **sounds**: short runic ones for what happens, in three styles you can switch between. Tested in a test copy of the game. Whether every executor plays them isn't known yet: if yours can't, Wspr stays silent and everything else works as before.
+
+**New**
+- **Three styles: Crystal, Stone and steel, Old voices.** Settings > General > Sounds. Click one to pick it and hear it, with a light that runs through it while it plays. The style you pick is downloaded once (up to 1 MB), the others only when you pick them.
+- **What you hear:** your turn in the guide, a vote that waits, a tower that dies, a tower that's back, something that didn't work, victory and defeat, the loading screen opening, Wspr folding into its seal and opening again, the mouse on the seal, buttons and switches.
+- **Every level has its own note.** Slide along a line of runes and it climbs, up to the burst on the last level. When the other path falls back, you hear that too.
+- **Volume:** Quiet, Medium or Loud. **A switch for everything, and one for each of ten moments,** each with a small button to hear it first.
+
+**Changed**
+- Nothing gets loud in a busy match: when several towers die at once you hear it once, and a guide step or a vote is said once, not over and over.
+- The test report has a line about the sounds.
+
 ### 1.53.0
 **Auto follow** for the helicopters: Wspr flies them after the enemies by itself, the way it moves the Hangar's Patrol. Works with the Scout Helicopter, Helicopter, Cryo Helicopter and Jet Trooper. Tested in a test copy of the game, not in a live match yet.
 
