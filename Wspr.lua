@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.46.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.47.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -108,7 +108,7 @@ local Cfg = {
 	Theme = "Runic Violet", Look = 1, Accent = "Iris", UIScale = 1, Toasts = true, Sort = "Hash", TowerView = "kind", Zoomed = false, BigMinimize = false, DevMode = false, UpgradeQueue = true, ChainAbilities = true, LoadAfterTeleport = true,
 	AutoSkip = false, SkipMode = "all", SkipWaves = "", SkipFormat = false, SkipMaps = {}, SkipHold = false,
 	AutoRepair = false, RepairWarn = true, RepairSkip = {},
-	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideLine = true, GuideAuto = false, GuideAbilities = false, PlanPos = false, GuideKey = "RightBracket",
+	BattleLog = true, BattleKeep = 20, LastJoin = false, SpeedFormat = false, GuidePos = false, GuideSpots = false, GuideLine = true, GuideAuto = false, GuideAbilities = false, PlanPos = false, PlanNumbers = true, GuideKey = "RightBracket",
 	KeyReplace = false, KeyAbility = false, KeySkip = false, KeyGuideAuto = false, KeyDraw = false, KeyHide = false, KeyVote = false, HideVote = false, HudHide = {}, HudScale = 1, HudClear = "Off",
 	Dust = "Calm", RuneCircle = true, Motion = true, Intro = true, GuideSmall = false,
 	TestReport = false,
@@ -725,7 +725,7 @@ U.BTN_ICON = {
 	Delete = { "trash" }, Remove = { "trash" }, Undo = { "undo" }, Redo = { "redo" }, ["Create plan"] = { "plus" }, Add = { "plus" }, ["Add a wave"] = { "plus" }, ["Start drawing"] = { "pen" },
 	Continue = { "play" }, Draw = { "pen" }, Write = { "note" }, Notes = { "note" }, ["Notes & drawings"] = { "pen" }, Back = { "back" }, ["Back to Settings"] = { "back" }, Pause = { "pause" }, Resume = { "play" },
 	Done = { "check" }, Save = { "check" }, Close = { "close" }, Cancel = { "close" }, Next = { "next", "after" }, Skip = { "next", "after" }, ["Skip step"] = { "next", "after" },
-	["Show voting"] = { "eye" }, ["Hide voting"] = { "eyeoff" }, ["Draw on the map"] = { "pen" }, ["Show all spots"] = { "eye" }, ["Hide tower spots"] = { "eyeoff" }, ["Picture view"] = { "eye" }, ["Join now"] = { "play" }, ["Go to lobby"] = { "exit" },
+	["Show voting"] = { "eye" }, ["Hide voting"] = { "eyeoff" }, ["Draw on the map"] = { "pen" }, ["Show all spots"] = { "eye" }, ["Hide tower spots"] = { "eyeoff" }, ["Picture view"] = { "eye" }, Picture = { "eye" }, ["Make a strategy"] = { "play" }, ["Place it earlier"] = { "back" }, ["Place it later"] = { "next", "after" }, ["Join now"] = { "play" }, ["Go to lobby"] = { "exit" },
 	["Copy code"] = { "copy" }, ["Copy report"] = { "copy" }, ["Copy the plan"] = { "copy" }, ["Copy path"] = { "copy" }, ["Copy hash"] = { "copy" }, ["Copy of this"] = { "copy" }, Duplicate = { "copy" },
 	["All towers"] = { "back" }, ["Show them on the map"] = { "eye" }, ["Show it on the map"] = { "eye" }, Rename = { "pen" }, Teach = { "target" }, ["Open Teach"] = { "target" }, ["In match"] = { "target" }, ["Centre the window"] = { "target" }, ["Reset all settings"] = { "undo" },
 	["×"] = { "close", "only" }, ["+"] = { "plus", "only" }, ["–"] = { "min", "only" }, ["-"] = { "min", "only" }, ["•••"] = { "dots", "only" },
@@ -1048,6 +1048,7 @@ App.Art6 = { Wait = {}, Pre = "r4_", Names = { "seal" }, Kit = "seal", KIT = {
 	bigS = { 0, 0, 500, 500 }, bigL = { 504, 0, 500, 500 }, bigC = { 0, 504, 500, 500 }, bigT = { 504, 504, 500, 500 }
 } }
 App.Art7 = { Wait = {}, Pre = "r4_", Names = { "dial" }, Kit = "dial", KIT = { dialS = { 0, 0, 500, 500 }, dialW = { 504, 0, 500, 500 }, dialB = { 0, 504, 500, 500 }, dialG = { 504, 504, 500, 500 } } }
+App.Art9 = { Wait = {}, Pre = "r4_", Names = { "stripe" }, KIT = {} }   -- (a tile that repeats: it can't be on a sheet)
 function App.Art.Load(A)
 	if A.Left then return end
 	A.Left = #A.Names
@@ -1089,6 +1090,7 @@ App.Art.Load(App.Art4)
 App.Art.Load(App.Art5)
 App.Art.Load(App.Art6)
 App.Art.Load(App.Art7)
+App.Art.Load(App.Art9)
 -- the set a small picture is in
 function App.Art.Of(name)
 	for _, n in ipairs({ "Art2", "Art3", "Art5", "Art6", "Art7", "Art8" }) do
@@ -12450,7 +12452,7 @@ function App.TC.Sign(parent, icon, size, props)
 		-- no pictures here: a letter on a tile
 		if not App.Art.On then
 			if not plain then U.Round(f, math.floor(size / 4)) end
-			plain = plain or U.Text({ Parent = f, Name = "Plain", Text = ({ i_replace = "R", i_match = "U", i_aim = "T", i_abilities = "A", i_eye = "?" })[icon] or "+", Font = T.Bold, TextSize = math.floor(size * 0.46), TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 3 })
+			plain = plain or U.Text({ Parent = f, Name = "Plain", Text = ({ i_replace = "R", i_match = "U", i_aim = "T", i_abilities = "A", i_eye = "?", i_towers = "T", i_arrow = "A", i_pen = "P", i_text = "W", i_icon = "I", shape_box = "B", shape_circle = "C", shape_free = "S" })[icon] or "+", Font = T.Bold, TextSize = math.floor(size * 0.46), TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 3 })
 			f.BackgroundColor3, f.BackgroundTransparency, plain.TextColor3 = on and T.Raised:Lerp(col, 0.42) or T.Raised, on and 0 or 0.45, on and T.White or T.Muted
 			return
 		elseif plain then
@@ -15257,7 +15259,7 @@ do
 local PL = App.Planner
 PL.File = "Wspr_plans.json"
 PL.CODE_PREFIX = "WSPRPLAN1:"
-PL.SIDE, PL.MAX_ITEMS, PL.MAX_PLANS, PL.MAX_POINTS, PL.MAX_UNDO = 2000, 400, 100, 40, 80
+PL.SIDE, PL.MAX_ITEMS, PL.MAX_PLANS, PL.MAX_POINTS, PL.MAX_UNDO, PL.MAX_PEN = 2000, 400, 100, 40, 80, 60
 PL.Plans, PL.Loaded = {}, false
 -- width / height of every map picture there is (the maps not in here are planned on a grid)
 PL.ASPECT = {}
@@ -15269,9 +15271,10 @@ PL.COLORS = {
 PL.TEAM_COLORS = { 5, 1, 4, 3 }   -- the colours players start with: blue, red, green, yellow
 PL.FILLS, PL.FILL_T = { "None", "Light", "Medium", "Strong" }, { 1, 0.8, 0.6, 0.3 }
 PL.ICONS = { "$", "⚡", "★", "!", "?", "X", "1", "2", "3", "4", "5", "6", "7", "8", "9" }
-PL.SIZE = { tower = 110, icon = 70, text = 44, arrow = 10 }
-PL.SIZE_MIN = { tower = 30, icon = 24, text = 16, arrow = 3 }
-PL.SIZE_MAX = { tower = 600, icon = 400, text = 300, arrow = 60 }
+PL.SIZE = { tower = 110, icon = 70, text = 44, arrow = 14, pen = 8 }
+PL.SIZE_MIN = { tower = 30, icon = 24, text = 16, arrow = 3, pen = 2 }
+PL.SIZE_MAX = { tower = 600, icon = 400, text = 300, arrow = 60, pen = 50 }
+PL.REACH = { 30, 1400 }   -- a tower's range on the picture: the least and the most
 PL.TOWERS = string.split("AA Turret,Armored Factory,Artillery,Aviator,Barracks,Behemoth Factory,Bubble Blower,Chicken House,Combat Drone,"
 	.. "Combat Medic,Commander,Commando,Cryo Blaster,Cryo Helicopter,Cryo Mortar,Cryo Ranger,EDJ,Farm,Flame Trooper,Ghost,Golden Juggernaut,"
 	.. "Golden Mine Layer,Golden Mobster,Golden Ranger,Golden Warship,Goo Gunner,Grenadier,Hangar,Helicopter,Hotdog Stand,Ice Breaker,Jet Trooper,"
@@ -15308,7 +15311,7 @@ function PL.CleanText(v)
 	return string.find(v, "%S") and v or nil, over
 end
 -- something drawn on the real map (spots are x, y, z in the game world) -> a safe copy, or nil
-PL.WORLD = { shape = { 9, PL.MAX_POINTS * 3 }, circle = { 3, 3 }, arrow = { 6, 6 }, text = { 3, 3 }, tower = { 3, 3 } }
+PL.WORLD = { shape = { 9, PL.MAX_POINTS * 3 }, circle = { 3, 3 }, arrow = { 6, 6 }, text = { 3, 3 }, tower = { 3, 3 }, pen = { 6, PL.MAX_PEN * 3 } }
 function PL.CleanSpot(d)
 	local n = type(d) == "table" and PL.WORLD[d.K]
 	if not n or type(d.P) ~= "table" or #d.P < n[1] or #d.P > n[2] or #d.P % 3 ~= 0 then return nil end
@@ -15372,6 +15375,17 @@ function PL.CleanItem(d, w, h)
 		end
 		return it
 	end
+	if k == "pen" then
+		if type(d.P) ~= "table" or #d.P < 4 or #d.P > PL.MAX_PEN * 2 or #d.P % 2 == 1 then return nil end
+		it.P = {}
+		for i = 1, #d.P, 2 do
+			local x, y = spot(d.P[i], d.P[i + 1])
+			if not x then return nil end
+			it.P[i], it.P[i + 1] = x, y
+		end
+		it.S = math.clamp((num(d.S, 1, 1e4) and int(d.S)) or PL.SIZE.pen, PL.SIZE_MIN.pen, PL.SIZE_MAX.pen)
+		return it
+	end
 	it.X, it.Y = spot(d.X, d.Y)
 	if not it.X then return nil end
 	if k == "box" then
@@ -15387,6 +15401,12 @@ function PL.CleanItem(d, w, h)
 	elseif k == "tower" then
 		it.N = plain(d.N, 40)
 		if not it.N or it.N == "" then return nil end
+		-- its levels, what it aims at and how far it reaches, when they're set
+		local v = type(d.V) == "table" and d.V or {}
+		if num(v[1], 0, 9) and num(v[2], 0, 9) and int(v[1]) + int(v[2]) > 0 then it.V = { int(v[1]), int(v[2]) } end
+		local a = plain(d.A, 30)
+		if a and string.find(a, "%S") then it.A = a end
+		if num(d.G, 1, 1e4) then it.G = math.clamp(int(d.G), PL.REACH[1], PL.REACH[2]) end
 	elseif k == "icon" then
 		if not table.find(PL.ICONS, d.N) then return nil end
 		it.N = d.N
@@ -15528,7 +15548,7 @@ function PL.Flush()
 		Con.Log("WARN", "couldn't save your plans: " .. tostring(err))
 		App.Flash("Couldn't save your plans: " .. tostring(err) .. ". Share code still works, so you can keep a plan as a code.", T.Warn)
 	end
-	if PL.SavedL and PL.SavedL.Parent then PL.SavedL.Text = ok and "Saved" or "Not saved" end
+	if PL.SavedL and PL.SavedL.Parent then PL.PaintTop() end
 	return ok
 end
 function PL.Delete(plan)
@@ -15585,19 +15605,27 @@ function PL.UnpackWorld(d, key)
 	return out
 end
 function PL.Export(plan)
-	local items = {}
+	local items, pens = {}, nil
 	for i, it in ipairs(plan.Items) do
 		local p = PL.PACK[it.K]
-		local a = { p[1], it.C, it.F or 0, it.O or 0, it.L or "" }
-		for j = 2, #p do a[j + 4] = it[p[j]] end
-		items[i] = a
+		if p then
+			local a = { p[1], it.C, it.F or 0, it.O or 0, it.L or "" }
+			for j = 2, #p do a[j + 4] = it[p[j]] end
+			-- (an older Wspr doesn't look at these)
+			if it.K == "tower" and (it.V or it.A or it.G) then for j, v in ipairs({ it.V or false, it.A or false, it.G or false }) do a[#p + 4 + j] = v end end
+			table.insert(items, a)
+		else
+			-- the pen has a list of its own, each with its place among the rest: an older Wspr opens the plan without them
+			pens = pens or {}
+			table.insert(pens, { i, it.C, it.O or 0, it.L or "", it.S, it.P })
+		end
 	end
 	local team
 	if PL.Team(plan) then
 		team = {}
 		for i, p in ipairs(plan.Players) do team[i] = { p.N, p.C } end
 	end
-	return PL.CODE_PREFIX .. SR.B64(S.HttpService:JSONEncode({ v = 1, n = plan.Name, m = plan.Map, a = plan.Aspect, p = team, i = items, t = plan.Text, w = PL.PackWorld(plan.World, "O") }))
+	return PL.CODE_PREFIX .. SR.B64(S.HttpService:JSONEncode({ v = 1, n = plan.Name, m = plan.Map, a = plan.Aspect, p = team, i = items, t = plan.Text, w = PL.PackWorld(plan.World, "O"), x = pens }))
 end
 function PL.Decode(code)
 	code = tostring(code or "")
@@ -15621,7 +15649,13 @@ function PL.Decode(code)
 		if not k then return nil, "thing " .. i .. " on the plan is damaged" end
 		local it = { K = k, C = a[2], F = a[3], O = a[4], L = a[5] }
 		for j = 2, #PL.PACK[k] do it[PL.PACK[k][j]] = a[j + 4] end
+		if k == "tower" then it.V, it.A, it.G = a[10], a[11], a[12] end
 		out.Items[i] = it
+	end
+	for _, a in ipairs(type(d.x) == "table" and d.x or {}) do
+		if type(a) == "table" and num(a[1], 1, 1e4) and #out.Items < PL.MAX_ITEMS then
+			table.insert(out.Items, math.min(int(a[1]), #out.Items + 1), { K = "pen", C = a[2], O = a[3], L = a[4], S = a[5], P = a[6] })
+		end
 	end
 	out.Text = d.t
 	if type(d.w) == "table" then
@@ -15721,15 +15755,28 @@ function PL.Line(parent, x1, y1, x2, y2, th, color, tr)
 	U.Corner(UDim.new(1, 0)).Parent = f
 	return f
 end
--- a small dark tag with text, as wide as it needs
-function PL.Tag(parent, text, x, y, size, anchor)
-	local l = U.Text({
-		Parent = parent, Text = text, Font = T.Bold, TextSize = size, TextColor3 = rgb(255, 255, 255), TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = PL.DARK,
-		BackgroundTransparency = 0.25, AnchorPoint = anchor or Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(0, 0), AutomaticSize = Enum.AutomaticSize.XY,
-	})
-	U.Corner(4).Parent = l
-	U.Pad(1, 5, 2, 5).Parent = l
-	return l
+PL.STEEL = rgb(214, 222, 238)
+-- a small dark tag with text, as wide as it needs: six sides and a thin edge (col). Returns what it stands in, and its words
+function PL.Tag(parent, text, x, y, size, anchor, col)
+	local h = math.floor(size * 1.45 + 4)
+	local f = U.Frame({ Parent = parent, Name = "Tag", AnchorPoint = anchor or Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(math.ceil(U.TextWidth(text, size, T.Bold)) + math.floor(h * 0.9), h) })
+	local _, fill = U.Skin(f, "hex", h / 2)
+	local _, line = U.Skin(f, "hexline", h / 2, { Name = "Line", ZIndex = 1 })
+	fill(PL.DARK, 0.14)
+	line((col or PL.STEEL):Lerp(T.White, 0.2), col and 0.15 or 0.55)
+	local l = U.Text({ Parent = f, Text = text, Font = T.Bold, TextSize = size, TextColor3 = rgb(255, 255, 255), TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 2, TextTruncate = Enum.TextTruncate.None })
+	return f, l
+end
+-- a steel star at a corner or an end
+function PL.Star(parent, x, y, size, turn, z)
+	return U.Pic(parent, "star", { Name = "Star", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(int(x), int(y)), Size = UDim2.fromOffset(size, size), Rotation = turn or 0, ImageColor3 = PL.STEEL, ZIndex = z or 3 })
+end
+-- the slanted stripes in an area
+function PL.Stripes(f, col, tr, r)
+	if not App.Art9.On then return end
+	local o = U.New("ImageLabel", { Parent = f, Name = "Stripes", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), Image = App.Art9.stripe, ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.fromOffset(24, 24), ImageColor3 = col, ImageTransparency = tr })
+	if r then U.Corner(r).Parent = o end
+	return o
 end
 -- a filled shape is rows of flat frames: for each row, the parts of it that are inside. pts: x, y, x, y... in pixels
 function PL.Rows(pts)
@@ -15764,21 +15811,124 @@ function PL.Rows(pts)
 end
 -- one thing, in a see-through frame of its own (so it can be moved, replaced and layered as one)
 -- an area's label sits on its top edge, so the towers inside don't cover it (and never above the map's edge)
-function PL.AreaTag(parent, text, x, y, size)
-	if text then PL.Tag(parent, text, x, math.max(y, int(size * 0.75) + 2), size) end
+function PL.AreaTag(parent, text, x, y, size, col)
+	if text then PL.Tag(parent, text, x, math.max(y, int(size * 0.75) + 3), size, nil, col).ZIndex = 5 end
 end
-function PL.DrawItem(layer, plan, it, k, z)
+-- the towers' numbers: the order they're placed in. In a team everyone's own part is counted by itself
+function PL.Numbers(plan)
+	local out, n = {}, {}
+	for _, it in ipairs(plan.Items) do
+		if it.K == "tower" then
+			local o = PL.Team(plan) and it.O or 0
+			n[o] = (n[o] or 0) + 1
+			out[it] = n[o]
+		end
+	end
+	return out
+end
+-- a tower's levels: the ones you set, else the ones its label says ("2-5"). nil when there are none
+function PL.Levels(it)
+	if it.V then return it.V end
+	local a, b = string.match(it.L or "", "^%s*(%d)%s*%-%s*(%d)%s*$")
+	if a then return { tonumber(a), tonumber(b) } end
+	return nil
+end
+-- what's written under a tower
+function PL.Under(it)
+	local bits = {}
+	if it.V then table.insert(bits, it.V[1] .. "-" .. it.V[2]) end
+	if it.L then table.insert(bits, it.L) end
+	return #bits > 0 and table.concat(bits, "  ·  ") or nil
+end
+-- a tower: its picture in an eight-sided frame, a ring of marks and four blades round it, its number, what's under it, and how
+-- far it reaches. All of it is measured in parts of its size, so zooming only makes it bigger: refit(k) does that
+function PL.DrawTower(box, plan, it, k, col, num)
+	local mid, half = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
+	local px = math.max(12, int(it.S * k))
+	local rich = px >= 26
+	local reach
+	if it.G then
+		reach = U.Frame({ Parent = box, Name = "Reach", AnchorPoint = mid, BackgroundColor3 = col, BackgroundTransparency = 0.86, ZIndex = 1 })
+		U.Corner(UDim.new(1, 0)).Parent = reach
+		U.Stroke(0.05, col:Lerp(T.White, 0.45), 1.6).Parent = reach
+		for i = 0, 3 do U.Pic(reach, "star", { Name = "Star", AnchorPoint = mid, Position = UDim2.fromScale(0.5 + 0.3536 * (i % 2 == 0 and 1 or -1), 0.5 + 0.3536 * (i > 1 and 1 or -1)), Size = UDim2.fromOffset(16, 16), Rotation = 45, ImageColor3 = PL.STEEL, ZIndex = 2 }) end
+	end
+	local f = U.Frame({ Parent = box, Name = "Tower", AnchorPoint = mid, ZIndex = 2 })
+	if rich then
+		U.Corner(UDim.new(1, 0)).Parent = U.Frame({ Parent = f, Name = "Back", AnchorPoint = mid, Position = half, Size = UDim2.fromScale(0.96, 0.96), BackgroundColor3 = PL.DARK, BackgroundTransparency = 0.3, ZIndex = 1 })
+		U.Pic(f, "sealS", { Name = "Ring", AnchorPoint = mid, Position = half, Size = UDim2.fromScale(1.364, 1.364), ZIndex = 2 })
+		U.Pic(f, "sealC", { Name = "Blades", AnchorPoint = mid, Position = half, Size = UDim2.fromScale(1.364, 1.364), ImageColor3 = col:Lerp(T.White, 0.25), ZIndex = 3 })
+	end
+	local side = rich and 0.68 or 0.94
+	local tile = U.Frame({ Parent = f, Name = "Tile", AnchorPoint = mid, Position = half, Size = UDim2.fromScale(side, side), BackgroundColor3 = col:Lerp(PL.DARK, 0.74), BackgroundTransparency = 0, ZIndex = 4 })
+	local round, line = U.Corner(UDim.new(0.24, 0)), U.New("UIStroke", { Parent = tile, Color = col, Thickness = 2 })
+	round.Parent = tile
+	local ic, img = App.TowerIcon(tile, it.N, int(px * 1.12 * side), { AnchorPoint = mid, Position = half, ZIndex = 2 })
+	ic.Size, ic.BackgroundTransparency = UDim2.fromScale(0.92, 0.92), 1
+	for _, c in ipairs(ic:GetChildren()) do if c:IsA("UIStroke") then c:Destroy() end end   -- the frame is enough
+	App.Art.Need(function()
+		if not tile.Parent then return end
+		tile.BackgroundTransparency = 1
+		round:Destroy()
+		line:Destroy()
+		U.Pic(tile, "oct", { Name = "Dark", ImageColor3 = col:Lerp(PL.DARK, 0.74), ZIndex = 1 })
+		U.Pic(tile, "octl", { Name = "Edge", ImageColor3 = col, ZIndex = 3 })
+	end, App.Art2)
+	local sign, digit, tag
+	if num then
+		sign = U.Frame({ Parent = f, Name = "Number", AnchorPoint = mid, Position = UDim2.fromScale(0.86, 0.14), ZIndex = 6 })
+		local plain = U.Round(U.Frame({ Parent = sign, AnchorPoint = mid, Position = half, Size = UDim2.fromScale(0.7, 0.7), BackgroundColor3 = PL.DARK, BackgroundTransparency = 0.1 }), 4)
+		App.Art.Need(function() plain:Destroy() U.Pic(sign, "badge", { ImageColor3 = col:Lerp(T.White, 0.55) }) end, App.Art5)
+		digit = U.Text({ Parent = sign, Text = tostring(num), Font = T.Black, TextColor3 = rgb(255, 255, 255), TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 2, TextTruncate = Enum.TextTruncate.None })
+	end
+	local function refit(z)
+		px = math.max(12, int(it.S * z))
+		local at = UDim2.fromOffset(int(it.X * z), int(it.Y * z))
+		f.Position, f.Size = at, UDim2.fromOffset(int(px * 1.12), int(px * 1.12))
+		if sign then
+			local d = math.max(17, int(px * 0.42))
+			sign.Size, digit.TextSize = UDim2.fromOffset(d, d), math.clamp(int(d * (num > 9 and 0.4 or 0.48)), 8, 30)
+		end
+		if reach then reach.Position, reach.Size = at, UDim2.fromOffset(int(it.G * 2 * z), int(it.G * 2 * z)) end
+		if tag then tag:Destroy() tag = nil end
+		local under = PL.Under(it)
+		if under then
+			tag = PL.Tag(box, under, int(it.X * z), int(it.Y * z + px * 0.62 + 3), math.clamp(int(30 * z), 9, 40), Vector2.new(0.5, 0), col)
+			tag.ZIndex = 6
+		end
+	end
+	refit(k)
+	return refit, function(z) return rich == (math.max(12, int(it.S * z)) >= 26) and (img.Image ~= "" or z == k) and (px >= 60) == (int(it.S * z) >= 60) end
+end
+-- num: a tower's number. Second value: for a tower, the function that puts it right after zooming, and one that says whether it can
+function PL.DrawItem(layer, plan, it, k, z, num)
 	local box = U.Frame({ Parent = layer, Name = it.K, Size = UDim2.fromScale(1, 1), ZIndex = z })
 	local col = PL.ColorOf(plan, it)
+	local hi = col:Lerp(T.White, 0.4)
 	local tagSize = math.clamp(int(30 * k), 9, 40)
 	local th = math.max(2, int(5 * k))
+	local star = math.clamp(int(44 * k), 13, 26)
 	if it.K == "box" or it.K == "circle" then
 		local x, y, w, h = it.X * k, it.Y * k, nil, nil
 		if it.K == "box" then w, h = it.W * k, it.H * k else x, y, w, h = x - it.R * k, y - it.R * k, it.R * 2 * k, it.R * 2 * k end
+		local round = it.K == "circle" and UDim.new(1, 0) or nil
 		local f = U.Frame({ Parent = box, Position = UDim2.fromOffset(int(x), int(y)), Size = UDim2.fromOffset(int(w), int(h)), BackgroundColor3 = col, BackgroundTransparency = PL.FILL_T[it.F + 1] })
-		if it.K == "circle" then U.Corner(UDim.new(1, 0)).Parent = f end
+		if round then U.Corner(round).Parent = f end
 		U.Stroke(0, col, th).Parent = f
-		PL.AreaTag(box, it.L, int(x + w / 2), int(y), tagSize)
+		if math.min(w, h) >= 40 then
+			-- a light in it, stripes, a second line inside the first, and a star at every corner
+			if it.F > 0 then PL.Stripes(f, hi, it.F == 1 and 0.88 or it.F == 2 and 0.8 or 0.74, round) end
+			local g = th + 4
+			local inner = U.Frame({ Parent = f, Name = "Inner", Position = UDim2.fromOffset(g, g), Size = UDim2.new(1, -g * 2, 1, -g * 2), ZIndex = 2 })
+			if round then U.Corner(round).Parent = inner end
+			U.Stroke(0.45, hi, 1).Parent = inner
+			for i = 0, 3 do
+				local sx, sy = i % 2 == 0 and -1 or 1, i > 1 and 1 or -1
+				local e = round and 0.7071 or 1
+				PL.Star(box, x + w / 2 + sx * w / 2 * e, y + h / 2 + sy * h / 2 * e, star, 45)
+			end
+		end
+		PL.AreaTag(box, it.L, int(x + w / 2), int(y), tagSize, col)
 	elseif it.K == "shape" then
 		local p, top, low = {}, math.huge, 0
 		for i, v in ipairs(it.P) do p[i] = v * k if i % 2 == 0 then top, low = math.min(top, p[i]), math.max(low, p[i]) end end
@@ -15789,46 +15939,124 @@ function PL.DrawItem(layer, plan, it, k, z)
 		end
 		for i = 1, #p, 2 do
 			local j = i + 2 > #p and 1 or i + 2
-			PL.Line(box, p[i], p[i + 1], p[j], p[j + 1], th, col)
+			PL.Line(box, p[i], p[i + 1], p[j], p[j + 1], th, col).ZIndex = 2
 		end
+		if #p <= 24 then for i = 1, #p, 2 do PL.Star(box, p[i], p[i + 1], star, 0) end end
 		-- its label sits on the highest corners
 		local cx, n = 0, 0
 		for i = 1, #p, 2 do if p[i + 1] <= top + (low - top) * 0.12 then cx, n = cx + p[i], n + 1 end end
-		PL.AreaTag(box, it.L, int(cx / math.max(1, n)), int(top), tagSize)
+		PL.AreaTag(box, it.L, int(cx / math.max(1, n)), int(top), tagSize, col)
+	elseif it.K == "pen" then
+		local p, w = it.P, math.max(2, it.S * k)
+		for pass = 1, 2 do   -- a dark edge first, so it shows on any map
+			for i = 1, #p - 3, 2 do PL.Line(box, p[i] * k, p[i + 1] * k, p[i + 2] * k, p[i + 3] * k, pass == 1 and w + 4 or w, pass == 1 and PL.DARK or col, pass == 1 and 0.55 or 0).ZIndex = pass end
+		end
+		if it.L then PL.Tag(box, it.L, int(p[1] * k), int(p[2] * k), tagSize, nil, col).ZIndex = 5 end
 	elseif it.K == "arrow" then
 		local x1, y1, x2, y2, w = it.X * k, it.Y * k, it.X2 * k, it.Y2 * k, math.max(2, it.S * k)
-		local a, len = math.atan2(y2 - y1, x2 - x1), math.max(10, w * 4)
-		for pass = 1, 2 do   -- a dark edge first, so it shows on any map
-			local c, t = pass == 1 and PL.DARK or col, pass == 1 and w + 3 or w
-			PL.Line(box, x1, y1, x2, y2, t, c, pass == 1 and 0.4 or 0)
-			for _, turn in ipairs({ 2.55, -2.55 }) do PL.Line(box, x2, y2, x2 + math.cos(a + turn) * len, y2 + math.sin(a + turn) * len, t, c, pass == 1 and 0.4 or 0) end
+		local a = math.atan2(y2 - y1, x2 - x1)
+		local long = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+		if App.Art5.On and long > 24 then
+			-- a ribbon of glass with two bright edges, small arrows on it that light up one after the other, and a blade as its head
+			local head = math.clamp(w * 4.4, 18, math.max(18, long * 0.6))
+			local bx, by = x2 - math.cos(a) * head * 0.62, y2 - math.sin(a) * head * 0.62
+			local nx, ny = -math.sin(a) * w / 2, math.cos(a) * w / 2
+			PL.Line(box, x1, y1, bx, by, w + 7, PL.DARK, 0.5)
+			PL.Line(box, x1, y1, bx, by, w, col, 0.25).ZIndex = 2
+			for m = -1, 1, 2 do PL.Line(box, x1 + nx * m, y1 + ny * m, bx + nx * m, by + ny * m, 1.5, hi, 0.1).ZIndex = 3 end
+			if w >= 5 and App.Art2.On then
+				local t = math.clamp(int(w * 0.9), 6, 26)
+				local run = U.New("ImageLabel", { Parent = box, Name = "Run", BackgroundTransparency = 1, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((x1 + bx) / 2, (y1 + by) / 2), Size = UDim2.fromOffset(math.max(1, long - head * 0.62 - 6), t),
+					Rotation = math.deg(a), Image = App.Art2.chev, ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.fromOffset(int(t * 1.9), t), ImageColor3 = rgb(255, 255, 255), ZIndex = 4 })
+				U.New("UIGradient", { Parent = run, Name = "Wave", Transparency = PL.WAVE })
+			end
+			U.Pic(box, "arrowhead", { Name = "Head", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(x2 - math.cos(a) * head * 0.5, y2 - math.sin(a) * head * 0.5), Size = UDim2.fromOffset(head, int(head * 60 / 84)), Rotation = math.deg(a), ImageColor3 = col:Lerp(T.White, 0.35), ZIndex = 5 })
+			PL.Star(box, x1, y1, math.clamp(int(w * 2.6), 12, 34), 0, 5)
+		else
+			local len = math.max(10, w * 4)
+			for pass = 1, 2 do   -- a dark edge first, so it shows on any map
+				local c, t = pass == 1 and PL.DARK or col, pass == 1 and w + 3 or w
+				PL.Line(box, x1, y1, x2, y2, t, c, pass == 1 and 0.4 or 0)
+				for _, turn in ipairs({ 2.55, -2.55 }) do PL.Line(box, x2, y2, x2 + math.cos(a + turn) * len, y2 + math.sin(a + turn) * len, t, c, pass == 1 and 0.4 or 0) end
+			end
 		end
-		if it.L then PL.Tag(box, it.L, int(x1), int(y1), tagSize) end
+		if it.L then PL.Tag(box, it.L, int(x1), int(y1), tagSize, nil, col).ZIndex = 6 end
 	elseif it.K == "text" then
 		local l = U.Text({
 			Parent = box, Text = it.L, Font = T.Black, TextSize = math.clamp(int(it.S * k), 8, 100), TextColor3 = col, TextXAlignment = Enum.TextXAlignment.Center,
 			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(int(it.X * k), int(it.Y * k)), Size = UDim2.fromOffset(0, 0), AutomaticSize = Enum.AutomaticSize.XY,
 		})
 		U.New("UIStroke", { Parent = l, Color = PL.DARK, Transparency = 0.15, Thickness = math.max(1.5, it.S * k * 0.07), ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual })
+	elseif it.K == "tower" then
+		return box, PL.DrawTower(box, plan, it, k, col, num)
 	else
 		local px = math.max(12, int(it.S * k))
-		local at = { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(int(it.X * k), int(it.Y * k)) }
-		if it.K == "tower" then
-			local f = App.TowerIcon(box, it.N, px, at)
-			f.BackgroundColor3, f.BackgroundTransparency = PL.DARK, 0.35
-			local st = f:FindFirstChildOfClass("UIStroke")
-			st.Color, st.Transparency, st.Thickness = col, 0, math.max(2, int(px * 0.05))
-		else
-			at.Parent, at.Size, at.BackgroundColor3, at.BackgroundTransparency = box, UDim2.fromOffset(px, px), col, 0
-			local f = U.Frame(at)
-			U.Corner(UDim.new(0.25, 0)).Parent = f
-			U.Stroke(0.35, PL.DARK, math.max(1, int(px * 0.05))).Parent = f
-			U.Text({ Parent = f, Text = it.N, Font = T.Black, TextSize = math.clamp(int(px * 0.68), 8, 100), TextColor3 = (col.R + col.G + col.B > 2) and PL.DARK or rgb(255, 255, 255),
-				TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), TextTruncate = Enum.TextTruncate.None })
-		end
-		if it.L then PL.Tag(box, it.L, int(it.X * k), int(it.Y * k + px / 2 + 3), tagSize, Vector2.new(0.5, 0)) end
+		local f = U.Frame({ Parent = box, Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(int(it.X * k), int(it.Y * k)), Size = UDim2.fromOffset(px, px) })
+		local skin, fill = U.Skin(f, "cut", px * 0.24)
+		U.New("UIGradient", { Parent = skin, Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(168, 168, 182)) })
+		fill(col, 0)
+		local _, line = U.Skin(f, "line", px * 0.24, { Name = "Line", ZIndex = 1 })
+		line(hi, 0.1)
+		U.Text({ Parent = f, Text = it.N, Font = T.Black, TextSize = math.clamp(int(px * 0.62), 8, 100), TextColor3 = (col.R + col.G + col.B > 2) and PL.DARK or rgb(255, 255, 255),
+			TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 2, TextTruncate = Enum.TextTruncate.None })
+		if it.L then PL.Tag(box, it.L, int(it.X * k), int(it.Y * k + px / 2 + 3), tagSize, Vector2.new(0.5, 0), col) end
 	end
 	return box
+end
+-- a light that runs along an arrow: how bright its small arrows are, from one end to the other
+PL.WAVE = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.72), NumberSequenceKeypoint.new(0.4, 0.62), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(0.6, 0.62), NumberSequenceKeypoint.new(1, 0.72) })
+-- from one tower to the next: two lines, small arrows on them and a diamond at each end. Set(x1, y1, x2, y2) puts it there
+function PL.NewLink(parent, col)
+	local mid = Vector2.new(0.5, 0.5)
+	local l = { F = U.Frame({ Parent = parent, Name = "Link", Size = UDim2.fromScale(1, 1) }) }
+	local function bar(h, c, tr, z)
+		local o = U.Frame({ Parent = l.F, AnchorPoint = mid, Size = UDim2.fromOffset(0, h), BackgroundColor3 = c, BackgroundTransparency = tr, ZIndex = z })
+		return o
+	end
+	local glow, core = bar(7, col, 0.78, 1), bar(2, col:Lerp(T.White, 0.2), 0.1, 2)
+	local run
+	App.Art.Need(function() run = U.New("ImageLabel", { Parent = l.F, Name = "Arrows", BackgroundTransparency = 1, BorderSizePixel = 0, AnchorPoint = mid, Image = App.Art2.chev, ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.fromOffset(22, 9), ImageColor3 = col:Lerp(T.White, 0.6), ZIndex = 3 }) end, App.Art2)
+	local ends = {}
+	for i = 1, 2 do ends[i] = U.Pic(l.F, "dia", { Name = "End", AnchorPoint = mid, Size = UDim2.fromOffset(11, 11), ImageColor3 = col:Lerp(T.White, 0.5), ZIndex = 4 }) end
+	function l.Set(x1, y1, x2, y2, gap1, gap2)
+		local dx, dy = x2 - x1, y2 - y1
+		local long = math.sqrt(dx * dx + dy * dy)
+		local on = long > gap1 + gap2 + 14
+		l.F.Visible, l.On = on, on
+		if not on then return end
+		dx, dy = dx / long, dy / long
+		l.X1, l.Y1, l.X2, l.Y2 = x1 + dx * gap1, y1 + dy * gap1, x2 - dx * gap2, y2 - dy * gap2
+		local at, turn, len = UDim2.fromOffset((l.X1 + l.X2) / 2, (l.Y1 + l.Y2) / 2), math.deg(math.atan2(dy, dx)), long - gap1 - gap2
+		l.Len = len
+		for _, o in ipairs({ glow, core }) do o.Position, o.Rotation, o.Size = at, turn, UDim2.fromOffset(len, o.Size.Y.Offset) end
+		if run then run.Position, run.Rotation, run.Size = at, turn, UDim2.fromOffset(math.max(1, len - 12), 9) end
+		ends[1].Position, ends[2].Position = UDim2.fromOffset(l.X1, l.Y1), UDim2.fromOffset(l.X2, l.Y2)
+	end
+	return l
+end
+-- which towers those go between, in the order of their numbers: { from, to, colour }
+function PL.LinkPairs(plan, only)
+	local out, last = {}, {}
+	for _, it in ipairs(plan.Items) do
+		if it.K == "tower" and PL.Shown(plan, it, only) then
+			local o = PL.Team(plan) and it.O or 0
+			if last[o] and #out < 80 then table.insert(out, { last[o], it, PL.ColorOf(plan, it) }) end
+			last[o] = it
+		end
+	end
+	return out
+end
+function PL.PutLink(l, k) l.Set(l.A.X * k, l.A.Y * k, l.B.X * k, l.B.Y * k, l.A.S * k * 0.62, l.B.S * k * 0.62) end
+function PL.DrawLinks(layer, list, k)
+	local f = U.Frame({ Parent = layer, Name = "Links", Size = UDim2.fromScale(1, 1), ZIndex = 0 })
+	local out = {}
+	for i, p in ipairs(list) do
+		local l = PL.NewLink(f, p[3])
+		l.A, l.B, l.Col = p[1], p[2], p[3]
+		PL.PutLink(l, k)
+		out[i] = l
+	end
+	return out, f
 end
 -- the map's picture (or a grid) at k pixels per unit, with an empty layer on top for the plan
 function PL.MakeBoard(parent, plan, k, props)
@@ -15887,26 +16115,27 @@ function PL.Hull(p, st)
 	return out
 end
 function PL.Shown(plan, it, only) return not only or not PL.Team(plan) or not it.O or it.O == only end
-function PL.Paint(layer, plan, k, only)
-	local parts = {}
-	for i, it in ipairs(plan.Items) do if PL.Shown(plan, it, only) then parts[it] = PL.DrawItem(layer, plan, it, k, i) end end
-	return parts
-end
 
 -- ---------- the editor (full screen, its own window above Wspr's) ----------
 PL.TOOLS = {
-	{ "select", "Select", "Click something to select it, then drag it or pull its white dots. Drag an empty spot to move the map; the wheel zooms." },
-	{ "tower", "Tower", "Pick a tower on the right, then click the map. Then drag it, or pull a white dot to resize it. Hold Shift while you click to place more of them." },
+	{ "select", "Select", "Click something to pick it, then drag it or pull its dots. Drag an empty spot to move the map; the wheel zooms." },
 	{ "box", "Box", "Drag on the map to draw a box." },
-	{ "points", "Points", "Click as many spots as you like, in any order: the area stretches around all of them. Click a spot again to take it away, Enter to finish." },
 	{ "circle", "Circle", "Press in the middle and drag outwards to draw a circle." },
 	{ "shape", "Shape", "Click each corner of the shape. Click the first corner again (or press Enter) to finish; right-click takes the last corner back." },
+	{ "points", "Points", "Click as many spots as you like, in any order: the area stretches around all of them. Click a spot again to take it away, Enter to finish." },
+	{ "tower", "Towers", "Pick a tower on the right, then click the map. Then drag it, or pull a dot to resize it. Hold Shift while you click to place more of them." },
 	{ "arrow", "Arrow", "Drag from where the arrow starts to what it points at." },
+	{ "pen", "Pen", "Keep the mouse button down and draw. The pen stays in your hand until you pick something else." },
 	{ "text", "Text", "Click where the text goes, then type it on the right." },
-	{ "icon", "Icon", "Pick an icon on the right, then click the map. Then drag it, or pull a white dot to resize it. Hold Shift while you click to place more of them." },
+	{ "icon", "Icon", "Pick an icon on the right, then click the map. Then drag it, or pull a dot to resize it. Hold Shift while you click to place more of them." },
+	{ "erase", "Erase", "Click something to take it off the map. Ctrl Z brings it back." },
 }
-PL.RAIL, PL.PANEL, PL.TOP = 78, 276, 52
-PL.Style = { C = 1, F = 2, S = table.clone(PL.SIZE), Tower = nil, Icon = nil, Owner = 0 }
+-- the buttons on the left, in the order of their numbers. The four ways to mark an area share one
+PL.RAILS = { "select", "area", "tower", "arrow", "pen", "text", "icon", "erase" }
+PL.LABEL = { select = "Select", area = "Area", tower = "Towers", arrow = "Arrow", pen = "Pen", text = "Text", icon = "Icon", erase = "Erase" }
+PL.AREAS = { box = true, circle = true, shape = true, points = true }
+PL.RAIL, PL.PANEL, PL.TOP, PL.ListH = 72, 292, 50, 0
+PL.Style = { C = 1, F = 2, S = table.clone(PL.SIZE), Tower = nil, Icon = nil, Owner = 0, Area = "box", Range = 260 }
 function PL.Up() return PL.Gui ~= nil and PL.Gui.Enabled end
 function PL.Snap()
 	local p = PL.Plan
@@ -15947,18 +16176,12 @@ function PL.EndEdit()
 	PL.Edit = nil
 	if f then f() end
 end
-function PL.PaintTop()
-	if not PL.UndoB then return end
-	U.Faces[PL.UndoB].Off(#PL.Undo == 0)
-	U.Faces[PL.RedoB].Off(#PL.Redo == 0)
-	PL.SavedL.Text = PL.Dirty and "Saving..." or (PL.SaveOk == false and "Not saved" or "Saved")
-end
 
 -- ---------- where things are on screen ----------
 function PL.FitK()
 	local w, h = PL.Board(PL.Plan)
 	local s = PL.Stage.AbsoluteSize
-	return math.max(0.02, math.min((s.X - 40) / w, (s.Y - 40) / h))
+	return math.max(0.02, math.min((s.X - 24) / w, (s.Y - 24) / h))
 end
 function PL.K() return PL.FitK() * PL.View.Z end
 function PL.Corner()
@@ -16020,6 +16243,7 @@ function PL.Hits(it, x, y, slack)
 	if it.K == "box" then return x >= it.X - slack and x <= it.X + it.W + slack and y >= it.Y - slack and y <= it.Y + it.H + slack end
 	if it.K == "circle" then return (x - it.X) ^ 2 + (y - it.Y) ^ 2 <= (it.R + slack) ^ 2 end
 	if it.K == "shape" then return PL.Inside(it.P, x, y) end
+	if it.K == "pen" then return PL.OffLine(it.P, x, y) <= (it.S + slack) ^ 2 end
 	if it.K == "arrow" then
 		local dx, dy = it.X2 - it.X, it.Y2 - it.Y
 		local t = math.clamp(((x - it.X) * dx + (y - it.Y) * dy) / math.max(1, dx * dx + dy * dy), 0, 1)
@@ -16064,16 +16288,26 @@ function PL.Handles(it)
 		return out
 	elseif it.K == "arrow" then
 		return { { it.X, it.Y, function(x, y) it.X, it.Y = x, y end }, { it.X2, it.Y2, function(x, y) it.X2, it.Y2 = x, y end } }
-	end
+	elseif it.K == "pen" then return {} end
 	-- towers, icons and text: a dot on every corner
-	local wide, out = PL.Wide(it), {}
+	local wide, far, out = PL.Wide(it), it.K == "tower" and 1.24 or 1, {}   -- (a tower's dots lie outside its ring)
 	for i = 1, 4 do
 		local sx, sy = i % 2 == 0 and 1 or -1, i > 2 and 1 or -1
-		out[i] = { it.X + sx * it.S / 2 * wide, it.Y + sy * it.S / 2, function(x, y)
-			it.S = math.clamp(int(2 * math.max(math.abs(x - it.X) / wide, math.abs(y - it.Y))), PL.SIZE_MIN[it.K], PL.SIZE_MAX[it.K])
+		out[i] = { it.X + sx * it.S / 2 * wide * far, it.Y + sy * it.S / 2 * far, function(x, y)
+			it.S = math.clamp(int(2 / far * math.max(math.abs(x - it.X) / wide, math.abs(y - it.Y))), PL.SIZE_MIN[it.K], PL.SIZE_MAX[it.K])
 			PL.Style.S[it.K] = it.S
 			PL.ShowSize()
 		end }
+	end
+	-- its range: a dot on the circle, on a side that's still on the map
+	if it.G then
+		local w, h = PL.Board(PL.Plan)
+		local x, y = it.X + it.G, it.Y
+		if x > w then x = it.X - it.G if x < 0 then x, y = it.X, it.Y + it.G if y > h then y = it.Y - it.G end end end
+		table.insert(out, { x, math.max(0, y), function(px, py)
+			it.G = math.clamp(int(math.sqrt((px - it.X) ^ 2 + (py - it.Y) ^ 2)), PL.REACH[1], PL.REACH[2])
+			PL.Style.Range = it.G
+		end })
 	end
 	return out
 end
@@ -16102,13 +16336,13 @@ end
 function PL.MoveTo(it, from, dx, dy)
 	local w, h = PL.Board(PL.Plan)
 	local x1, y1, x2, y2 = from.X, from.Y, from.X, from.Y
-	if it.K == "shape" then
+	if it.P then
 		x1, y1, x2, y2 = math.huge, math.huge, -math.huge, -math.huge
 		for i = 1, #from.P, 2 do x1, x2, y1, y2 = math.min(x1, from.P[i]), math.max(x2, from.P[i]), math.min(y1, from.P[i + 1]), math.max(y2, from.P[i + 1]) end
 	elseif it.K == "box" then x2, y2 = from.X + from.W, from.Y + from.H
 	elseif it.K == "arrow" then x1, x2, y1, y2 = math.min(from.X, from.X2), math.max(from.X, from.X2), math.min(from.Y, from.Y2), math.max(from.Y, from.Y2) end
 	dx, dy = math.clamp(int(dx), -x1, math.max(-x1, w - x2)), math.clamp(int(dy), -y1, math.max(-y1, h - y2))
-	if it.K == "shape" then for i = 1, #from.P, 2 do it.P[i], it.P[i + 1] = from.P[i] + dx, from.P[i + 1] + dy end return end
+	if it.P then for i = 1, #from.P, 2 do it.P[i], it.P[i + 1] = from.P[i] + dx, from.P[i + 1] + dy end return end
 	it.X, it.Y = from.X + dx, from.Y + dy
 	if it.K == "arrow" then it.X2, it.Y2 = from.X2 + dx, from.Y2 + dy end
 end
@@ -16119,6 +16353,7 @@ function PL.Add(it)
 	it.C = PL.Style.C
 	if PL.Style.Owner > 0 then it.O, it.C = PL.Style.Owner, PL.Plan.Players[PL.Style.Owner].C end
 	table.insert(PL.Plan.Items, it)
+	PL.New1 = it
 	if PL.Only and it.O and it.O ~= PL.Only then PL.Only = nil end   -- you'd draw something you can't see
 	PL.All = true
 	PL.Commit()
@@ -16129,17 +16364,6 @@ function PL.Select(it)
 	PL.EndEdit()
 	PL.Sel = it
 	PL.Marks = true
-	PL.Side()
-end
-function PL.SetTool(name)
-	PL.EndEdit()
-	PL.Tool, PL.Points, PL.Drag = name, nil, nil
-	PL.Style.Tower, PL.Style.Icon = nil, nil   -- nothing stays on the mouse from last time
-	if name ~= "select" then PL.Sel = nil end
-	for n, b in pairs(PL.ToolB) do b.Paint(n == name) end
-	for _, t in ipairs(PL.TOOLS) do if t[1] == name then PL.Hint.Text = t[3] end end
-	PL.FitHint()
-	PL.All = true
 	PL.Side()
 end
 function PL.Remove()
@@ -16159,6 +16383,7 @@ function PL.Duplicate()
 	PL.MoveTo(it, from, 40, 40)
 	if (it.X or it.P[1]) == (from.X or from.P[1]) then PL.MoveTo(it, from, -40, -40) end   -- no room that way
 	table.insert(PL.Plan.Items, it)
+	PL.New1 = it
 	PL.Commit()
 	PL.All = true
 	PL.Select(it)
@@ -16170,6 +16395,115 @@ function PL.Layer(front)
 	table.insert(PL.Plan.Items, front and #PL.Plan.Items + 1 or 1, PL.Sel)
 	PL.All = true
 	PL.Commit()
+end
+-- a light that slides from one button to another: first as long as the whole way, then only as big as the button. to: { x, y, wide, high }
+PL.Gliding = setmetatable({}, { __mode = "k" })
+function PL.Glide(f, to, animate)
+	local at, size = UDim2.fromOffset(to[1], to[2]), UDim2.fromOffset(to[3], to[4])
+	local n = (PL.Gliding[f] or 0) + 1
+	PL.Gliding[f] = n
+	local a, s = f.Position, f.Size
+	if not animate or Cfg.Motion == false or s.Y.Offset == 0 then U.Tween(f, 0, { Position = at, Size = size }) f.Position, f.Size = at, size return end
+	if a == at and s == size then return end
+	local x1, y1 = math.min(a.X.Offset, to[1]), math.min(a.Y.Offset, to[2])
+	local x2, y2 = math.max(a.X.Offset + s.X.Offset, to[1] + to[3]), math.max(a.Y.Offset + s.Y.Offset, to[2] + to[4])
+	U.Tween(f, 0.13, { Position = UDim2.fromOffset(x1, y1), Size = UDim2.fromOffset(x2 - x1, y2 - y1) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	task.delay(0.13, function() if PL.Gliding[f] == n and f.Parent then U.Tween(f, 0.24, { Position = at, Size = size }) end end)
+end
+function PL.NewLit(parent)
+	local lit = U.Frame({ Parent = parent, Name = "Lit", ZIndex = 2 })
+	local skin, fill = U.Skin(lit, "cut", 8)
+	U.New("UIGradient", { Parent = skin, Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(120, 118, 144)) })
+	fill(T.Accent, 0)
+	local _, line = U.Skin(lit, "line", 8, { Name = "Line", ZIndex = 1 })
+	line(T.AccentHi:Lerp(T.White, 0.3), 0.1)
+	for i = 0, 1 do U.Pic(lit, "star", { Name = "Star", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(i, 0.5), Size = UDim2.fromOffset(15, 15), ImageColor3 = T.AccentHi:Lerp(T.White, 0.4), ZIndex = 2 }) end
+	return lit
+end
+-- a tool's button: its sign and its name. Put(x, y, wide, high, with the name), Paint(is it the chosen one)
+function PL.NewTool(parent, kind, label, cb)
+	local b = U.Text({ Class = "TextButton", Parent = parent, Name = "Tool" .. label, Text = "", ZIndex = 3 })
+	local sign, tint = PL.ToolSign(b, kind, 26, { AnchorPoint = Vector2.new(0.5, 0.5) })
+	local grow = U.New("UIScale", { Parent = sign })
+	local l = U.Text({ Parent = b, Text = label, Font = T.Font, TextSize = 11, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, -4), Size = UDim2.new(1, 0, 0, 14) })
+	local on, hover = false, false
+	local function paint()
+		local c = (on or hover) and T.White or T.Sub
+		U.Look(l, { TextColor3 = c }, true)
+		tint(c)
+		U.Tween(grow, 0.2, { Scale = hover and not on and 1.12 or 1 }, Enum.EasingStyle.Back)
+	end
+	local t = { Btn = b, Paint = function(v) if on ~= v then on = v paint() end end }
+	function t.Put(x, y, w, h, words)
+		t.X, t.Y, t.W, t.H = x, y, w, h
+		b.Position, b.Size, l.Visible = UDim2.fromOffset(x, y), UDim2.fromOffset(w, h), words
+		sign.Position = words and UDim2.new(0.5, 0, 0.5, -8) or UDim2.fromScale(0.5, 0.5)
+		local z = math.min(26, h - 6)
+		sign.Size = UDim2.fromOffset(z, z)
+	end
+	b.MouseEnter:Connect(function() hover = true paint() end)
+	b.MouseLeave:Connect(function() hover = false paint() end)
+	b.MouseButton1Click:Connect(function() U.Safe("plan tool", cb, kind) end)
+	return t
+end
+-- a line drawn by hand (p: st numbers a point) with only the points it needs, at most `max`. tol: how far off it may be
+function PL.Thin(p, st, tol, max)
+	local n = #p / st
+	if n <= 2 then return p end
+	-- how far point i is from the line between a and b
+	local function off(i, a, b)
+		local long, along, out = 0, 0, 0
+		for j = 1, st do
+			local d = p[(b - 1) * st + j] - p[(a - 1) * st + j]
+			long += d * d
+			along += (p[(i - 1) * st + j] - p[(a - 1) * st + j]) * d
+		end
+		local t = long > 0 and math.clamp(along / long, 0, 1) or 0
+		for j = 1, st do
+			local q = p[(a - 1) * st + j]
+			out += (p[(i - 1) * st + j] - q - (p[(b - 1) * st + j] - q) * t) ^ 2
+		end
+		return out
+	end
+	while true do
+		local keep, todo, count = { [1] = true, [n] = true }, { { 1, n } }, 2
+		while #todo > 0 do
+			local s = table.remove(todo)
+			local far, at = tol * tol, nil
+			for i = s[1] + 1, s[2] - 1 do
+				local d = off(i, s[1], s[2])
+				if d > far then far, at = d, i end
+			end
+			if at then
+				keep[at] = true
+				count += 1
+				table.insert(todo, { s[1], at })
+				table.insert(todo, { at, s[2] })
+			end
+		end
+		if count <= max then
+			local out = {}
+			for i = 1, n do if keep[i] then for j = 1, st do table.insert(out, p[(i - 1) * st + j]) end end end
+			return out
+		end
+		tol *= 1.5
+	end
+end
+-- how far a spot is from a line of points (2 numbers a point), squared
+function PL.OffLine(p, x, y)
+	local best = math.huge
+	for i = 1, #p - 3, 2 do
+		local dx, dy = p[i + 2] - p[i], p[i + 3] - p[i + 1]
+		local t = math.clamp(((x - p[i]) * dx + (y - p[i + 1]) * dy) / math.max(1e-6, dx * dx + dy * dy), 0, 1)
+		best = math.min(best, (x - p[i] - dx * t) ^ 2 + (y - p[i + 1] - dy * t) ^ 2)
+	end
+	return best
+end
+-- the mouse button is up: what was drawn by hand becomes one thing on the plan, and the pen stays in your hand
+function PL.EndPen(p)
+	if #p < 4 then App.Flash("Keep the mouse button down and draw", T.Sub) return end
+	PL.Add({ K = "pen", P = PL.Thin(p, 2, 1.2 / PL.K(), PL.MAX_PEN), S = PL.Style.S.pen })
+	PL.Side(true)
 end
 function PL.FinishShape()
 	local p = PL.Points
@@ -16217,7 +16551,11 @@ function PL.Down(input)
 	if x < -20 or y < -20 or x > w + 20 or y > h + 20 then return end
 	x, y = PL.Clamp(x, y)
 	local st = PL.Style
-	if PL.Tool == "tower" or PL.Tool == "icon" then
+	if PL.Tool == "erase" then
+		local it = PL.At(x, y)
+		if it then PL.Erase(it) end
+	elseif PL.Tool == "pen" then PL.Drag = { Kind = "pen", P = { x, y } }
+	elseif PL.Tool == "tower" or PL.Tool == "icon" then
 		local kind = PL.Tool
 		local name = kind == "tower" and st.Tower or kind == "icon" and st.Icon or nil
 		local more = S.UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or S.UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
@@ -16277,7 +16615,19 @@ function PL.Move(input)
 	PL.PX, PL.PY = px, py
 	local d = PL.Drag
 	if PL.Points then PL.Live = true end
-	if not d then return end
+	if not d then
+		-- what a click would pick (or take away) has a frame round it
+		local s = PL.Stage.AbsoluteSize
+		if (PL.Tool == "select" or PL.Tool == "erase") and px > 0 and py > 0 and px < s.X and py < s.Y and not PL.WriteF and not PL.Pict then
+			local it = PL.At(PL.ToUnits(px, py))
+			if it ~= PL.HoverIt then PL.HoverIt, PL.Marks = it, true end
+			PL.HoverMap = true
+		elseif PL.HoverMap then
+			PL.HoverMap = nil
+			if PL.HoverIt then PL.HoverIt, PL.Marks = nil, true end
+		end
+		return
+	end
 	if d.Kind == "pan" then
 		PL.View.X, PL.View.Y = d.VX + px - d.PX, d.VY + py - d.PY
 		PL.KeepView()
@@ -16291,6 +16641,14 @@ function PL.Move(input)
 		if not d.Go then d.Go, PL.Marks = true, true end   -- (the size bar goes away)
 		PL.MoveTo(d.It, d.From, x - d.X, y - d.Y)
 		PL.Slid = d   -- what's drawn moves along; it's drawn again when you let go
+	elseif d.Kind == "pen" then
+		x, y = PL.Clamp(x, y)
+		local p = d.P
+		if #p < 3000 and (x - p[#p - 1]) ^ 2 + (y - p[#p]) ^ 2 >= math.max(1, (3 / PL.K()) ^ 2) then
+			table.insert(p, x)
+			table.insert(p, y)
+			PL.Live = true
+		end
 	elseif d.Kind == "handle" then
 		d.Go = true
 		d.Set(PL.Clamp(x + d.OX, y + d.OY))
@@ -16305,6 +16663,7 @@ function PL.Release()
 	PL.Drag = nil
 	PL.Marks = true
 	if not d or d.Kind == "pan" then return end
+	if d.Kind == "pen" then PL.EndPen(d.P) return end
 	if d.Kind == "draw" then
 		local it = d.It
 		PL.Marks = true
@@ -16335,7 +16694,7 @@ function PL.Key(input)
 	if ctrl then
 		if k.Name == "Z" then PL.Back(PL.Undo, PL.Redo) elseif k.Name == "Y" then PL.Back(PL.Redo, PL.Undo) elseif k.Name == "D" and not PL.WriteF then PL.Duplicate() end
 	elseif PL.WriteF then return   -- the writing covers the map
-	elseif digit then PL.SetTool(PL.TOOLS[digit][1])
+	elseif digit then if PL.RAILS[digit] then PL.PickTool(PL.RAILS[digit]) end
 	elseif k.Name == "Return" or k.Name == "KeypadEnter" then PL.FinishShape()
 	elseif k.Name == "Delete" or k.Name == "Backspace" then PL.Remove()
 	elseif arrows[k.Name] and PL.Sel then
@@ -16352,60 +16711,6 @@ function PL.Rebase()
 	d.From, d.X, d.Y = PL.Copy(d.It), PL.ToUnits(PL.PX, PL.PY)
 	PL.Slid = nil
 end
-function PL.Render()
-	if not PL.Up() then return end
-	local s = PL.Stage.AbsoluteSize
-	if s.X ~= PL.StageW or s.Y ~= PL.StageH then PL.StageW, PL.StageH, PL.All = s.X, s.Y, true end
-	if s.X < 50 or s.Y < 50 then return end
-	local k = PL.K()
-	if PL.All then
-		PL.All, PL.One, PL.Moved, PL.Marks = false, false, true, true
-		local w, h = PL.Board(PL.Plan)
-		PL.BoardF.Size = UDim2.fromOffset(int(w * k), int(h * k))
-		PL.LayerF:ClearAllChildren()
-		PL.Parts = PL.Paint(PL.LayerF, PL.Plan, k, PL.Only)
-		PL.Rebase()
-		PL.ZoomL.Text = int(PL.View.Z * 100) .. "%"
-	elseif PL.One then
-		PL.One, PL.Marks = false, true
-		local i = PL.Sel and table.find(PL.Plan.Items, PL.Sel)
-		if i then
-			if PL.Parts[PL.Sel] then PL.Parts[PL.Sel]:Destroy() end
-			PL.Parts[PL.Sel] = PL.DrawItem(PL.LayerF, PL.Plan, PL.Sel, k, i)
-			PL.Rebase()
-		end
-	end
-	if PL.Moved then
-		PL.Moved = false
-		PL.BoardF.Position = UDim2.fromOffset(PL.Corner())
-		if not PL.Marks then PL.PlaceQuick(k) end
-	end
-	local sl = PL.Slid
-	PL.Slid = nil
-	if sl and PL.Drag == sl and PL.Parts[sl.It] then
-		local a, b = sl.It, sl.From
-		local dx, dy = (a.X or a.P[1]) - (b.X or b.P[1]), (a.Y or a.P[2]) - (b.Y or b.P[2])
-		local at = UDim2.fromOffset(int(dx * k), int(dy * k))
-		if PL.Marks then PL.Marks = false PL.DrawMarks(k, b) PL.PlaceQuick(k) end
-		PL.Parts[sl.It].Position, PL.OverF.Position = at, at
-	end
-	if PL.Live and not PL.Marks then PL.Live = false PL.DrawLive(k) end
-	if PL.Marks then
-		PL.Marks, PL.Live = false, false
-		PL.DrawMarks(k)
-		PL.PlaceQuick(k)
-	end
-	-- the tower or icon you're placing follows the mouse
-	local g = PL.Ghost
-	if g then
-		local on = PL.PX and PL.PX > 0 and PL.PY > 0 and PL.PX < s.X and PL.PY < s.Y
-		g.Visible = on and true or false
-		if on then
-			local cx, cy = PL.Corner()
-			g.Position = UDim2.fromOffset(PL.PX - cx, PL.PY - cy)
-		end
-	end
-end
 -- the little bar by what's selected: smaller, bigger. (No Delete here: it could be under a click meant for a neighbour)
 function PL.MakeQuick(parent)
 	local q = U.Float({ Parent = parent, Name = "Quick", Size = UDim2.fromOffset(126, 38), Visible = false, Active = true, ZIndex = 12 }, 7, 0.03, true)   -- over the board that takes the clicks
@@ -16421,18 +16726,19 @@ end
 function PL.PlaceQuick(k)
 	local q, it, d = PL.Quick, PL.Sel, PL.Drag
 	if not q then return end
-	if not it or not it.S or it.K == "arrow" or PL.Tool ~= "select" or (d and d.Go) then q.Visible = false return end
+	if not it or not it.S or it.K == "arrow" or it.K == "pen" or PL.Tool ~= "select" or (d and d.Go) then q.Visible = false return end
 	local x1, y1, x2, y2 = PL.Bounds(it)
 	local w, s = 126, PL.Stage.AbsoluteSize
 	local cx, cy = PL.Corner()
-	local x, top, low = cx + (x1 + x2) / 2 * k - w / 2, cy + y1 * k - 14 - 38, cy + y2 * k + 14 + (it.L and it.K == "tower" and int(math.clamp(30 * k, 9, 40)) + 8 or 0)
+	local ring = it.K == "tower" and it.S * k * 0.3 or 0   -- (the ring round a tower is bigger than the tower)
+	local x, top, low = cx + (x1 + x2) / 2 * k - w / 2, cy + y1 * k - 14 - 38 - ring, cy + y2 * k + 14 + ring + (it.K == "tower" and PL.Under(it) and int(math.clamp(30 * k, 9, 40) * 1.45) + 4 or 0)
 	x = math.clamp(x, 6, math.max(6, s.X - w - 6))
 	-- how many other towers, icons and texts it would cover there
 	local function over(y)
 		if y < 6 or y > s.Y - 44 then return 1000 end
 		local n = 0
 		for _, o in ipairs(PL.Plan.Items) do
-			if o ~= it and o.S and o.K ~= "arrow" then
+			if o ~= it and o.S and o.K ~= "arrow" and o.K ~= "pen" then
 				local a1, b1, a2, b2 = PL.Bounds(o)
 				if cx + a2 * k > x and cx + a1 * k < x + w and cy + b2 * k > y and cy + b1 * k < y + 38 then n += 1 end
 			end
@@ -16450,7 +16756,7 @@ function PL.Bounds(it)
 	if it.K == "box" then return it.X, it.Y, it.X + it.W, it.Y + it.H end
 	if it.K == "circle" then return it.X - it.R, it.Y - it.R, it.X + it.R, it.Y + it.R end
 	if it.K == "arrow" then return math.min(it.X, it.X2), math.min(it.Y, it.Y2), math.max(it.X, it.X2), math.max(it.Y, it.Y2) end
-	if it.K == "shape" then
+	if it.P then
 		local x1, y1, x2, y2 = math.huge, math.huge, -math.huge, -math.huge
 		for i = 1, #it.P, 2 do x1, x2, y1, y2 = math.min(x1, it.P[i]), math.max(x2, it.P[i]), math.min(y1, it.P[i + 1]), math.max(y2, it.P[i + 1]) end
 		return x1, y1, x2, y2
@@ -16458,13 +16764,277 @@ function PL.Bounds(it)
 	local hw = it.S / 2 * PL.Wide(it)
 	return it.X - hw, it.Y - it.S / 2, it.X + hw, it.Y + it.S / 2
 end
--- the selection's outline and dots, the shape or area being drawn, and the tower following the mouse
--- the part that follows the mouse: what you're drawing now
+
+-- a player's button: a dot in their colour, and a long name on two lines instead of cut off
+function PL.Chip(b, text, width, color)
+	local room = width - (color and 28 or 12)
+	local size = 12
+	while size > 7 and U.TextWidth(text, size, T.Font) > room and (size > 10 or U.TextHeight(text, size, T.Font, room) > 26) do size -= 1 end
+	local face = U.Faces[b]
+	face.Say.TextWrapped, face.Say.TextTruncate, face.Say.TextSize = true, Enum.TextTruncate.None, size
+	face.In(color and 22 or 6, 6)
+	if color then
+		local d = U.Frame({ Parent = face.Say.Parent, BackgroundColor3 = PL.COLORS[color][2], BackgroundTransparency = 0, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0), Size = UDim2.fromOffset(8, 8), ZIndex = 3 })
+		d:SetAttribute("WsprFixed", true)
+		U.Corner(UDim.new(1, 0)).Parent = d
+		U.Gem(d)
+	end
+end
+-- ---------- the panel on the right: for the tool, the selected thing, or the plan ----------
+function PL.Paint(layer, plan, k, only)
+	local parts, nums = {}, {}
+	if Cfg.PlanNumbers ~= false then
+		nums = PL.Numbers(plan)
+		PL.DrawLinks(layer, PL.LinkPairs(plan, only), k)
+	end
+	for i, it in ipairs(plan.Items) do if PL.Shown(plan, it, only) then parts[it] = PL.DrawItem(layer, plan, it, k, i, nums[it]) end end
+	return parts
+end
+function PL.PaintTop()
+	if not PL.UndoB then return end
+	U.Faces[PL.UndoB].Off(#PL.Undo == 0)
+	U.Faces[PL.RedoB].Off(#PL.Redo == 0)
+	local bad = not PL.Dirty and PL.SaveOk == false
+	PL.SavedL.Text = PL.Dirty and "Saving..." or (bad and "Not saved" or "Saved")
+	PL.SavedD.BackgroundColor3 = PL.Dirty and T.Warn or bad and T.Bad or T.Good
+	local mode = string.upper(PL.ModeText(PL.Plan))
+	if PL.ModeL.Text ~= mode then PL.ModeL.Text = mode end
+	PL.ListRefresh()
+end
+-- which button on the left a tool belongs to
+function PL.Rail1(name) return PL.AREAS[name] and "area" or name end
+-- a button on the left was pressed, or its number
+function PL.PickTool(name) PL.SetTool(name == "area" and PL.Style.Area or name) end
+function PL.SetTool(name)
+	PL.EndEdit()
+	PL.Tool, PL.Points, PL.Drag, PL.HoverIt = name, nil, nil, nil
+	PL.Style.Tower, PL.Style.Icon = nil, nil   -- nothing stays on the mouse from last time
+	if PL.AREAS[name] then PL.Style.Area = name end
+	if name ~= "select" then PL.Sel = nil end
+	for n, b in pairs(PL.ToolB) do b.Paint(n == PL.Rail1(name)) end
+	PL.SlideLit(true)
+	for _, t in ipairs(PL.TOOLS) do if t[1] == name then PL.Hint.Text = t[3] end end
+	PL.FitHint()
+	PL.All = true
+	PL.Side()
+end
+-- take something off the map picture
+function PL.Erase(it)
+	local x1, y1, x2, y2 = PL.Bounds(it)
+	local k = PL.K()
+	U.Burst(PL.FxF, UDim2.fromOffset(int((x1 + x2) / 2 * k), int((y1 + y2) / 2 * k)), math.clamp(int(math.max(x2 - x1, y2 - y1) * k * 1.4), 60, 220), T.Bad, 2)
+	PL.Sel, PL.HoverIt = it, nil
+	PL.Remove()
+end
+-- a tower's place in the order: one earlier, or one later
+function PL.Order(by)
+	local items, it = PL.Plan.Items, PL.Sel
+	local i = it and table.find(items, it)
+	if not i then return end
+	PL.EndEdit()
+	local j = i + by
+	while items[j] and not (items[j].K == "tower" and (not PL.Team(PL.Plan) or (items[j].O or 0) == (it.O or 0))) do j += by end
+	if not items[j] then App.Flash(by < 0 and "It's the first one already" or "It's the last one already", T.Sub) return end
+	items[i], items[j] = items[j], items[i]
+	PL.All = true
+	PL.Commit()
+	PL.Side(true)
+end
+-- how far a path of the selected tower goes in this plan. Pressing the level it's on takes one off
+function PL.SetLevel(path, n)
+	local it = PL.Sel
+	if not (it and it.K == "tower") then return end
+	PL.EndEdit()
+	local was = PL.Levels(it)
+	local v, lock = table.clone(was or { 0, 0 }), (GD.Rules(it.N) or {}).Lock or 3
+	v[path] = v[path] == n and n - 1 or n
+	local other = 3 - path
+	if v[path] >= lock and v[other] >= lock then v[other] = lock - 1 end   -- only one path can go all the way
+	if was and not it.V then it.L = nil end   -- a label that was only the levels turns into them
+	it.V = v[1] + v[2] > 0 and v or nil
+	PL.One = true
+	PL.Commit()
+	PL.Side(true)
+end
+function PL.Px(it) return math.max(12, int(it.S * PL.K())) end
+-- everything about a thing that's drawn. (For a tower not where it is and how big: that can change without making it again)
+function PL.LookOf(plan, it, num, k)
+	local c = PL.ColorOf(plan, it)
+	if it.K == "tower" then return table.concat({ it.N, c.R, c.G, c.B, num or 0, it.L or "", it.V and it.V[1] .. "-" .. it.V[2] or "", it.G and 1 or 0 }, "|") end
+	return table.concat({ it.K, k, c.R, c.G, c.B, it.L or "", it.N or "", it.F or 0, it.S or 0, it.X or 0, it.Y or 0, it.W or 0, it.H or 0, it.R or 0, it.X2 or 0, it.Y2 or 0, it.P and table.concat(it.P, ",") or "" }, "|")
+end
+-- one thing on the picture. What's the same as before stays; a tower that only moved, or only got bigger, keeps its pieces
+function PL.PaintOne(it, k, i, num, old)
+	local look, tower = PL.LookOf(PL.Plan, it, num, k), it.K == "tower"
+	if old and old.Look == look and (not tower or old.Can(k)) then
+		if tower then old.Refit(k) end
+		old.Box.ZIndex, old.Box.Position = i, UDim2.fromOffset(0, 0)
+	else
+		if old then old.Box:Destroy() end
+		local box, refit, can = PL.DrawItem(PL.LayerF, PL.Plan, it, k, i, num)
+		old = { Box = box, Refit = refit, Can = can, Look = look }
+	end
+	PL.Kept[it], PL.Parts[it] = old, old.Box
+end
+function PL.PaintAll(k)
+	local old, plan = PL.Kept or {}, PL.Plan
+	local on = Cfg.PlanNumbers ~= false
+	local nums = on and PL.Numbers(plan) or {}
+	PL.Kept, PL.Parts, PL.Nums = {}, {}, nums
+	-- the lines from tower to tower: the same ones are only put in their place again
+	local pairs1, was = on and PL.LinkPairs(plan, PL.Only) or {}, PL.Links or {}
+	local same = PL.LinkF ~= nil and #pairs1 == #was
+	for i, p in ipairs(pairs1) do same = same and was[i].A == p[1] and was[i].B == p[2] and was[i].Col == p[3] end
+	if same then for _, l in ipairs(was) do PL.PutLink(l, k) end
+	else
+		if PL.LinkF then PL.LinkF:Destroy() end
+		PL.Links, PL.LinkF = PL.DrawLinks(PL.LayerF, pairs1, k)
+	end
+	for i, it in ipairs(plan.Items) do
+		if PL.Shown(plan, it, PL.Only) then
+			local was = old[it]
+			old[it] = nil
+			PL.PaintOne(it, k, i, nums[it], was)
+		end
+	end
+	for _, o in pairs(old) do o.Box:Destroy() end
+	PL.FindWaves()
+end
+-- the arrows whose light runs: not more than a few, so a full plan stays fast
+function PL.FindWaves()
+	PL.Waves = {}
+	for it, box in pairs(PL.Parts) do
+		if it.K == "arrow" and #PL.Waves < 16 then
+			local run = box:FindFirstChild("Run")
+			local w = run and run:FindFirstChild("Wave")
+			if w then table.insert(PL.Waves, w) end
+		end
+	end
+end
+-- the lines at a tower go with it
+function PL.MoveLinks(it, k)
+	for _, l in ipairs(PL.Links or {}) do
+		if l.A == it or l.B == it then PL.PutLink(l, k) end
+	end
+end
+-- what moves by itself: a star that goes from tower to tower, the light along the arrows, and the ring in the panel
+function PL.Animate(k)
+	local now = os.clock()
+	local dt = now - (PL.AnimAt or now)
+	if PL.AnimAt and dt < 1 / 50 then return end
+	PL.AnimAt = now
+	dt = math.min(dt, 0.1)
+	local still = Cfg.Motion == false
+	local r, links = PL.Runner, PL.Links or {}
+	local go = not still and #links > 0 and not PL.Drag and not PL.WriteF
+	if r.Visible ~= go then r.Visible = go end
+	if go then
+		local l = links[PL.RunI or 1]
+		if not l or not l.On or (PL.RunD or 0) > l.Len then
+			PL.RunI = (l and PL.RunI or 0) + 1
+			if PL.RunI > #links then PL.RunI = 1 end
+			PL.RunD = 0
+			l = links[PL.RunI]
+		end
+		if l and l.On then
+			PL.RunD += dt * 130
+			local f = math.clamp(PL.RunD / l.Len, 0, 1)
+			r.Position = UDim2.fromOffset(l.X1 + (l.X2 - l.X1) * f, l.Y1 + (l.Y2 - l.Y1) * f)
+			r.ImageTransparency = 0.1 + 0.9 * math.max(0, 1 - math.min(f, 1 - f) * 6)
+		end
+	end
+	if still then return end
+	for i, w in ipairs(PL.Waves or {}) do w.Offset = Vector2.new(((now * 0.55 + i * 0.23) % 1) * 1.7 - 0.85, 0) end
+	-- (turned things aren't cut off by a list, so the ring only turns while all of it shows)
+	local g = PL.RingS
+	if g and g.F.Parent then
+		local a = PL.SideS.CanvasPosition.Y < 4 and now * 16 % 360 or 0
+		g.Stars.Rotation, g.Blades.Rotation = -a, a / 2
+	end
+end
+function PL.Render()
+	if not PL.Up() then return end
+	local f = PL.Full.AbsoluteSize
+	if f.X ~= PL.FullW or f.Y ~= PL.FullH then PL.FullW, PL.FullH = f.X, f.Y PL.Arrange() end
+	local s = PL.Stage.AbsoluteSize
+	if s.X ~= PL.StageW or s.Y ~= PL.StageH then PL.StageW, PL.StageH, PL.All = s.X, s.Y, true end
+	if s.X < 50 or s.Y < 50 then return end
+	local k = PL.K()
+	if PL.All then
+		PL.All, PL.One, PL.Moved, PL.Marks = false, false, true, true
+		local w, h = PL.Board(PL.Plan)
+		PL.BoardF.Size = UDim2.fromOffset(int(w * k), int(h * k))
+		PL.PaintAll(k)
+		PL.Rebase()
+		PL.ZoomL.Text = int(PL.View.Z * 100) .. "%"
+	elseif PL.One then
+		PL.One, PL.Marks = false, true
+		local i = PL.Sel and table.find(PL.Plan.Items, PL.Sel)
+		if i then
+			PL.PaintOne(PL.Sel, k, i, (PL.Nums or {})[PL.Sel], PL.Kept[PL.Sel])
+			if PL.Sel.K == "tower" then PL.MoveLinks(PL.Sel, k) elseif PL.Sel.K == "arrow" then PL.FindWaves() end
+			PL.Rebase()
+		end
+	end
+	if PL.Moved then
+		PL.Moved = false
+		PL.BoardF.Position = UDim2.fromOffset(PL.Corner())
+		if not PL.Marks then PL.PlaceQuick(k) end
+	end
+	-- something new lands on the map
+	local new = PL.New1
+	PL.New1 = nil
+	if new and PL.Parts[new] then
+		local x1, y1, x2, y2 = PL.Bounds(new)
+		U.Burst(PL.FxF, UDim2.fromOffset(int((x1 + x2) / 2 * k), int((y1 + y2) / 2 * k)), math.clamp(int(math.max(x2 - x1, y2 - y1) * k * 1.9), 70, 260), PL.ColorOf(PL.Plan, new), 2)
+		local t = PL.Parts[new]:FindFirstChild("Tower")
+		if t and Cfg.Motion ~= false then
+			local z = t.Size
+			t.Size = UDim2.fromOffset(int(z.X.Offset * 1.5), int(z.Y.Offset * 1.5))
+			U.Tween(t, 0.3, { Size = z }, Enum.EasingStyle.Back)
+		end
+	end
+	local sl = PL.Slid
+	PL.Slid = nil
+	if sl and PL.Drag == sl and PL.Parts[sl.It] then
+		local a, b = sl.It, sl.From
+		local dx, dy = (a.X or a.P[1]) - (b.X or b.P[1]), (a.Y or a.P[2]) - (b.Y or b.P[2])
+		local at = UDim2.fromOffset(int(dx * k), int(dy * k))
+		if PL.Marks then PL.Marks = false PL.DrawMarks(k, b) PL.PlaceQuick(k) end
+		PL.Parts[sl.It].Position, PL.OverF.Position = at, at
+		if a.K == "tower" then PL.MoveLinks(a, k) end
+	end
+	if PL.Live and not PL.Marks then PL.Live = false PL.DrawLive(k) end
+	if PL.Marks then
+		PL.Marks, PL.Live = false, false
+		PL.DrawMarks(k)
+		PL.PlaceQuick(k)
+	end
+	-- the tower or icon you're placing follows the mouse
+	local g = PL.Ghost
+	if g then
+		local on = PL.PX and PL.PX > 0 and PL.PY > 0 and PL.PX < s.X and PL.PY < s.Y
+		g.Visible = on and true or false
+		if on then
+			local cx, cy = PL.Corner()
+			g.Position = UDim2.fromOffset(PL.PX - cx, PL.PY - cy)
+		end
+	end
+	PL.Animate(k)
+end
 function PL.DrawLive(k)
 	local o = PL.LiveF
 	if not o or not o.Parent then return end
-	o:ClearAllChildren()
 	local d, p = PL.Drag, PL.Points
+	if d and d.Kind == "pen" then
+		-- only what's new: the rest of the line is there already
+		if d.Host ~= o then d.Host, d.Done = o, 1 end
+		local col, w = PL.ColorOf(PL.Plan, { C = PL.Style.C, O = PL.Style.Owner > 0 and PL.Style.Owner or nil }), math.max(2, PL.Style.S.pen * k)
+		for i = d.Done, #d.P / 2 - 1 do PL.Line(o, d.P[i * 2 - 1] * k, d.P[i * 2] * k, d.P[i * 2 + 1] * k, d.P[i * 2 + 2] * k, w, col) end
+		d.Done = math.max(1, #d.P / 2)
+		return
+	end
+	o:ClearAllChildren()
 	if d and d.Kind == "draw" and d.It then PL.DrawItem(o, PL.Plan, d.It, k, 1) end
 	if not p then return end
 	local col = PL.ColorOf(PL.Plan, { C = PL.Style.C, O = PL.Style.Owner > 0 and PL.Style.Owner or nil })
@@ -16485,19 +17055,29 @@ function PL.DrawMarks(k, was)
 	o.Position = UDim2.fromOffset(0, 0)
 	PL.Ghost = nil
 	local function dot(x, y, size, color)
-		local f = U.Frame({ Parent = o, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(int(x * k), int(y * k)), Size = UDim2.fromOffset(size, size), BackgroundColor3 = color, ZIndex = 5 })
+		local f = U.Frame({ Parent = o, Name = "Dot", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(int(x * k), int(y * k)), Size = UDim2.fromOffset(size, size), BackgroundColor3 = color, ZIndex = 5 })
 		U.Corner(UDim.new(1, 0)).Parent = f
-		U.Stroke(0, T.Accent, 2).Parent = f
+		if App.Art.On then
+			U.Pic(f, "dia", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(2.3, 2.3), ImageColor3 = T.Accent })
+			U.Gem(f, 1.6)
+		else U.Stroke(0, T.Accent, 2).Parent = f end
+	end
+	-- a frame round something: its own shape for a tower
+	local function round(it, col)
+		local x1, y1, x2, y2 = PL.Bounds(it)
+		if it.K == "tower" and App.Art5.On then
+			local d = int(math.max(it.S * k * 1.12, 14) * 1.52)
+			U.Pic(o, "gemsel", { Name = "Chosen", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(int(it.X * k), int(it.Y * k)), Size = UDim2.fromOffset(d, d), ImageColor3 = col, ZIndex = 2 })
+			return
+		end
+		local f = U.Frame({ Parent = o, Name = "Chosen", Position = UDim2.fromOffset(int(x1 * k) - 5, int(y1 * k) - 5), Size = UDim2.fromOffset(int((x2 - x1) * k) + 10, int((y2 - y1) * k) + 10) })
+		U.Corner(4).Parent = f
+		U.Stroke(0.1, col, 1.5).Parent = f
 	end
 	local it = was or PL.Sel
+	if PL.HoverIt and PL.HoverIt ~= it and table.find(PL.Plan.Items, PL.HoverIt) then round(PL.HoverIt, PL.Tool == "erase" and T.Bad or T.AccentHi) end
 	if it then
-		local x1, y1, x2, y2
-		if it.K ~= "arrow" and it.K ~= "shape" then x1, y1, x2, y2 = PL.Bounds(it) end
-		if x1 then
-			local f = U.Frame({ Parent = o, Position = UDim2.fromOffset(int(x1 * k) - 5, int(y1 * k) - 5), Size = UDim2.fromOffset(int((x2 - x1) * k) + 10, int((y2 - y1) * k) + 10) })
-			U.Corner(4).Parent = f
-			U.Stroke(0.1, T.AccentHi, 1.5).Parent = f
-		end
+		if it.K ~= "arrow" and it.K ~= "shape" then round(it, T.AccentHi) end
 		for _, h in ipairs(PL.Handles(it)) do dot(h[1], h[2], 11, T.White) end
 	end
 	local p = PL.Points
@@ -16517,53 +17097,270 @@ function PL.DrawMarks(k, was)
 		PL.DrawItem(PL.Ghost, PL.Plan, { K = PL.Tool, X = 0, Y = 0, S = st.S[PL.Tool], N = tower and st.Tower or st.Icon, C = st.C, O = st.Owner > 0 and st.Owner or nil }, k, 1)
 	end
 end
-
--- a player's button: a dot in their colour, and a long name on two lines instead of cut off
-function PL.Chip(b, text, width, color)
-	local room = width - (color and 28 or 12)
-	local size = 12
-	while size > 7 and U.TextWidth(text, size, T.Font) > room and (size > 10 or U.TextHeight(text, size, T.Font, room) > 26) do size -= 1 end
-	local face = U.Faces[b]
-	face.Say.TextWrapped, face.Say.TextTruncate, face.Say.TextSize = true, Enum.TextTruncate.None, size
-	face.In(color and 22 or 6, 6)
-	if color then
-		local d = U.Frame({ Parent = face.Say.Parent, BackgroundColor3 = PL.COLORS[color][2], BackgroundTransparency = 0, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0), Size = UDim2.fromOffset(8, 8), ZIndex = 3 })
-		d:SetAttribute("WsprFixed", true)
-		U.Corner(UDim.new(1, 0)).Parent = d
-		U.Gem(d)
+-- the colours as cut stones; the one in use has a ring round it. d: how big
+function PL.Gems(parent, cur, cb, d)
+	local mid, half = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
+	for i, c in ipairs(PL.COLORS) do
+		local b = U.Text({ Class = "TextButton", Parent = parent, Name = c[1], Text = "", Size = UDim2.fromOffset(d, d), LayoutOrder = i })
+		local on = i == cur
+		local rest = on and 0.86 or 0.74
+		local dot = U.Frame({ Parent = b, Name = "Dot", AnchorPoint = mid, Position = half, Size = UDim2.fromScale(rest, rest), BackgroundColor3 = c[2], BackgroundTransparency = 0, ZIndex = 2 })
+		dot:SetAttribute("WsprFixed", true)
+		U.Corner(UDim.new(1, 0)).Parent = dot
+		local ring
+		if on and not App.Art5.On then
+			ring = U.Stroke(0, T.White, 2.5)
+			ring.Parent = dot
+		end
+		App.Art.Need(function()
+			if not dot.Parent then return end
+			dot.BackgroundTransparency = 1
+			if ring then ring:Destroy() end
+			U.Pic(dot, "gem", { AnchorPoint = mid, Position = half, Size = UDim2.fromScale(1.12, 1.12), ImageColor3 = c[2]:Lerp(T.White, 0.14) })
+			if on then U.Pic(b, "gemsel", { Name = "Chosen", AnchorPoint = mid, Position = half, Size = UDim2.fromScale(1.5, 1.5), ImageColor3 = T.White, ZIndex = 3 }) end
+		end, App.Art5)
+		b.MouseEnter:Connect(function() U.Tween(dot, 0.16, { Size = UDim2.fromScale(0.96, 0.96) }) end)
+		b.MouseLeave:Connect(function() U.Tween(dot, 0.2, { Size = UDim2.fromScale(rest, rest) }) end)
+		b.MouseButton1Click:Connect(function() U.Safe("colour", cb, i) end)
 	end
 end
--- every tower as a button with its picture, your loadout first
-function PL.TowerGrid(parent, cur, cb)
-	local seen, order = {}, 0
+-- every tower as a button with its picture, your loadout first. used: how many of each are on the plan (tower -> number)
+function PL.TowerGrid(parent, cur, cb, used)
+	local seen, order, mid = {}, 0, Vector2.new(0.5, 0.5)
+	local g = parent:FindFirstChildOfClass("UIGridLayout")
+	local cell = g and g.CellSize.X.Offset or 74
 	local function add(name)
 		local key = App.ImgKey(name) or string.lower(name)
 		if seen[key] then return end
 		seen[key] = true
 		order += 1
-		local on = cur == name
-		local b = U.Text({ Class = "TextButton", Parent = parent, Name = name, Text = "", BackgroundColor3 = on and T.Accent or T.Raised, BackgroundTransparency = on and 0.55 or 0.3, LayoutOrder = order })
-		U.Corner(8).Parent = b
-		U.HoverBorder(b)
-		App.TowerIcon(b, name, 40, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 5) })
-		U.Text({ Parent = b, Text = name, Font = T.Font, TextSize = 10, TextColor3 = T.Text, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.new(0, 2, 0, 48), Size = UDim2.new(1, -4, 0, 26) })
+		local on, hover = cur == name, false
+		local b = U.Text({ Class = "TextButton", Parent = parent, Name = name, Text = "", LayoutOrder = order })
+		local _, fill = U.Skin(b, "cut", 8)
+		local _, line = U.Skin(b, "line", 8, { Name = "Line", ZIndex = 1 })
+		local pic = App.TowerIcon(b, name, 40, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 5), ZIndex = 2 })
+		local grow = U.New("UIScale", { Parent = pic })
+		-- (a long name on a narrow button gets smaller letters)
+		local room, z = cell - 4, 10
+		while z > 7 and U.TextHeight(name, z, T.Font, room) > 26 do z -= 1 end
+		local say = U.Text({ Parent = b, Text = name, Font = T.Font, TextSize = z, TextColor3 = T.Text, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.new(0, 2, 0, 48), Size = UDim2.new(1, -4, 0, 26), ZIndex = 2 })
+		local function paint(animate)
+			fill(on and T.Raised:Lerp(T.Accent, 0.5) or hover and T.Raised:Lerp(T.Accent, 0.26) or T.Raised, on and 0 or 0.25, animate)
+			line((on or hover) and T.AccentHi or T.Sub, on and 0.05 or hover and 0.3 or 0.74, animate)
+			U.Look(say, { TextColor3 = (on or hover) and T.White or T.Text }, animate)
+			U.Tween(grow, animate and 0.2 or 0, { Scale = hover and 1.1 or 1 }, Enum.EasingStyle.Back)
+		end
+		paint(false)
+		b.MouseEnter:Connect(function() hover = true paint(true) end)
+		b.MouseLeave:Connect(function() hover = false paint(true) end)
 		b.MouseButton1Click:Connect(function() U.Safe("tower", cb, name) end)
+		local n = used and used[AR.Key(name)]
+		if n then
+			local s = U.Frame({ Parent = b, Name = "Used", AnchorPoint = mid, Position = UDim2.new(1, -13, 0, 13), Size = UDim2.fromOffset(25, 25), ZIndex = 4 })
+			U.Pic(s, "badge", { ImageColor3 = T.AccentHi })
+			U.Text({ Parent = s, Text = tostring(n), Font = T.Black, TextSize = n > 9 and 9 or 11, TextColor3 = T.White, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 2, TextTruncate = Enum.TextTruncate.None })
+		end
 	end
 	for _, name in ipairs(AR.Loadout or {}) do if type(name) == "string" and name ~= "" then add(name) end end
 	for _, name in ipairs(PL.TOWERS) do add(name) end
 end
--- ---------- the panel on the right: for the tool, the selected thing, or the plan ----------
-function PL.Side()
+-- ---------- "On this plan": everything that's drawn, as a list. A click picks it ----------
+PL.KIND = { box = { "Box", "shape_box" }, circle = { "Circle", "shape_circle" }, shape = { "Area", "shape_free" }, arrow = { "Arrow", "i_arrow" }, pen = { "Pen", "i_pen" }, text = { "Text", "i_text" }, icon = { "Icon", "i_icon" }, tower = { "Tower", "i_towers" } }
+function PL.Named(it) return it.K == "tower" and it.N or it.K == "icon" and "Icon " .. it.N or PL.KIND[it.K][1] end
+function PL.Detail(it, num)
+	if it.K ~= "tower" then return it.L or "" end
+	local bits = {}
+	if num then table.insert(bits, "step " .. num) end
+	local u = PL.Under(it)
+	if u then table.insert(bits, u) end
+	return table.concat(bits, "  ·  ")
+end
+function PL.ListRow(host, it, num, look, on)
+	local w, mid = PL.PANEL - 32, Vector2.new(0, 0.5)
+	local col = PL.ColorOf(PL.Plan, it)
+	local f = U.Text({ Class = "TextButton", Parent = host, Name = "Row", Text = "", Size = UDim2.fromOffset(w, 27) })
+	local _, fill = U.Skin(f, "cut", 6)
+	local s = App.TC.Sign(f, PL.KIND[it.K][2], 21, { AnchorPoint = mid, Position = UDim2.new(0, 4, 0.5, 0), ZIndex = 2 })
+	s.Paint(true, col)
+	s.F:SetAttribute("WsprFixed", true)
+	local name, detail = PL.Named(it), PL.Detail(it, num)
+	local z = 12
+	while z > 9 and U.TextWidth(name, z, T.Font) > w - 40 do z -= 1 end
+	local nw = U.TextWidth(name, z, T.Font) + 2
+	local say = U.Text({ Parent = f, Text = name, Font = T.Font, TextSize = z, TextColor3 = on and T.White or T.Text, Position = UDim2.fromOffset(32, 0), Size = UDim2.new(1, -36, 1, 0), ZIndex = 2 })
+	-- what's written on it, if there's room beside the name
+	if detail ~= "" and U.TextWidth(detail, 11, T.Regular) <= w - 32 - nw - 16 then
+		U.Text({ Parent = f, Text = detail, Font = T.Regular, TextSize = 11, TextColor3 = on and T.Text or T.Muted, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.fromOffset(32, 0), Size = UDim2.new(1, -40, 1, 0), ZIndex = 2 })
+	end
+	local hover = false
+	local function paint(animate) fill(on and T.Raised:Lerp(T.Accent, 0.42) or T.Raised, on and 0.1 or hover and 0.35 or 1, animate) end
+	paint(false)
+	f.MouseEnter:Connect(function() hover = true paint(true) say.TextColor3 = T.White PL.HoverIt = it PL.Marks = true end)
+	f.MouseLeave:Connect(function() hover = false paint(true) say.TextColor3 = on and T.White or T.Text if PL.HoverIt == it then PL.HoverIt = nil PL.Marks = true end end)
+	f.MouseButton1Click:Connect(function() U.Safe("plan list", PL.Reveal, it) end)
+	return { F = f, Look = look }
+end
+-- pick something from the list: the map moves to it when it's out of sight
+function PL.Reveal(it)
+	if not table.find(PL.Plan.Items, it) then return end
+	if PL.Only and it.O and it.O ~= PL.Only then PL.Only = nil end
+	if PL.Tool ~= "select" then PL.SetTool("select") end
+	PL.Select(it)
+	local x1, y1, x2, y2 = PL.Bounds(it)
+	local cx, cy = PL.Corner()
+	local s, k = PL.Stage.AbsoluteSize, PL.K()
+	local x, y = cx + (x1 + x2) / 2 * k, cy + (y1 + y2) / 2 * k
+	if x < 30 or y < 30 or x > s.X - 30 or y > s.Y - 30 then
+		PL.View.X, PL.View.Y = PL.View.X + s.X / 2 - x, PL.View.Y + s.Y / 2 - y
+		PL.KeepView()
+		PL.Moved = true
+	end
+end
+function PL.ListRefresh()
+	local host = PL.RowsF
+	if not (host and host.Parent) then return end
+	local items, nums = PL.Plan.Items, PL.Numbers(PL.Plan)
+	local many = U.Plural(#items, "thing")
+	if PL.ListN.Text ~= many then PL.ListN.Text = many end
+	PL.ListNone.Visible = #items == 0
+	local old, new = PL.ListRows or {}, {}
+	-- (the newest 80: more than that nobody looks through)
+	for i = math.max(1, #items - 79), #items do
+		local it = items[i]
+		local on, c = it == PL.Sel, PL.ColorOf(PL.Plan, it)
+		local look = table.concat({ PL.Named(it), PL.Detail(it, nums[it]), c.R, c.G, c.B, on and 1 or 0 }, "|")
+		local r = old[it]
+		if r and r.Look == look and r.F.Parent == host then old[it] = nil
+		else r = PL.ListRow(host, it, nums[it], look, on) end
+		r.F.LayoutOrder = i
+		new[it] = r
+	end
+	for _, r in pairs(old) do pcall(function() r.F:Destroy() end) end
+	PL.ListRows = new
+	-- what's picked is in sight in its own list
+	if PL.ListAt ~= PL.Sel then
+		PL.ListAt = PL.Sel
+		local i, sc = PL.Sel and table.find(items, PL.Sel), PL.ListS
+		if i and new[PL.Sel] and host.Parent == sc then
+			local y, h = 30 + (i - math.max(1, #items - 79)) * 29, sc.AbsoluteSize.Y
+			if y < sc.CanvasPosition.Y + 28 or y + 32 > sc.CanvasPosition.Y + h then sc.CanvasPosition = Vector2.new(0, math.max(0, y - h / 2)) end
+		end
+	end
+end
+-- its title and rows, in a frame of their own
+function PL.ListInto(parent, order)
+	local f = U.Frame({ Parent = parent, Name = "List", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order })
+	U.List(Enum.FillDirection.Vertical, 2).Parent = f
+	local head = U.Frame({ Parent = f, Size = UDim2.new(1, 0, 0, 26), LayoutOrder = -2 })
+	U.Titled(U.Text({ Parent = head, Text = "On this plan", Font = T.Bold, TextSize = 17, TextColor3 = T.AccentHi, Size = UDim2.new(1, 0, 0, 22) }))
+	PL.ListN = U.Text({ Parent = head, Text = "", Font = T.Font, TextSize = 11, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, -4, 0, 22) })
+	PL.ListNone = U.Text({ Parent = f, Text = "Empty so far", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = -1 })
+	PL.RowsF, PL.ListRows = f, {}
+	return f
+end
+-- a tower's page: its picture in the big ring, its levels as notches you press, what it aims at, and how far it reaches
+function PL.TowerPage(sc, it, nxt, lab, W)
+	local R = PL.PANEL > 280 and 44 or 32
+	local num = PL.Numbers(PL.Plan)[it]
+	local box = math.floor(R * 240 / 88 + 0.5)
+	local top = U.Frame({ Parent = sc, Name = "Head", Size = UDim2.new(1, 0, 0, box + 46), LayoutOrder = nxt() })
+	local ring = App.TC.Ring(top, it.N, R, { Position = UDim2.new(0.5, 0, 0, math.floor(box / 2)) })
+	ring.Paint(PL.ColorOf(PL.Plan, it), 1)
+	PL.RingS = ring.G
+	local z = 21
+	while z > 11 and U.TextWidth(it.N, z, T.Bold) > W do z -= 1 end
+	U.Titled(U.Text({ Parent = top, Text = it.N, Font = T.Bold, TextSize = z, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, box - 4), Size = UDim2.new(1, 0, 0, 26) }))
+	U.Text({ Parent = top, Text = "Tower " .. num .. " in the order you place them", Font = T.Regular, TextSize = 11, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, box + 22), Size = UDim2.new(1, 0, 0, 16) })
+	-- its levels
+	local rules = GD.Rules(it.N) or { Max = { 5, 5 }, Lock = 3 }
+	local lv = PL.Levels(it) or { 0, 0 }
+	local head = lab("Levels")
+	local chip = GD.NewBadge(head, 2)
+	chip.Text, chip.TextColor3, chip.BackgroundColor3 = lv[1] .. "-" .. lv[2], GD.Ink(T.AccentHi), T.AccentHi
+	chip.Position, chip.Size, chip.Visible = UDim2.new(1, -52, 0.5, -11), UDim2.fromOffset(52, 22), true
+	local paths = U.Frame({ Parent = sc, Name = "Levels", Size = UDim2.new(1, 0, 0, (rules.Max[2] or 0) > 0 and 48 or 24), LayoutOrder = nxt() })
+	for p = 1, 2 do
+		local n = math.min(9, rules.Max[p] or 0)
+		if n > 0 then
+			U.Text({ Parent = paths, Text = p == 1 and "I" or "II", Font = T.Bold, TextSize = 11, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, (p - 1) * 24), Size = UDim2.fromOffset(18, 22) })
+			local step = (W - 22) / n
+			for i = 1, n do
+				local b = U.Text({ Class = "TextButton", Parent = paths, Name = "Level" .. p .. "_" .. i, Text = "", Position = UDim2.fromOffset(math.floor(22 + (i - 1) * step), (p - 1) * 24), Size = UDim2.fromOffset(math.floor(step), 22) })
+				local pip = GD.NewPip(b)
+				pip.F.AnchorPoint, pip.F.Position, pip.F.Size = Vector2.new(0, 0.5), UDim2.new(0, 1, 0.5, 0), UDim2.new(1, -5, 0, 11)
+				local lit = i <= lv[p] and T.AccentHi or nil
+				pip.Paint(false, lit)
+				b.MouseEnter:Connect(function() pip.Paint(false, lit and T.AccentHi:Lerp(T.White, 0.4) or T.Accent:Lerp(T.Ink, 0.35)) end)
+				b.MouseLeave:Connect(function() pip.Paint(false, lit) end)
+				b.MouseButton1Click:Connect(function() U.Safe("levels", PL.SetLevel, p, i) end)
+			end
+		end
+	end
+	-- what it aims at
+	lab("Aim at")
+	local g = U.Frame({ Parent = sc, Name = "Aim", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = nxt() })
+	U.New("UIGridLayout", { Parent = g, CellSize = UDim2.fromOffset(math.floor((W - 12) / 3), 28), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder })
+	local seen = false
+	local function aim(i, text, name)
+		local on = it.A == name
+		seen = seen or on
+		local b = U.Button(g, text, on and "primary" or nil, function()
+			PL.EndEdit()
+			it.A = name
+			PL.One = true
+			PL.Commit()
+			PL.Side(true)
+		end, math.floor((W - 12) / 3), i)
+		local say, s = U.Faces[b].Say, 12
+		while s > 7 and U.TextWidth(text, s, T.Font) > (W - 12) / 3 - 10 do s -= 1 end
+		say.TextSize = s
+	end
+	aim(0, "As it is", nil)
+	local ok, list = pcall(AB.TG.Choices, it.N)
+	for i, c in ipairs(ok and list or {}) do if i <= 8 then aim(i, c.Text, c.Name) end end
+	if it.A and not seen then aim(9, SR.Spaced(it.A), it.A) end
+	-- how far it reaches
+	local row = U.Frame({ Parent = sc, Name = "Range", Size = UDim2.new(1, 0, 0, 28), LayoutOrder = nxt() })
+	U.Pic(row, "i_eye", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(20, 20), ImageColor3 = T.AccentHi })
+	U.Text({ Parent = row, Text = "Show its range", Font = T.Font, TextSize = 13, Position = UDim2.fromOffset(26, 0), Size = UDim2.new(1, -80, 1, 0) })
+	local _, sw = U.Switch(row, it.G ~= nil, function(v)
+		PL.EndEdit()
+		it.G = v and (PL.Style.Range or 260) or nil
+		PL.One = true
+		PL.Commit()
+		PL.Side(true)
+	end)
+	sw.AnchorPoint, sw.Position = Vector2.new(1, 0.5), UDim2.new(1, -4, 0.5, 0)
+	if it.G then U.Text({ Parent = sc, Text = "Pull the dot on the circle until it's as big as in the game.", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = nxt() }) end
+end
+-- keep: the same thing as before, so the list stays where you scrolled it
+function PL.Side(keep)
 	PL.EndEdit()
-	PL.LabelBox, PL.SizeL = nil, nil
+	PL.LabelBox, PL.SizeL, PL.RingS, PL.SideFor = nil, nil, nil, PL.PANEL .. "|" .. (PL.ListH or 0)
 	local sc = PL.SideS
+	local stay = keep and sc.CanvasPosition or Vector2.new(0, 0)
 	for _, c in ipairs(sc:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
 	Theme.Prune()
-	sc.CanvasPosition = Vector2.new(0, 0)
 	local plan, it, st, tool = PL.Plan, PL.Sel, PL.Style, PL.Tool
 	local W, n = PL.PANEL - 32, 0
 	local function nxt() n += 1 return n end
-	local function head(t) U.Section(sc, t, nxt()) end
+	-- the page's name, what it's for, and a line of light under it
+	local function top(t, sub)
+		local h = U.TextHeight(sub, 12, T.Regular, W) + 2
+		local f = U.Frame({ Parent = sc, Name = "Head", Size = UDim2.new(1, 0, 0, 34 + h), LayoutOrder = nxt() })
+		local z = 21
+		while z > 11 and U.TextWidth(t, z, T.Bold) > W do z -= 1 end
+		U.Titled(U.Text({ Parent = f, Text = t, Font = T.Bold, TextSize = z, Size = UDim2.new(1, 0, 0, 24) }))
+		U.Text({ Parent = f, Text = sub, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(0, 25), Size = UDim2.new(1, 0, 0, h) })
+		local l = U.Frame({ Parent = f, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(0.62, 0, 0, 2), BackgroundColor3 = T.AccentHi, BackgroundTransparency = 0 })
+		U.New("UIGradient", { Parent = l, Transparency = NumberSequence.new(0, 1) })
+	end
+	-- a small heading; what stands at its right goes into the frame it returns
+	local function lab(t)
+		local f = U.Frame({ Parent = sc, Name = "Label", Size = UDim2.new(1, 0, 0, 22), LayoutOrder = nxt() })
+		U.Text({ Parent = f, Text = t, Font = T.Font, TextSize = 12, TextColor3 = T.Sub, TextYAlignment = Enum.TextYAlignment.Bottom, Size = UDim2.new(1, 0, 1, -2) })
+		return f
+	end
 	local function note(t) U.Text({ Parent = sc, Text = t, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = nxt() }) end
 	local function grid(cw, ch, gap)
 		local f = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = nxt() })
@@ -16577,21 +17374,17 @@ function PL.Side()
 		return b
 	end
 	local function swatches(cur, cb)
-		local g = grid(24, 24, 7)
-		for i, c in ipairs(PL.COLORS) do
-			local b = U.Text({ Class = "TextButton", Parent = g, Text = "", BackgroundColor3 = c[2], BackgroundTransparency = 0, LayoutOrder = i })
-			b:SetAttribute("WsprFixed", true)
-			U.Corner(UDim.new(1, 0)).Parent = b
-			U.Stroke(i == cur and 0 or 0.8, T.White, i == cur and 3 or 1).Parent = b
-			b.MouseButton1Click:Connect(function() U.Safe("colour", cb, i) end)
-		end
+		local d = math.floor((W - 7 * 9) / 8)
+		local f = U.Frame({ Parent = sc, Name = "Colours", Size = UDim2.new(1, 0, 0, d + 12), LayoutOrder = nxt() })
+		U.New("UIListLayout", { Parent = f, FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 9), VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder })
+		PL.Gems(f, cur, cb, d)
 	end
 	-- whose it is (a team), and the colour of what's nobody's
 	local function colour()
 		local team = PL.Team(plan)
 		local own = it and (it.O or 0) or st.Owner
 		if team then
-			head(it and "Whose is it" or "Drawing for")
+			lab(it and "Whose is it" or "Drawing for")
 			local g = grid((W - 8) / 2, 28, 8)
 			for i = 0, #plan.Players do
 				local b = pick(g, i == 0 and "Everyone" or plan.Players[i].N, own == i, i, function()
@@ -16604,24 +17397,24 @@ function PL.Side()
 					end
 					st.Owner = i
 					PL.Marks = true
-					PL.Side()
+					PL.Side(true)
 				end)
 				PL.Chip(b, b.Text, (W - 8) / 2, i > 0 and plan.Players[i].C or nil)
 			end
 		end
 		if own == 0 or not team then
-			head("Colour")
+			lab("Colour")
 			swatches(it and it.C or st.C, function(i)
 				PL.EndEdit()
 				st.C = i
 				if it then it.C = i PL.All = true PL.Commit() end
 				PL.Marks = true
-				PL.Side()
+				PL.Side(true)
 			end)
 		end
 	end
 	local function fill()
-		head("Fill")
+		lab("How strong")
 		U.Segmented(sc, PL.FILLS, PL.FILLS[(it and it.F or st.F) + 1], function(v)
 			PL.EndEdit()
 			local f = table.find(PL.FILLS, v) - 1
@@ -16630,7 +17423,7 @@ function PL.Side()
 		end, W, nxt())
 	end
 	local function size(kind)
-		head(kind == "arrow" and "Thickness" or "Size")
+		lab((kind == "arrow" or kind == "pen") and "Thickness" or "Size")
 		local now = function() return it and it.S or st.S[kind] end
 		local row = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = nxt() })
 		U.List(Enum.FillDirection.Horizontal, 8, nil, Enum.VerticalAlignment.Center).Parent = row
@@ -16662,56 +17455,77 @@ function PL.Side()
 	end
 
 	if tool == "tower" then
-		head("Placing")
-		note(st.Tower and (st.Tower .. ". Click the map to place it. Hold Shift to place more than one.") or "Pick a tower below, then click the map.")
-		size("tower")
-		colour()
-		head("Towers")
+		top("Towers", st.Tower and (st.Tower .. ": click the map to place it. Hold Shift to place more of them.") or "Pick one, then click where it goes.")
 		local find = U.Field(sc, "Search towers", W, nxt())
 		local g = grid((W - 16) / 3, 78, 8)
+		local used = {}
+		for _, x in ipairs(plan.Items) do if x.K == "tower" then used[AR.Key(x.N)] = (used[AR.Key(x.N)] or 0) + 1 end end
 		PL.TowerGrid(g, st.Tower, function(name)
 			st.Tower = name
 			PL.Marks = true
-			local at = sc.CanvasPosition
-			PL.Side()
-			sc.CanvasPosition = at
-		end)
+			PL.Side(true)
+		end, used)
 		find:GetPropertyChangedSignal("Text"):Connect(function()
 			local q = App.Maps.Norm(find.Text)
 			for _, b in ipairs(g:GetChildren()) do if b:IsA("GuiObject") then b.Visible = q == "" or string.find(App.Maps.Norm(b.Name), q, 1, true) ~= nil end end
 		end)
+		size("tower")
+		colour()
 	elseif tool == "icon" then
-		head("Icon")
-		note("$ for money towers, ⚡ for boosts, numbers for the order. Pick one, then click the map. Hold Shift to place more than one.")
+		top("Icons", "$ for money towers, ⚡ for boosts, numbers for the order. Pick one, then click the map. Hold Shift to place more of them.")
 		local g = grid((W - 32) / 5, 36, 8)
 		for i, name in ipairs(PL.ICONS) do
-			pick(g, name, st.Icon == name, i, function() st.Icon = name PL.Marks = true PL.Side() end).TextSize = 17
+			pick(g, name, st.Icon == name, i, function() st.Icon = name PL.Marks = true PL.Side(true) end).TextSize = 17
 		end
 		size("icon")
 		colour()
-	elseif tool ~= "select" then
+	elseif tool == "erase" then
+		top("Erase", "Click something on the map to take it off. Undo brings it back.")
+	elseif PL.AREAS[tool] then
+		top("Area", "Shows where something should happen.")
+		lab("Shape")
+		local g = grid((W - 18) / 4, 54, 6)
+		for i, a in ipairs({ { "box", "Box" }, { "circle", "Circle" }, { "shape", "Shape" }, { "points", "Points" } }) do
+			local on = tool == a[1]
+			local b = U.Button(g, a[2], on and "primary" or nil, function() PL.SetTool(a[1]) end, (W - 18) / 4, i)
+			local say = U.Faces[b].Say
+			say.TextSize, say.TextYAlignment = 11, Enum.TextYAlignment.Bottom
+			U.New("UIPadding", { Parent = say, PaddingBottom = UDim.new(0, 5) })
+			local _, tint = PL.ToolSign(say.Parent, a[1], 26, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 5), ZIndex = 3 })
+			tint(on and T.White or T.Sub)
+		end
 		colour()
-		if tool == "arrow" or tool == "text" then size(tool) else fill() end
+		fill()
+	elseif tool ~= "select" then
+		top(tool == "arrow" and "Arrow" or tool == "pen" and "Pen" or "Text", tool == "arrow" and "Shows a way: where they come from, or where something goes." or tool == "pen" and "Draw freely with the mouse button down." or "Click where it goes, then type it here.")
+		size(tool)
+		colour()
 	elseif it then
-		head(it.K == "tower" and it.N or ({ box = "Box", circle = "Circle", shape = "Shape", arrow = "Arrow", text = "Text", icon = "Icon" })[it.K])
+		if it.K == "tower" then PL.TowerPage(sc, it, nxt, lab, W)
+		else top(PL.Named(it), ({ box = "Shows where something should happen.", circle = "Shows where something should happen.", shape = "Shows where something should happen.", arrow = "Shows a way.", pen = "Drawn by hand.", text = "Words on the map.", icon = "A sign on the map." })[it.K]) end
+		lab(it.K == "text" and "What it says" or "Written on it")
 		if it.K == "text" then
 			PL.LabelBox = field(it.L, "What it says", 60, function(v) it.L = v ~= "" and v or " " PL.One = true end)
 		else
-			PL.LabelBox = field(it.L, it.K == "tower" and "Label, like 2-5 or wave 10" or "Label (optional)", 60, function(v) it.L = v ~= "" and v or nil PL.One = true end)
+			PL.LabelBox = field(it.L, it.K == "tower" and "Label, like wave 10" or "Label (optional)", 60, function(v) it.L = v ~= "" and v or nil PL.One = true end)
 		end
+		if it.F then fill() end
 		if it.S then size(it.K) end
 		colour()
-		if it.F then fill() end
-		head("Arrange")
+		lab("Arrange")
 		local g = grid((W - 8) / 2, 30, 8)
-		U.Button(g, "Duplicate", nil, PL.Duplicate, nil, 1)
-		U.Button(g, "Delete", "danger", PL.Remove, nil, 2)
-		U.Button(g, "Bring to front", nil, function() PL.Layer(true) end, nil, 3)
-		U.Button(g, "Send to back", nil, function() PL.Layer(false) end, nil, 4)
+		if it.K == "tower" then
+			U.Button(g, "Place it earlier", nil, function() PL.Order(-1) end, nil, 1)
+			U.Button(g, "Place it later", nil, function() PL.Order(1) end, nil, 2)
+		else
+			U.Button(g, "Bring to front", nil, function() PL.Layer(true) end, nil, 1)
+			U.Button(g, "Send to back", nil, function() PL.Layer(false) end, nil, 2)
+		end
+		U.Button(g, "Duplicate", nil, PL.Duplicate, nil, 3)
+		U.Button(g, "Delete", "danger", PL.Remove, nil, 4)
 	else
-		head("Map")
-		note(plan.Map .. (PL.HasPic(plan.Map) and "" or ". There's no picture of it yet, so you plan on a grid."))
-		head("Who plays")
+		top("Your plan", plan.Map .. (PL.HasPic(plan.Map) and "" or ". There's no picture of it yet, so you plan on a grid.") .. (PL.HasPic(plan.Map) and ". Pick a tool on the left, or click something on the map." or ""))
+		lab("Who plays")
 		local MODES = { "Solo", "2", "3", "4" }
 		U.Segmented(sc, MODES, PL.Team(plan) and tostring(#plan.Players) or "Solo", function(v)
 			PL.EndEdit()
@@ -16719,10 +17533,10 @@ function PL.Side()
 			PL.FixOwner()
 			PL.All = true
 			PL.Commit()
-			PL.Side()
+			PL.Side(true)
 		end, W, nxt())
 		if PL.Team(plan) then
-			head("Players")
+			lab("Players")
 			note("Give everyone a name and a colour. What you draw for a player gets their colour.")
 			for i, p in ipairs(plan.Players) do
 				field(p.N, "Player " .. i, 24, function(v) p.N = string.find(v, "%S") and v or ("Player " .. i) end)
@@ -16732,25 +17546,30 @@ function PL.Side()
 					for _, list in ipairs({ plan.Items, plan.World or {} }) do for _, x in ipairs(list) do if x.O == i then x.C = c end end end
 					PL.All = true
 					PL.Commit()
-					PL.Side()
+					PL.Side(true)
 				end)
 			end
-			head("Show")
-			note("One player's part alone, or all of it. The picture view shows the same.")
+			lab("Show")
+			note("One player's part alone, or all of it. The picture shows the same.")
 			local g = grid((W - 8) / 2, 28, 8)
 			for i = 0, #plan.Players do
 				local b = pick(g, i == 0 and "The whole plan" or plan.Players[i].N, (PL.Only or 0) == i, i, function()
 					PL.EndEdit()
 					PL.Only = i > 0 and i or nil
 					PL.All = true
-					PL.Side()
+					PL.Side(true)
 				end)
 				PL.Chip(b, b.Text, (W - 8) / 2)
 			end
 		else
 			note("Pick 2, 3 or 4 to plan for a team: everyone gets a colour.")
 		end
-		head("This plan")
+		local row = U.Frame({ Parent = sc, Name = "Numbers", Size = UDim2.new(1, 0, 0, 34), LayoutOrder = nxt() })
+		U.Text({ Parent = row, Text = "Number the towers, with a line from one to the next", Font = T.Font, TextSize = 12, TextWrapped = true, Size = UDim2.new(1, -60, 1, 0) })
+		local _, sw = U.Switch(row, Cfg.PlanNumbers ~= false, function(v) Cfg.PlanNumbers = v Store.Save() PL.All = true end)
+		sw.AnchorPoint, sw.Position = Vector2.new(1, 0.5), UDim2.new(1, -4, 0.5, 0)
+		if PL.ListH == 0 then PL.ListInto(sc, nxt()) end
+		lab("This plan")
 		local g = grid((W - 8) / 2, 30, 8)
 		U.Button(g, "Copy the plan", nil, function()
 			PL.EndEdit()
@@ -16772,9 +17591,11 @@ function PL.Side()
 			PL.Commit()
 			App.Flash("Cleared. Undo brings it back.", T.Sub)
 		end, nil, 2)
-		head("Keys")
-		note("1 to 9   tools\nShift + click   place more than one\nCtrl Z / Ctrl Y   undo / redo\nCtrl D   duplicate\nDelete   delete\nArrows   nudge (Shift: further)\nWheel   zoom\nSpace + drag   move the map")
+		lab("Keys")
+		note("1 to 8   tools\nShift + click   place more than one\nCtrl Z / Ctrl Y   undo / redo\nCtrl D   duplicate\nDelete   delete\nArrows   nudge (Shift: further)\nWheel   zoom\nSpace + drag   move the map")
 	end
+	PL.ListRefresh()
+	sc.CanvasPosition = stay
 end
 
 -- ---------- the picture view: just the finished plan, to take a screenshot of ----------
@@ -16820,8 +17641,9 @@ function PL.Picture(plan, textOnly)
 	local body = math.max(bh, fit and fit.H + 6 or 0)
 	local cw = math.max(bw + 24 + (fit and fit.Total or 0), 420)
 	local card = U.Frame({ Parent = bg, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 64), Size = UDim2.fromOffset(cw, body + 50 + foot), BackgroundColor3 = rgb(18, 19, 26) })
-	U.Corner(14).Parent = card
-	U.Stroke(0.88).Parent = card
+	U.Corner(4).Parent = card
+	U.Stroke(0.35, T.AccentHi, 1.5).Parent = card
+	for i = 0, 3 do PL.Star(card, 0, 0, 30, 45, 6).Position = UDim2.fromScale(i % 2, i > 1 and 1 or 0) end
 	local sub = App.Maps.Display(plan.Map) .. "  ·  " .. PL.ModeText(plan) .. (only and ("  ·  " .. plan.Players[only].N .. "'s part") or "")
 	local sw = U.TextWidth(sub, 13, T.Font) + 6
 	local size = 19
@@ -16861,9 +17683,81 @@ end
 
 -- ---------- opening and closing ----------
 -- the hint grows with its text, so it's never cut off
-function PL.FitHint()
-	local w = PL.HintF.AbsoluteSize.X
-	PL.HintF.Size = UDim2.new(1, -PL.RAIL - PL.PANEL, 0, math.max(34, U.TextHeight(PL.Hint.Text, 12, T.Regular, math.max(200, w > 0 and w - 32 or 600)) + 18))
+function PL.FitHint() PL.Arrange() end
+-- where everything is in the window, for its size now
+function PL.Arrange()
+	if not (PL.Full and PL.BarF) then return end
+	local s = PL.Full.AbsoluteSize
+	if s.X < 50 or s.Y < 50 then return end
+	local big = s.X >= 1000 and s.Y >= 600
+	local M = big and 12 or 6
+	local top, th = PL.Y0 + (big and 6 or 2), big and PL.TOP or 42
+	local y, wide = top + th + M, s.X - M * 2
+	local panel = big and math.clamp(int(s.X * 0.165), 292, 324) or 254
+	local keys = PL.KeysW and s.X >= 1100
+	local room = wide - 46 - (keys and PL.KeysW + 16 or 0)
+	local hh = math.max(big and 34 or 26, U.TextHeight(PL.Hint.Text, 12, T.Font, room) + (big and 18 or 10))
+	local body = s.Y - y - hh - M * 2
+	local two = body < 452
+	PL.BarY = y
+	PL.RAIL = two and 88 or 72
+	local sx = M * 2 + PL.RAIL
+	local sw = s.X - sx - panel - M * 2
+	local function put(f, x, y1, w, h) f.Position, f.Size = UDim2.fromOffset(x, y1), UDim2.fromOffset(math.max(0, w), math.max(0, h)) end
+	put(PL.BarF, M, top, wide, th)
+	put(PL.RailF, M, y, PL.RAIL, body)
+	put(PL.Stage, sx, y, sw, body)
+	put(PL.EdgeF, sx, y, sw, body)
+	put(PL.PanelF, s.X - M - panel, y, panel, body)
+	put(PL.HintF, M, s.Y - M - hh, wide, hh)
+	put(PL.Hint, 34, 0, room, hh)
+	if PL.KeysF then PL.KeysF.Visible = keys and true or false end
+	-- nothing on the map hangs over its edge: turned pieces aren't cut off by Roblox, so the room round it lies on top
+	put(PL.Masks[1], 0, 0, s.X, y)
+	put(PL.Masks[2], 0, y + body, s.X, s.Y - y - body)
+	put(PL.Masks[3], 0, y, sx, body)
+	put(PL.Masks[4], sx + sw, y, s.X - sx - sw, body)
+	-- what's on the plan has its own place at the panel's bottom, when there's room
+	local list = body >= 700 and int(body * 0.32) or 0
+	put(PL.SideS, 0, 6, panel, body - 12 - list)
+	PL.ListS.Visible, PL.ListLine.Visible = list > 0, list > 0
+	put(PL.ListS, 0, body - list + 8, panel, list - 16)
+	PL.ListLine.Position = UDim2.fromOffset(16, body - list)
+	PL.FitRail(two, body)
+	PL.PANEL, PL.ListH = panel, list
+	if list > 0 and not (PL.RowsF and PL.RowsF.Parent and PL.RowsF.Parent == PL.ListS) then
+		for _, c in ipairs(PL.ListS:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+		PL.ListInto(PL.ListS, 1)
+		PL.ListRefresh()
+	end
+	-- what's in the panel was made for another width
+	if PL.SideFor and PL.SideFor ~= panel .. "|" .. list then PL.Side(true) end
+end
+-- the tools: one under the other, or two beside each other where the screen is low
+function PL.FitRail(two, h)
+	local n = #PL.RAILS
+	if two then
+		local ch = math.min(38, math.floor((h - 12) / (math.ceil(n / 2) + 1)))
+		for i, name in ipairs(PL.RAILS) do
+			local b = PL.ToolB[name]
+			b.Put(6 + (i - 1) % 2 * 39, 6 + math.floor((i - 1) / 2) * ch, 37, ch - 3, false)
+		end
+		local y = 6 + math.ceil(n / 2) * ch
+		PL.RailLine.Position = UDim2.fromOffset(12, y)
+		PL.UndoB.Position, PL.RedoB.Position = UDim2.fromOffset(8, y + 4), UDim2.fromOffset(47, y + 4)
+		PL.UndoB.Size, PL.RedoB.Size = UDim2.fromOffset(33, math.min(30, ch - 5)), UDim2.fromOffset(33, math.min(30, ch - 5))
+	else
+		local ch = math.min(60, math.floor((h - 96) / n))
+		for i, name in ipairs(PL.RAILS) do PL.ToolB[name].Put(6, 8 + (i - 1) * ch, PL.RAIL - 12, ch - 5, ch >= 46) end
+		PL.RailLine.Position = UDim2.fromOffset(12, h - 84)
+		PL.UndoB.Position, PL.RedoB.Position = UDim2.fromOffset(17, h - 76), UDim2.fromOffset(17, h - 40)
+		PL.UndoB.Size, PL.RedoB.Size = UDim2.fromOffset(38, 30), UDim2.fromOffset(38, 30)
+	end
+	PL.SlideLit(false)
+end
+function PL.SlideLit(animate)
+	local b, f = PL.ToolB and PL.ToolB[PL.Rail1(PL.Tool or "select")], PL.LitF
+	if b and f and b.W then PL.Glide(f, { b.X, b.Y, b.W, b.H }, animate) end
 end
 function PL.ToolIcon(kind, parent)
 	local box = U.Frame({ Parent = parent, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 7), Size = UDim2.fromOffset(20, 20) })
@@ -16878,14 +17772,59 @@ function PL.ToolIcon(kind, parent)
 	local round = UDim.new(1, 0)
 	if kind == "select" then part(4, 8, 13, 3, 1, nil, 45) part(3, 2, 9, 3, 1) part(3, 2, 3, 9, 1)
 	elseif kind == "tower" then part(3, 11, 14, 7, 2) part(7, 2, 6, 6, round)
-	elseif kind == "box" then part(2, 3, 16, 13, 3, 2)
+	elseif kind == "box" or kind == "area" then part(2, 3, 16, 13, 3, 2)
 	elseif kind == "circle" then part(3, 3, 14, 14, round, 2)
 	elseif kind == "shape" then part(1, 9, 14, 2, 1, nil, -60) part(6, 9, 13, 2, 1, nil, 60) part(3, 15, 15, 2, 1)
 	elseif kind == "points" then part(2, 2, 5, 5, round) part(13, 4, 5, 5, round) part(4, 13, 5, 5, round) part(14, 14, 4, 4, round) part(9, 9, 3, 3, round)
 	elseif kind == "arrow" then part(1, 9, 17, 2, 1, nil, -45) part(9, 3, 8, 2, 1) part(15, 3, 2, 8, 1)
+	elseif kind == "pen" then part(4, 7, 15, 4, 1, nil, -45) part(2, 15, 4, 3, 1)
+	elseif kind == "erase" then part(3, 4, 14, 2, 1) part(7, 1.5, 6, 2, 1) part(5, 8, 10, 10, 2, 2)
 	elseif kind == "text" then part(3, 3, 14, 3, 1) part(8.5, 3, 3, 14, 1)
 	else part(2, 2, 16, 16, 4, 2) part(9, 5, 2, 7, 1) part(9, 13.5, 2, 2, 1) end
 	return function(c) for _, p in ipairs(parts) do if p[2] then p[2].Color = c else p[1].BackgroundColor3 = c end end end
+end
+-- a tool's sign: from the pictures, or put together from plain frames while there are none. Returns it and a function for its colour
+PL.SIGN = { select = "i_select", area = "i_area", tower = "i_towers", arrow = "i_arrow", pen = "i_pen", text = "i_text", icon = "i_icon", erase = "i_trash", box = "shape_box", circle = "shape_circle", shape = "shape_free", points = "i_crowd" }
+function PL.ToolSign(parent, kind, size, props)
+	props.Parent, props.Size, props.Name = parent, UDim2.fromOffset(size, size), "Sign"
+	local f, color = U.Frame(props), T.Sub
+	local old = U.Frame({ Parent = f, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(20, 34) })
+	local set = PL.ToolIcon(kind, old)
+	App.Art.Need(function()
+		if not f.Parent then return end
+		old:Destroy()
+		local o = U.Pic(f, PL.SIGN[kind], { ImageColor3 = color })
+		set = function(c) U.Look(o, { ImageColor3 = c }, true) end
+	end, App.Art.Of(PL.SIGN[kind]))
+	return f, function(c) color = c set(c) end
+end
+-- the plan's towers become a strategy: placed in the order of their numbers, with the levels and targeting you set
+function PL.ToStrategy(b)
+	PL.EndEdit()
+	local plan, SM = PL.Plan, App.Maker
+	if #SM.PlanTowers(plan) == 0 then App.Flash("Put some towers on the plan first", T.Warn) return end
+	local function go(who)
+		PL.Return = nil
+		PL.Close(true)
+		PL.Sig = nil
+		if App.PageUpdate.Strategy then App.Go("Strategy") end   -- where it is afterwards
+		SM.Begin(plan, who, true)
+	end
+	if not PL.Team(plan) then go() return end
+	local items = { { Text = "The whole team's towers", Do = function() go() end } }
+	for j, p in ipairs(plan.Players) do table.insert(items, { Text = p.N .. "'s part", Do = function() go(j) end }) end
+	App.Menu(b, items)
+end
+-- when the window opens a line of light goes over the map and uncovers it
+function PL.Uncover()
+	if Cfg.Motion == false then return end
+	local f = U.Frame({ Parent = PL.Stage, Name = "Cover", AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromScale(1, 1), BackgroundColor3 = T.Ink, BackgroundTransparency = 0, ZIndex = 11 })
+	local line = U.Frame({ Parent = f, AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.new(0, 2, 1, 0), BackgroundColor3 = T.AccentHi, BackgroundTransparency = 0, ZIndex = 2 })
+	local tail = U.Frame({ Parent = f, AnchorPoint = Vector2.new(1, 0), Size = UDim2.new(0, 130, 1, 0), BackgroundColor3 = T.Accent, BackgroundTransparency = 0 })
+	U.New("UIGradient", { Parent = tail, Transparency = NumberSequence.new(1, 0.55) })
+	U.Tween(f, 0.75, { Size = UDim2.fromScale(0, 1) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
+	U.Tween(line, 0.75, { BackgroundTransparency = 0.4 })
+	task.delay(0.78, function() pcall(function() f:Destroy() end) end)
 end
 function PL.Open(plan)
 	if PL.Gui then PL.Close(true) end
@@ -16894,6 +17833,8 @@ function PL.Open(plan)
 	U.TipHide(true)
 	PL.Plan, PL.Sel, PL.Undo, PL.Redo, PL.Drag, PL.Points, PL.Only, PL.Parts = plan, nil, {}, {}, nil, nil, nil, {}
 	PL.View, PL.PX, PL.Ghost, PL.StageW = { Z = 1, X = 0, Y = 0 }, nil, nil, nil
+	PL.Kept, PL.Links, PL.LinkF, PL.Waves, PL.Nums, PL.New1, PL.HoverIt, PL.HoverMap, PL.FullW, PL.RowsF, PL.ListRows = {}, {}, nil, {}, {}, nil, nil, nil, nil, nil, {}
+	PL.RunI, PL.RunD, PL.AnimAt, PL.ListH, PL.SideFor, PL.Tool = 1, 0, nil, 0, nil, "select"
 	PL.Last = PL.Snap()
 	PL.FixOwner()
 	local gui = U.New("ScreenGui", { Name = "WsprPlan", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 63 })
@@ -16904,69 +17845,137 @@ function PL.Open(plan)
 	-- the game's own buttons sit in the top corner, so the bar starts below them
 	local inset = 0
 	pcall(function() inset = S.GuiService:GetGuiInset().Y end)
-	local y0 = math.clamp(inset, 0, 60)
-	PL.BarY = y0 + PL.TOP
-	-- the map's area. What's drawn there goes first; the bars around it are on top, so nothing hangs over them
-	PL.Stage = U.Frame({ Parent = full, Position = UDim2.fromOffset(PL.RAIL, y0 + PL.TOP), Size = UDim2.new(1, -PL.RAIL - PL.PANEL, 1, -y0 - PL.TOP - 34), ClipsDescendants = true, ZIndex = 1 })
+	PL.Y0 = math.clamp(inset, 0, 60)
+	local cam = workspace.CurrentCamera
+	local vw = cam and cam.ViewportSize.X or 1280
+	-- the map's area. What's drawn there goes first; the room around it lies on top, so nothing hangs over it
+	PL.Stage = U.Frame({ Parent = full, Name = "Stage", Position = UDim2.fromOffset(PL.RAIL, 60), Size = UDim2.new(1, -PL.RAIL - PL.PANEL, 1, -120), ClipsDescendants = true, ZIndex = 1 })
 	PL.BoardF, PL.LayerF = PL.MakeBoard(PL.Stage, plan, 0.3, {})
-	PL.OverF = U.Frame({ Parent = PL.BoardF, Size = UDim2.fromScale(1, 1), ZIndex = 4 })
+	PL.OverF = U.Frame({ Parent = PL.BoardF, Name = "Over", Size = UDim2.fromScale(1, 1), ZIndex = 4 })
+	PL.FxF = U.Frame({ Parent = PL.BoardF, Name = "Fx", Size = UDim2.fromScale(1, 1), ZIndex = 5 })
+	PL.Runner = U.Pic(PL.FxF, "star", { Name = "Runner", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(22, 22), ImageColor3 = T.White, Visible = false })
 	local catch = U.Text({ Class = "TextButton", Parent = PL.Stage, Text = "", Size = UDim2.fromScale(1, 1), ZIndex = 10 })
-	U.Frame({ Parent = full, BackgroundColor3 = T.Side, Size = UDim2.new(1, 0, 0, y0 + PL.TOP), ZIndex = 5, Active = true })
-	local bar = U.Frame({ Parent = full, Position = UDim2.fromOffset(0, y0), Size = UDim2.new(1, 0, 0, PL.TOP), ZIndex = 6 })
-	U.Line(bar, false, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1) })
+	PL.Masks = {}
+	for i = 1, 4 do PL.Masks[i] = U.Frame({ Parent = full, Name = "Room", BackgroundColor3 = T.Ink, BackgroundTransparency = 0, ZIndex = 2 }) end
+	-- the map's frame: a line of light, and at every corner a star with two blades
+	PL.EdgeF = U.Frame({ Parent = full, Name = "Edge", ZIndex = 3 })
+	U.Stroke(0.35, T.AccentHi, 1.5).Parent = PL.EdgeF
+	for i = 0, 3 do
+		local sx, sy = i % 2, i > 1 and 1 or 0
+		local at, an = UDim2.fromScale(sx, sy), Vector2.new(sx, sy)
+		for j = 1, 2 do
+			local b = U.Frame({ Parent = PL.EdgeF, AnchorPoint = an, Position = at, Size = j == 1 and UDim2.fromOffset(86, 4) or UDim2.fromOffset(4, 86), BackgroundColor3 = PL.STEEL, BackgroundTransparency = 0 })
+			U.New("UIGradient", { Parent = b, Rotation = j == 1 and 0 or 90, Transparency = (j == 1 and sx or sy) == 0 and NumberSequence.new(0, 1) or NumberSequence.new(1, 0) })
+		end
+		PL.Star(PL.EdgeF, 0, 0, vw >= 1000 and 34 or 24, 45, 2).Position = at
+	end
+
+	-- the bar at the top
+	local bar = U.Float({ Parent = full, Name = "Bar", Active = true, ZIndex = 5 }, 12, 0.02)
+	PL.BarF = bar
+	local tight, roomy = vw < 1000, vw >= 1240
 	local function side(x)
-		local f = U.Frame({ Parent = bar, AnchorPoint = Vector2.new(x, 0), Position = UDim2.new(x, x == 0 and 14 or -14, 0, 0), Size = UDim2.new(0.6, 0, 1, 0) })
+		local f = U.Frame({ Parent = bar, AnchorPoint = Vector2.new(x, 0), Position = UDim2.new(x, x == 0 and 12 or -12, 0, 0), Size = UDim2.new(0.6, 0, 1, 0), ZIndex = 2 })
 		U.List(Enum.FillDirection.Horizontal, 8, x == 0 and Enum.HorizontalAlignment.Left or Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = f
 		return f
 	end
 	local L, R = side(0), side(1)
-	U.Button(L, "Done", "primary", function() PL.Close() end, 70, 1)
-	local name = U.Field(L, "Name of the plan", 200, 2)
-	name.Text = plan.Name
+	U.Logo(L, tight and 28 or 34, { LayoutOrder = 1 })
+	-- the plan's name: just words, until you click them
+	local name = U.Field(L, "Name of the plan", 120, 2)
+	name.Text, name.Font, name.TextSize, name.BackgroundTransparency = plan.Name, T.Bold, tight and 14 or 17, 1
+	local function fitName()
+		local room = tight and 130 or roomy and 260 or 180
+		local w, z = U.TextWidth(name.Text ~= "" and name.Text or name.PlaceholderText, tight and 14 or 17, T.Bold) + 26, tight and 14 or 17
+		while w > room and z > 9 do z -= 1 w = U.TextWidth(name.Text, z, T.Bold) + 26 end
+		name.TextSize, name.Size = z, UDim2.fromOffset(math.clamp(w, 70, room), 30)
+	end
+	fitName()
+	name:GetPropertyChangedSignal("Text"):Connect(fitName)
 	name.FocusLost:Connect(function()
 		local v = plain(name.Text, 40)
 		if v and string.find(v, "%S") and v ~= plan.Name then plan.Name = PL.FreeName(v) PL.Touch(plan) PL.PaintTop() end
 		name.Text = plan.Name
 	end)
-	PL.UndoB = U.Button(L, "Undo", "ghost", function() PL.Back(PL.Undo, PL.Redo) end, 56, 3)
-	PL.RedoB = U.Button(L, "Redo", "ghost", function() PL.Back(PL.Redo, PL.Undo) end, 56, 4)
-	PL.SavedL = U.Text({ Parent = L, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(64, 30), LayoutOrder = 5 })
-	U.Button(R, "–", nil, function() PL.Zoom(1 / 1.3) end, 32, 1)
-	PL.ZoomL = U.Text({ Parent = R, Text = "100%", Font = T.Mono, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(46, 30), LayoutOrder = 2 })
-	U.Button(R, "+", nil, function() PL.Zoom(1.3) end, 32, 3)
-	U.Button(R, "Fit", "ghost", function() PL.View = { Z = 1, X = 0, Y = 0 } PL.All = true end, 40, 4)
-	U.Button(R, "Write", nil, function() PL.OpenWrite() end, 60, 5)
-	U.Button(R, "Picture view", nil, function() PL.Picture(PL.Plan) end, 104, 6)
-	U.Button(R, "Share code", nil, function() PL.EndEdit() PL.Share(PL.Plan) end, 98, 7)
-	-- tools
-	local rail = U.Frame({ Parent = full, BackgroundColor3 = T.Side, Position = UDim2.fromOffset(0, y0 + PL.TOP), Size = UDim2.new(0, PL.RAIL, 1, -y0 - PL.TOP), ZIndex = 5, Active = true })
-	U.Pad(8, 7, 8, 7).Parent = rail
-	U.List(Enum.FillDirection.Vertical, 4).Parent = rail
-	PL.ToolB = {}
-	for i, t in ipairs(PL.TOOLS) do
-		local b = U.Text({ Class = "TextButton", Parent = rail, Text = "", BackgroundColor3 = T.Accent, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 50), LayoutOrder = i })
-		U.Corner(8).Parent = b
-		local paintIcon = PL.ToolIcon(t[1], b)
-		local l = U.Text({ Parent = b, Text = t[2], Font = T.Font, TextSize = 11, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 31), Size = UDim2.new(1, 0, 0, 14) })
-		U.Text({ Parent = b, Text = tostring(i), Font = T.Mono, TextSize = 9, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.new(1, -16, 0, 3), Size = UDim2.fromOffset(12, 10) })
-		local on, hover = false, false
-		local function paint()
-			b.BackgroundTransparency = on and 0.7 or (hover and 0.88 or 1)
-			l.TextColor3 = (on or hover) and T.Text or T.Sub
-			paintIcon(on and T.AccentHi or (hover and T.Text or T.Sub))
-		end
-		PL.ToolB[t[1]] = { Btn = b, Paint = function(v) on = v paint() end }
-		b.MouseEnter:Connect(function() hover = true paint() end)
-		b.MouseLeave:Connect(function() hover = false paint() end)
-		b.MouseButton1Click:Connect(function() PL.SetTool(t[1]) end)
+	U.Hint(name, "Click the name to change it")
+	PL.ModeL = U.Tag(U.Text({ Parent = L, Name = "Mode", Text = string.upper(PL.ModeText(plan)), Font = T.Bold, TextSize = 10, TextColor3 = T.AccentHi, Size = UDim2.fromOffset(0, 20), LayoutOrder = 3 }), 8)
+	if roomy then
+		local map = App.Maps.Display(plan.Map)
+		U.Text({ Parent = L, Text = map, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(math.min(170, math.ceil(U.TextWidth(map, 12, T.Regular)) + 4), 30), LayoutOrder = 4 })
 	end
+	local saved = U.Frame({ Parent = L, Name = "Saved", Size = UDim2.fromOffset(76, 30), LayoutOrder = 5 })
+	PL.SavedD = U.Frame({ Parent = saved, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0), Size = UDim2.fromOffset(7, 7), BackgroundColor3 = T.Good, BackgroundTransparency = 0 })
+	U.Corner(UDim.new(1, 0)).Parent = PL.SavedD
+	U.Gem(PL.SavedD, 1.7)
+	PL.SavedL = U.Text({ Parent = saved, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(20, 0), Size = UDim2.new(1, -20, 1, 0) })
+	-- how big the map is
+	local zoom = U.Frame({ Parent = R, Name = "Zoom", Size = UDim2.fromOffset(tight and 104 or 146, 30), LayoutOrder = 1 })
+	local _, zb = U.Skin(zoom, "cut", 7)
+	local _, ze = U.Skin(zoom, "line", 7, { Name = "Line", ZIndex = 1 })
+	zb(T.Ink, 0.35)
+	ze(T.Sub, 0.72)
+	local zr = U.Frame({ Parent = zoom, Size = UDim2.fromScale(1, 1), ZIndex = 2 })
+	U.List(Enum.FillDirection.Horizontal, 0, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center).Parent = zr
+	local function quiet(b) b.Size = UDim2.fromOffset(b.Size.X.Offset, 26) return b end
+	quiet(U.Button(zr, "–", "ghost", function() PL.Zoom(1 / 1.3) end, 28, 1))
+	PL.ZoomL = U.Text({ Parent = zr, Text = "100%", Font = T.Mono, TextSize = 12, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(44, 30), LayoutOrder = 2 })
+	quiet(U.Button(zr, "+", "ghost", function() PL.Zoom(1.3) end, 28, 3))
+	if not tight then quiet(U.Button(zr, "Fit", "ghost", function() PL.View = { Z = 1, X = 0, Y = 0 } PL.All = true end, 38, 4)) end
+	local small = tight and 32 or nil
+	U.Button(R, "Write", nil, function() PL.OpenWrite() end, small, 5, tight)
+	U.Button(R, "Picture", nil, function() PL.Picture(PL.Plan) end, small, 6, tight)
+	U.Button(R, "Share", nil, function() PL.EndEdit() PL.Share(PL.Plan) end, small, 7, tight)
+	U.Button(R, "Make a strategy", "primary", function(b) PL.ToStrategy(b) end, tight and 142 or 156, 8)
+	U.Hint(U.CornerButton(R, "close", 26, 26, function() PL.Close() end, { Text = "Done", LayoutOrder = 9 }), "Done: your plan is saved")
+
+	-- the tools
+	local rail = U.Float({ Parent = full, Name = "Rail", Active = true, ZIndex = 5 }, 12, 0.02)
+	PL.RailF = rail
+	PL.LitF = PL.NewLit(rail)
+	PL.ToolB = {}
+	for i, kind in ipairs(PL.RAILS) do
+		local label = PL.LABEL[kind]
+		PL.ToolB[kind] = PL.NewTool(rail, kind, label, PL.PickTool)
+		U.Hint(PL.ToolB[kind].Btn, label .. "  ·  key " .. i)
+	end
+	PL.RailLine = U.Frame({ Parent = rail, BackgroundColor3 = T.Sub, BackgroundTransparency = 0.7, Size = UDim2.new(1, -24, 0, 1), ZIndex = 3 })
+	PL.UndoB = U.Button(rail, "Undo", "ghost", function() PL.Back(PL.Undo, PL.Redo) end, 38, 3, true)
+	PL.RedoB = U.Button(rail, "Redo", "ghost", function() PL.Back(PL.Redo, PL.Undo) end, 38, 4, true)
+	PL.UndoB.ZIndex, PL.RedoB.ZIndex = 3, 3
+
 	-- the panel, and the line that says what to do
-	local panel = U.Frame({ Parent = full, BackgroundColor3 = T.Side, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, y0 + PL.TOP), Size = UDim2.new(0, PL.PANEL, 1, -y0 - PL.TOP), ZIndex = 5, Active = true })
-	PL.SideS = U.Scroll(panel)
-	U.Pad(14, 16, 18, 16).Parent = PL.SideS
-	U.List(Enum.FillDirection.Vertical, 9).Parent = PL.SideS
-	PL.HintF = U.Frame({ Parent = full, BackgroundColor3 = T.Side, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, PL.RAIL, 1, 0), Size = UDim2.new(1, -PL.RAIL - PL.PANEL, 0, 34), ZIndex = 5, Active = true })
-	PL.Hint = U.Text({ Parent = PL.HintF, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -32, 1, 0) })
+	local panel = U.Float({ Parent = full, Name = "Panel", Active = true, ZIndex = 5 }, 12, 0.02)
+	PL.PanelF = panel
+	PL.SideS = U.Scroll(panel, { ZIndex = 2 })
+	U.Pad(10, 16, 14, 16).Parent = PL.SideS
+	U.List(Enum.FillDirection.Vertical, 8).Parent = PL.SideS
+	PL.ListS = U.Scroll(panel, { ZIndex = 2, Visible = false })
+	U.Pad(2, 16, 8, 16).Parent = PL.ListS
+	PL.ListLine = U.Frame({ Parent = panel, BackgroundColor3 = T.Sub, BackgroundTransparency = 0.7, Size = UDim2.new(1, -32, 0, 1), ZIndex = 2, Visible = false })
+	PL.Star(PL.ListLine, 0, 0, 18, 0, 2).Position = UDim2.fromScale(0.5, 0.5)
+	PL.HintF = U.Float({ Parent = full, Name = "HintBar", Active = true, ZIndex = 5 }, 9, 0.02, true)
+	U.Pic(PL.HintF, "star", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 18, 0.5, 0), Size = UDim2.fromOffset(20, 20), ImageColor3 = T.AccentHi, ZIndex = 2 })
+	PL.Hint = U.Text({ Parent = PL.HintF, Text = "", Font = T.Font, TextSize = 12, TextColor3 = T.Text, TextWrapped = true, ZIndex = 2 })
+	-- a few keys worth knowing, where there's room
+	PL.KeysF, PL.KeysW = nil, nil
+	if vw >= 1100 then
+		local f = U.Frame({ Parent = PL.HintF, Name = "Keys", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 0), ZIndex = 2 })
+		U.List(Enum.FillDirection.Horizontal, 7, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = f
+		local w = 0
+		for i, k in ipairs({ { "Ctrl Z", "undo" }, { "Del", "erase" }, { "Wheel", "zoom" } }) do
+			local a, b = math.ceil(U.TextWidth(k[1], 10, T.Font)) + 14, math.ceil(U.TextWidth(k[2], 11, T.Regular)) + 8
+			local cap = U.Frame({ Parent = f, Size = UDim2.fromOffset(a, 18), LayoutOrder = i * 2 })
+			local _, c1 = U.Skin(cap, "cut", 4)
+			local _, c2 = U.Skin(cap, "line", 4, { Name = "Line", ZIndex = 1 })
+			c1(T.Raised, 0)
+			c2(T.Sub, 0.6)
+			U.Text({ Parent = cap, Text = k[1], Font = T.Font, TextSize = 10, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 2 })
+			U.Text({ Parent = f, Text = k[2], Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, Size = UDim2.fromOffset(b, 18), LayoutOrder = i * 2 + 1 })
+			w += a + b + 14
+		end
+		f.Size = UDim2.new(0, w, 1, 0)
+		PL.KeysF, PL.KeysW = f, w
+	end
 	gui.Parent = App.Host
 
 	PL.MakeQuick(PL.Stage)
@@ -17007,8 +18016,11 @@ function PL.Open(plan)
 			return PL.Up() and Enum.ContextActionResult.Sink or Enum.ContextActionResult.Pass
 		end, false, 5000, table.unpack(keys))
 	end)
+	-- the look is drawn again once the pictures are there
+	for _, A in ipairs({ App.Art2, App.Art5, App.Art9 }) do if not A.On then App.Art.Need(function() if PL.Gui == gui then PL.All = true for _, o in pairs(PL.Kept) do o.Look = nil end end end, A) end end
 	PL.PaintTop()
 	PL.SetTool("select")
+	PL.Uncover()
 end
 -- again: another plan opens right after
 function PL.Close(again)
@@ -17021,6 +18033,7 @@ function PL.Close(again)
 	if i then table.remove(App.Guis, i) end
 	PL.Gui:Destroy()
 	PL.Gui, PL.Conns, PL.Drag, PL.UndoB, PL.Ghost, PL.WriteF, PL.WriteBox = nil, nil, nil, nil, nil, nil, nil
+	PL.RowsF, PL.ListRows, PL.Kept, PL.Parts, PL.Links, PL.LinkF, PL.Waves, PL.RingS, PL.Masks, PL.BarF = nil, nil, {}, {}, {}, nil, {}, nil, nil, nil
 	Theme.Prune()
 	PL.Flush()
 	if not again then
@@ -17153,6 +18166,7 @@ PL.WRITE_EXAMPLE = "Place 2 Scouts at the first corner\n\nWave 3: Farm in the ba
 function PL.CloseWrite()
 	PL.EndEdit()
 	if PL.WriteF then PL.WriteF:Destroy() PL.WriteF, PL.WriteBox = nil, nil Theme.Prune() end
+	if PL.EdgeF then PL.EdgeF.Visible = true end
 end
 function PL.OpenWrite()
 	if PL.WriteF then return PL.CloseWrite() end
@@ -17160,10 +18174,14 @@ function PL.OpenWrite()
 	local plan = PL.Plan
 	local wf = U.Frame({ Parent = PL.Full, BackgroundColor3 = T.Ink, BackgroundTransparency = 0, Position = UDim2.fromOffset(0, PL.BarY), Size = UDim2.new(1, 0, 1, -PL.BarY), ZIndex = 20, Active = true })
 	PL.WriteF = wf
+	if PL.EdgeF then PL.EdgeF.Visible = false end   -- (its stars stick out above this page)
 	local head = U.Frame({ Parent = wf, Position = UDim2.fromOffset(20, 14), Size = UDim2.new(1, -40, 0, 30) })
-	U.Text({ Parent = head, Text = "Write the strategy", Font = T.Black, TextSize = 17, Size = UDim2.new(1, -260, 1, 0) })
-	local right = U.Frame({ Parent = head, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0, 270, 1, 0) })
+	U.Titled(U.Text({ Parent = head, Text = "Write the strategy", Font = T.Bold, TextSize = 22, Size = UDim2.new(1, -360, 1, 0) }))
+	local right = U.Frame({ Parent = head, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0, 360, 1, 0) })
 	U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+	-- (this page lies over the ones beside the map)
+	U.Button(right, "Undo", "ghost", function() PL.Back(PL.Undo, PL.Redo) end, 34, -2, true)
+	U.Button(right, "Redo", "ghost", function() PL.Back(PL.Redo, PL.Undo) end, 34, -1, true)
 	local full = PL.Full.AbsoluteSize
 	local hint = PL.WRITE_HINT .. (PL.Team(plan) and (" Start a step with a name, like \"" .. plan.Players[1].N .. ":\", to give it to that player.") or "")
 	local hh = U.TextHeight(hint, 12, T.Regular, full.X - 44) + 4
@@ -17250,6 +18268,7 @@ W.TOOLS = {
 	{ "circle", "Circle", "Click the middle of the circle, then click how far it reaches." },
 	{ "shape", "Shape", "Click each corner on the ground. Click the first corner again, or press Enter, to finish. Backspace takes the last corner back." },
 	{ "arrow", "Arrow", "Click where the arrow starts, then what it points at." },
+	{ "pen", "Pen", "Keep the mouse button down and draw on the ground. The pen stays in your hand until you pick something else." },
 	{ "text", "Text", "Click where the text goes, then type it in the box above." },
 	{ "tower", "Tower", "Pick a tower, then click where it goes. Hold Shift while you click to mark more of them. This only marks the spot: nothing is placed." },
 }
@@ -17721,61 +18740,116 @@ function W.Face(list)
 		if best ~= t.At then t.At = best t.A.P = best t.A.New = true W.Stale = true end
 	end
 end
-function W.Label(parent, text, p, col, size)
+-- words at a place in the world, in a small dark tag. col: the words' colour, edge: the thin line's round it
+function W.Label(parent, text, p, col, size, edge)
 	size = size or 14
-	local g, piece = W.Board(parent, p, U.TextWidth(text, size, T.Bold) + 24, size + 14, 1.5)
-	local l = PL.Tag(g, text, 0, 0, size)
-	l.Position = UDim2.fromScale(0.5, 0.5)
+	local h = math.floor(size * 1.45 + 4)
+	local g, piece = W.Board(parent, p, math.ceil(U.TextWidth(text, size, T.Bold)) + math.floor(h * 0.9), h, 1.5)
+	local t, l = PL.Tag(g, text, 0, 0, size, nil, edge)
+	t.Position = UDim2.fromScale(0.5, 0.5)
 	if col then l.TextColor3 = col end
 	return piece
+end
+-- a steel star lying on the ground at a corner or an end. r: how big, in studs
+function W.Star(parent, p, r)
+	if not App.Art.On then return end
+	prim({ K = "dot", P = p, R = r, F = U.Pic(parent, "star", { Name = "Star", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(8, 8), Visible = false, ImageColor3 = PL.STEEL, ZIndex = 4 }) })
 end
 function W.Middle(it)
 	local x, y, z, n = 0, 0, 0, #it.P / 3
 	for i = 1, #it.P, 3 do x, y, z = x + it.P[i], y + it.P[i + 1], z + it.P[i + 2] end
 	return Vector3.new(x / n, y / n, z / n)
 end
+-- with a lot of drawings on the map they're simpler: every piece has to be put in its place again whenever the camera moves
+W.RICH = 40
+function W.Rich() return #(W.Plan and W.Plan.World or {}) <= W.RICH end
 function W.Draw(parent, plan, it, picked)
-	local f = W.Group(it.K, parent, (it.K == "tower" or it.K == "text") and 3 or (it.K == "arrow" and 2 or 1))   -- areas under what stands on them
-	local col, up = PL.ColorOf(plan, it), Vector3.new(0, 0.25, 0)
+	local f = W.Group(it.K, parent, (it.K == "tower" or it.K == "text") and 3 or ((it.K == "arrow" or it.K == "pen") and 2 or 1))   -- areas under what stands on them
+	local col, up, rich = PL.ColorOf(plan, it), Vector3.new(0, 0.25, 0), W.Rich()
 	local edge, a = picked and T.White or col, v3(it.P, 1) + up
+	local hi = edge:Lerp(T.White, 0.45)
 	if it.K == "shape" then
 		W.Fill(f, it.P, col, 0.72)
-		for i = 1, #it.P, 3 do W.Line(f, v3(it.P, i) + up, v3(it.P, i + 3 > #it.P and 1 or i + 3) + up, 0.35, edge, 0.1) end
+		local n = #it.P / 3
+		for i = 1, #it.P, 3 do
+			local p, q = v3(it.P, i) + up, v3(it.P, i + 3 > #it.P and 1 or i + 3) + up
+			if rich and n <= 24 then W.Line(f, p, q, 1.05, col, 0.76, 1) end   -- a soft light along the edge
+			W.Line(f, p, q, 0.35, edge, 0.1)
+			if rich and n <= 12 then W.Star(f, p, 0.85) end
+		end
 		if it.L then
 			local t = { P = {} }
 			for i = 1, #it.P, 3 do table.insert(t.P, (v3(it.P, i) + v3(it.P, i + 3 > #it.P and 1 or i + 3)) / 2) end
-			t.A = W.Label(f, it.L, t.P[1])
+			t.A = W.Label(f, it.L, t.P[1], nil, nil, col)
 			table.insert(W.ToFaces or W.Faces, t)
 		end
 	elseif it.K == "circle" then
 		W.Disc(f, a, it.R, 0, col, 0.72, 0)
 		W.Disc(f, a, it.R + 0.18, math.max(0, it.R - 0.18), edge, 0.1)
-		if it.L then table.insert(W.ToFaces or W.Faces, { M = a, R = it.R, A = W.Label(f, it.L, a) }) end
+		if rich and it.R >= 3 then for i = 0, 3 do W.Star(f, a + Vector3.new(math.cos(i * math.pi / 2) * it.R, 0, math.sin(i * math.pi / 2) * it.R), 0.85) end end
+		if it.L then table.insert(W.ToFaces or W.Faces, { M = a, R = it.R, A = W.Label(f, it.L, a, nil, nil, col) }) end
+	elseif it.K == "pen" then
+		local glow = rich and #it.P <= 120
+		for i = 1, #it.P - 5, 3 do
+			local p, q = v3(it.P, i) + up, v3(it.P, i + 3) + up
+			if glow then W.Line(f, p, q, 1.05, col, 0.76, 1) end
+			W.Line(f, p, q, 0.4, edge, 0.08)
+		end
+		if it.L then W.Label(f, it.L, a, nil, nil, col) end
 	elseif it.K == "arrow" then
 		local b = v3(it.P, 4) + up
 		local d = b - a
-		local ang, len = math.atan2(d.Z, d.X), math.clamp(d.Magnitude * 0.3, 1, 4)
-		W.Line(f, a, b, 0.5, edge, 0.1)
-		for _, t in ipairs({ 2.55, -2.55 }) do W.Line(f, b, b + Vector3.new(math.cos(ang + t) * len, 0, math.sin(ang + t) * len), 0.5, edge, 0.1) end
-		if it.L then W.Label(f, it.L, a) end
+		local long = d.Magnitude
+		if rich and long >= 3 then
+			-- a ribbon with two bright edges, small arrows on it, and a filled head
+			local e = d / long
+			local flat = math.max(0.01, math.sqrt(e.X * e.X + e.Z * e.Z))
+			local side, head = Vector3.new(-e.Z / flat, 0, e.X / flat), math.clamp(long * 0.3, 1.4, 3.6)
+			local neck = b - e * head * 0.8
+			W.Line(f, a, neck, 1.5, PL.DARK, 0.62, 1)
+			W.Line(f, a, neck, 0.95, col, 0.45)
+			for m = -1, 1, 2 do W.Line(f, a + side * (0.47 * m), neck + side * (0.47 * m), 0.14, hi, 0.05, 3) end
+			local room = long - head * 0.8 - 1
+			local n = math.clamp(math.floor(room / 2), 0, 10)
+			for i = 1, n do
+				local c = a + e * (0.7 + (i - 0.5) * room / n)
+				for m = -1, 1, 2 do W.Line(f, c - e * 0.22 + side * (0.27 * m), c + e * 0.22, 0.13, T.White, 0.25, 3) end
+			end
+			local l, r, back = b - e * head + side * (head * 0.52), b - e * head - side * (head * 0.52), b - e * head * 0.74
+			W.Fill(f, put(put(put({}, b - up), l - up), back - up), edge, 0.12)
+			W.Fill(f, put(put(put({}, b - up), back - up), r - up), edge, 0.3)
+			for _, p in ipairs({ { b, l }, { l, back }, { back, r }, { r, b } }) do W.Line(f, p[1], p[2], 0.14, hi, 0, 3) end
+			W.Star(f, a, 0.95)
+		else
+			local ang, len = math.atan2(d.Z, d.X), math.clamp(long * 0.3, 1, 4)
+			W.Line(f, a, b, 0.5, edge, 0.1)
+			for _, t in ipairs({ 2.55, -2.55 }) do W.Line(f, b, b + Vector3.new(math.cos(ang + t) * len, 0, math.sin(ang + t) * len), 0.5, edge, 0.1) end
+		end
+		if it.L then W.Label(f, it.L, a, nil, nil, col) end
 	elseif it.K == "text" then
-		W.Label(f, it.L, a, picked and T.White or col, int(math.clamp(18 * (it.Z or 100) / 100, 8, 72)))
+		W.Label(f, it.L, a, picked and T.White or col, int(math.clamp(18 * (it.Z or 100) / 100, 8, 72)), edge)
 	else
+		-- a tower: a dot on the ground, and over it the picture in its ring
 		W.Disc(f, a, 1.2, 0.9, edge, 0.1)
-		local lw, px = it.L and U.TextWidth(it.L, 12, T.Bold) + 24 or 0, int(46 * (it.Z or 100) / 100)
-		local g = W.Board(f, a, math.max(px + 10, lw), px + (it.L and 50 or 10), 3)
-		local ic = App.TowerIcon(g, it.N, px, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 5) })
-		ic.BackgroundColor3, ic.BackgroundTransparency = PL.DARK, 0.3
-		local st = ic:FindFirstChildOfClass("UIStroke")
-		st.Color, st.Transparency, st.Thickness = edge, 0, 2.5
-		if it.L then PL.Tag(g, it.L, 0, 0, 12, Vector2.new(0.5, 0)).Position = UDim2.new(0.5, 0, 0, px + 12) end
+		local px = int(46 * (it.Z or 100) / 100)
+		local big, half, mid = int(px * 1.62), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)
+		local lw = it.L and math.ceil(U.TextWidth(it.L, 12, T.Bold)) + 20 or 0
+		local g = W.Board(f, a, math.max(big, lw), big + (it.L and 24 or 0), 3)
+		local r = U.Frame({ Parent = g, Name = "Tower", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.fromOffset(big, big) })
+		if rich and App.Art2.On then
+			U.Corner(UDim.new(1, 0)).Parent = U.Frame({ Parent = r, Name = "Back", AnchorPoint = mid, Position = half, Size = UDim2.fromScale(0.72, 0.72), BackgroundColor3 = PL.DARK, BackgroundTransparency = 0.35, ZIndex = 1 })
+			U.Pic(r, "sealS", { Name = "Ring", ZIndex = 2 })
+			U.Pic(r, "sealC", { Name = "Blades", ImageColor3 = hi, ZIndex = 3 })
+		end
+		GD.Tile(r, { Tower = it.N }, edge, int(px * 0.86)).ZIndex = 4
+		if it.L then PL.Tag(g, it.L, 0, 0, 12, Vector2.new(0.5, 0), col).Position = UDim2.new(0.5, 0, 0, big + 2) end
 	end
 	return f
 end
 -- everything about a drawing that shows. The same: what's on the screen can stay
 function W.Look1(it, picked)
 	local c = PL.ColorOf(W.Plan, it)
-	return table.concat({ it.K, picked and 1 or 0, c.R, c.G, c.B, it.L or "", it.N or "", it.R or 0, it.Z or 100, table.concat(it.P, ",") }, "|")
+	return table.concat({ it.K, picked and 1 or 0, W.Rich() and 1 or 0, c.R, c.G, c.B, it.L or "", it.N or "", it.R or 0, it.Z or 100, table.concat(it.P, ",") }, "|")
 end
 function W.Repaint()
 	if not W.Folder then return end
@@ -17831,6 +18905,8 @@ function W.Follow(p)
 	local pts = W.Pts
 	local col, up = PL.ColorOf(W.Plan, W.Look({})), Vector3.new(0, 0.25, 0)
 	if p then W.PenDot(p + up, 0.55, col, 0.2) end
+	local h = W.Held and W.Held.Pen
+	if h then for i = 1, #h - 5, 3 do W.PenLine(v3(h, i) + up, v3(h, i + 3) + up, 0.4, col, 0.1) end end
 	if not pts then return end
 	for i = 1, #pts, 3 do W.PenDot(v3(pts, i) + up, i == 1 and 0.8 or 0.5, i == 1 and T.AccentHi or T.White, 0.1) end
 	if W.Tool == "points" then
@@ -17948,6 +19024,14 @@ function W.At(x, y)
 			end
 		end
 	end
+	for i = #list, 1, -1 do
+		local it = list[i]
+		if it.K == "pen" and W.Shown(it) then
+			local flat = {}
+			for j = 1, #it.P, 3 do local s = W.OnScreen(v3(it.P, j)) if s then table.insert(flat, s.X) table.insert(flat, s.Y) end end
+			if #flat >= 4 and PL.OffLine(flat, x, y) < 144 then return it end
+		end
+	end
 	local p = W.Spot(x, y)
 	if not p then return nil end
 	for i = #list, 1, -1 do
@@ -18002,6 +19086,7 @@ function W.SetTool(name)
 	W.EndLabel()
 	W.S.Tower, W.Picking = W.Plan.Tower and W.Plan.Tower() or nil, false   -- nothing kept from last time; a guide starts with its step's tower
 	W.Tool, W.Pts, W.Sel, W.Moving = name, nil, nil, false
+	if W.AREA[name] then W.AreaKind = name end
 	W.Repaint()
 	W.Bar()
 end
@@ -18081,6 +19166,7 @@ function W.Click(x, y)
 		W.Moving, W.Grab = false, nil
 		W.Changed()
 		W.Bar()
+	elseif tool == "pen" then W.Held = { X = x, Y = y, Pen = put({}, p) }
 	elseif tool == "tower" then
 		local it = W.Add({ K = "tower", P = put({}, p), N = W.S.Tower, Z = W.S.Z })
 		if not more then W.Made(it) end
@@ -18130,6 +19216,13 @@ function W.Click(x, y)
 	return true
 end
 
+-- a line drawn by hand is done. The pen stays in your hand
+function W.EndPen(p)
+	W.Moved = true
+	if #p < 6 then W.Say("Keep the mouse button down and draw.") return end
+	W.Add({ K = "pen", P = PL.Thin(p, 3, 0.12, PL.MAX_PEN) })
+	W.BarRunes()
+end
 -- the mouse button on the map, down or up. true: it was for the plan
 function W.Press(begin, how)
 	-- (the same press heard twice counts once)
@@ -18145,7 +19238,8 @@ function W.Press(begin, how)
 	elseif W.Held then
 		local h = W.Held
 		W.Held = nil
-		if h.Go then U.Safe("plan drawing", W.Click, m.X, m.Y) end
+		if h.Pen then U.Safe("plan drawing", W.EndPen, h.Pen)
+		elseif h.Go then U.Safe("plan drawing", W.Click, m.X, m.Y) end
 	end
 	return W.Took
 end
@@ -18171,19 +19265,50 @@ function W.OverGui(x, y)
 end
 
 -- ---------- the toolbar ----------
-W.BAR_W = 660
+-- It comes out of Wspr's stone, which you can drag it by: the tools, the colours, Undo and Done. Under that what goes with the tool,
+-- or with the drawing you've picked
+W.BAR_W, W.TOP = 700, 60
+W.RAILS = { "select", "area", "arrow", "pen", "text", "tower" }
+W.KINDS = { { "area", "Box", "box" }, { "points", "Points", "points" }, { "circle", "Circle", "circle" }, { "shape", "Shape", "shape" } }
+W.AREA = { area = true, points = true, circle = true, shape = true }
 -- something to tell you: on the toolbar's own line, for a few seconds
 function W.Say(text)
 	W.Told = os.clock()
 	if W.Hint and W.Hint.Parent then W.SetHint(text, T.Warn) end
 	local mine = W.Told
-	task.delay(4, function() if W.Told == mine and W.Up() and W.Edit then W.SetHint(W.HintNow) end end)
+	task.delay(4, function() if W.Told == mine and W.Up() and W.Edit and W.Hint and W.Hint.Parent then W.SetHint(W.HintNow) end end)
 end
 function W.SetHint(text, col)
 	local h = U.TextHeight(text, 12, T.Regular, W.BAR_W - 32) + 2
-	W.Hint.Text, W.Hint.TextColor3, W.Hint.Size = text, col or T.Sub, UDim2.new(1, -32, 0, h)
-	W.BarF.Size = UDim2.fromOffset(W.BAR_W, W.HintY + h + 10)
+	W.Hint.Text, W.Hint.TextColor3, W.Hint.Size = text, col or T.Sub, UDim2.fromOffset(W.BAR_W - 32, h)
+	W.SizeBar(W.HintY + h + 10)
+end
+-- (while it's still coming out of the stone it goes on to its new size)
+function W.SizeBar(h)
+	W.BarTo = UDim2.fromOffset(W.BAR_W, h)
+	if W.Folding then return end
+	W.BarF.Size = W.BarTo
 	W.Fit(W.BarF)
+end
+-- out of the stone (out), or back into it
+function W.Fold(out)
+	local f = W.BarF
+	W.FoldN, W.Shut = (W.FoldN or 0) + 1, not out
+	local mine, small = W.FoldN, UDim2.fromOffset(W.TOP, W.TOP)
+	local function done()
+		if W.FoldN ~= mine or W.BarF ~= f then return end
+		W.Folding, f.ClipsDescendants, f.Visible = false, false, out
+		if out and W.BarTo then f.Size = W.BarTo W.Fit(f) end
+	end
+	if Cfg.Motion == false or not (out or f.Visible) then done() return end
+	W.Folding, f.ClipsDescendants, f.Visible = true, true, true
+	if out then
+		U.Tween(f, 0, { Size = small })
+		f.Size = small
+		-- (how high it gets is known once its lines are there)
+		task.defer(function() if W.FoldN == mine and f.Parent then U.Tween(f, 0.5, { Size = W.BarTo or small }) end end)
+	else U.Tween(f, 0.26, { Size = small }, Enum.EasingStyle.Quad, Enum.EasingDirection.In) end
+	task.delay(out and 0.52 or 0.27, done)
 end
 -- kept on the screen, whatever its size
 function W.Fit(f)
@@ -18201,39 +19326,77 @@ end
 -- (a new corner: only the first one, and the one that makes it enough, change the bar)
 function W.Stage() return W.Pts and (#W.Pts >= 9 and 2 or 1) or 0 end
 function W.BarPts() if W.BarStage ~= W.Stage() then W.Bar() elseif W.HintNow and W.Hint then W.SetHint(W.HintNow) end end
+-- the first row: it stays, only what's lit changes
+function W.BarTop(f)
+	for _, c in ipairs(f:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+	local X = { F = f, Tools = {} }
+	W.BT = X
+	-- the stone. Its runes light up one by one with what you draw; without its picture six dots
+	local grip = U.Frame({ Parent = f, Name = "Grip", Active = true, Size = UDim2.fromOffset(W.TOP, W.TOP), ZIndex = 4 })
+	local dots = U.Frame({ Parent = grip, Size = UDim2.fromScale(1, 1) })
+	for i = 0, 5 do
+		local d = U.Frame({ Parent = dots, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, Position = UDim2.fromOffset(26 + (i % 2) * 6, 22 + (i // 2) * 7), Size = UDim2.fromOffset(3, 3) })
+		U.Corner(UDim.new(1, 0)).Parent = d
+	end
+	App.Art.Need(function()
+		if not grip.Parent or W.BT ~= X then return end
+		dots:Destroy()
+		X.Stone = App.Stone.New(grip, 23, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 1, 0.5, 0) })
+		App.Stone.Paint(X.Stone, "guide", T.Accent)
+		X.Stone.Light.Visible = false
+		W.BarRunes()
+	end, App.Art3)
+	W.Handle(grip, f, "Bar")
+	U.Hint(grip, "Drag to move the bar")
+	X.Lit = PL.NewLit(f)
+	local each = math.min(60, math.floor((W.BAR_W - 394) / #W.RAILS))
+	local x = W.TOP + 2
+	for _, kind in ipairs(W.RAILS) do
+		local t = PL.NewTool(f, kind, PL.LABEL[kind], function(n) W.SetTool(n == "area" and W.AreaKind or n) end)
+		t.Put(x, 6, each - 3, W.TOP - 12, true)
+		X.Tools[kind] = t
+		x += each
+	end
+	local function line(at) U.Frame({ Parent = f, BackgroundColor3 = T.Sub, BackgroundTransparency = 0.7, Position = UDim2.fromOffset(at, 14), Size = UDim2.fromOffset(1, W.TOP - 28), ZIndex = 3 }) end
+	line(x + 4)
+	X.Gems = U.Frame({ Parent = f, Name = "Colours", Position = UDim2.fromOffset(x + 13, 0), Size = UDim2.fromOffset(188, W.TOP), ZIndex = 3 })
+	U.List(Enum.FillDirection.Horizontal, 4, nil, Enum.VerticalAlignment.Center).Parent = X.Gems
+	line(x + 208)
+	local row = U.Frame({ Parent = f, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(W.BAR_W - 12, 0), Size = UDim2.fromOffset(110, W.TOP), ZIndex = 3 })
+	U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = row
+	U.Button(row, "Undo", nil, W.Back, 32, 1, true)
+	U.Button(row, "Done", "primary", W.Leave, 68, 2)
+	X.Low = U.Frame({ Parent = f, Name = "Low", Size = UDim2.fromOffset(W.BAR_W, 10), ZIndex = 3 })
+end
+function W.BarRunes()
+	local B = W.BT and W.BT.Stone
+	if not B then return end
+	local n = #(W.Plan.World or {})
+	for i = 1, #App.Stone.AT do App.Stone.Rune(B, i, i <= n, "guide", T.Accent, W.BT.Told and 0 or nil) end
+	W.BT.Told = true
+end
 function W.Bar()
 	local f = W.BarF
 	if not f then return end
 	W.BarStage = W.Stage()
-	f.Visible = W.Edit
-	for _, c in ipairs(f:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
-	Theme.Prune()
 	W.LabelBox, W.LabelEnd = nil, nil
-	if not W.Edit then return end
+	if not W.Edit then W.Fold(false) return end
+	local look = T.Hex(T.Accent) .. T.Hex(T.Raised) .. W.BAR_W
+	if not W.BT or W.BT.F ~= f or W.BT.Look ~= look then W.BarTop(f) W.BT.Look = look end
+	local X = W.BT
+	if not f.Visible or W.Shut then W.Fold(true) end
+	X.Low:ClearAllChildren()
+	Theme.Prune()
 	local plan, it, st = W.Plan, W.Sel, W.S
-	local grip = U.Frame({ Parent = f, Active = true, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(0, 26, 0, 62) })
-	for i = 0, 5 do
-		local d = U.Frame({ Parent = grip, BackgroundColor3 = T.Muted, BackgroundTransparency = 0, Position = UDim2.fromOffset(10 + (i % 2) * 6, 22 + (i // 2) * 7), Size = UDim2.fromOffset(3, 3) })
-		U.Corner(UDim.new(1, 0)).Parent = d
-	end
-	W.Handle(grip, f, "Bar")
-	local row = U.Frame({ Parent = f, Position = UDim2.fromOffset(28, 6), Size = UDim2.new(1, -36, 0, 50) })
-	U.List(Enum.FillDirection.Horizontal, 3, nil, Enum.VerticalAlignment.Center).Parent = row
-	for i, t in ipairs(W.TOOLS) do
-		local on = W.Tool == t[1]
-		local b = U.Text({ Class = "TextButton", Parent = row, Name = "Tool" .. t[2], Text = "", BackgroundColor3 = T.Accent, BackgroundTransparency = on and 0.7 or 1, Size = UDim2.fromOffset(55, 50), LayoutOrder = i })
-		U.Corner(8).Parent = b
-		PL.ToolIcon(t[1] == "area" and "box" or t[1], b)(on and T.AccentHi or T.Sub)
-		U.Text({ Parent = b, Text = t[2], Font = T.Font, TextSize = 11, TextColor3 = on and T.Text or T.Sub, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 31), Size = UDim2.new(1, 0, 0, 14) })
-		b.MouseEnter:Connect(function() if not on then b.BackgroundTransparency = 0.88 end end)
-		b.MouseLeave:Connect(function() if not on then b.BackgroundTransparency = 1 end end)
-		b.MouseButton1Click:Connect(function() U.Safe("plan tool", W.SetTool, t[1]) end)
-	end
-	U.Button(row, "Undo", nil, W.Back, 62, 20)
-	U.Button(row, "Done", "primary", W.Leave, 62, 21)
-	local y = 62
+	local tool = W.AREA[W.Tool] and "area" or W.Tool
+	for n, t in pairs(X.Tools) do t.Paint(n == tool) end
+	local at = X.Tools[tool]
+	PL.Glide(X.Lit, { at.X, at.Y, at.W, at.H }, X.Was ~= nil)
+	X.Was = tool
+	W.BarRunes()
+	local y = W.TOP + 2
 	local function line(h)
-		local r = U.Frame({ Parent = f, Position = UDim2.fromOffset(16, y), Size = UDim2.new(1, -32, 0, h or 28) })
+		local r = U.Frame({ Parent = X.Low, Position = UDim2.fromOffset(16, y), Size = UDim2.fromOffset(W.BAR_W - 32, h or 28) })
 		U.List(Enum.FillDirection.Horizontal, 7, nil, Enum.VerticalAlignment.Center).Parent = r
 		y += (h or 28) + 7
 		return r
@@ -18244,10 +19407,21 @@ function W.Bar()
 		if it then W.Keep() fn(it) W.Changed() end
 		W.Bar()
 	end
+	local team = PL.Team(plan)
+	local own = it and (it.O or 0) or st.O
+	-- the colours: not for what belongs to a player, that has theirs
+	local cur = (own == 0 or not team) and (it and it.C or st.C) or 0
+	if X.Cur ~= cur then
+		X.Cur = cur
+		for _, c in ipairs(X.Gems:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+		if cur > 0 then PL.Gems(X.Gems, cur, function(i) st.C = i W.SetC(i) end, 20) end
+	end
+	W.SetC = function(i) set(function(x) x.C = i end) W.Moved = true end
 	if it then
 		local r = line()
-		local box = U.Field(r, it.K == "text" and "What it says" or (it.K == "tower" and "Label, like 2-5 or wave 10" or "Label (optional)"), W.BAR_W - 32 - 72 - 66 - 14, 1)
-		box.Size = UDim2.fromOffset(W.BAR_W - 32 - 72 - 66 - 14, 28)
+		local w = W.BAR_W - 32 - 72 - 66 - 14
+		local box = U.Field(r, it.K == "text" and "What it says" or (it.K == "tower" and "Label, like 2-5 or wave 10" or "Label (optional)"), w, 1)
+		box.Size = UDim2.fromOffset(w, 28)
 		box.Text = it.L or ""
 		W.LabelBox = box
 		local was, done = PL.Copy(W.Plan.World), false
@@ -18267,10 +19441,20 @@ function W.Bar()
 		box.FocusLost:Connect(function() if W.LabelEnd == finish then W.LabelEnd = nil finish() end end)
 		U.Button(r, W.Moving and "Cancel" or "Move", nil, function() W.EndLabel() W.Moving = not W.Moving W.Moved = true W.Bar() end, 66, 2)
 		U.Button(r, "Delete", "danger", W.Remove, 72, 3)
+	elseif W.AREA[W.Tool] then
+		-- how you mark an area
+		local r = line(32)
+		for i, k in ipairs(W.KINDS) do
+			local on = W.Tool == k[1]
+			local b = U.Button(r, k[2], on and "primary" or nil, function() W.SetTool(k[1]) end, 92, i)
+			b.Name = "Tool" .. k[2]
+			U.Faces[b].In(22, 0)
+			local _, tint = PL.ToolSign(U.Faces[b].Say.Parent, k[3], 20, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0), ZIndex = 3 })
+			tint(on and T.White or T.Sub)
+		end
+		if (W.Tool == "shape" or W.Tool == "points") and W.Pts then U.Button(r, W.Tool == "shape" and "Finish the shape" or "Finish the area", #W.Pts >= 9 and "primary" or nil, W.Finish, 140, 20) end
 	end
 	if W.Tool ~= "select" or it then
-		local team = PL.Team(plan)
-		local own = it and (it.O or 0) or st.O
 		if team then
 			local r = line()
 			local cw = int((W.BAR_W - 32 - 7 * #plan.Players) / (#plan.Players + 1))
@@ -18280,32 +19464,20 @@ function W.Bar()
 				PL.Chip(b, n, cw, i > 0 and plan.Players[i].C or nil)
 			end
 		end
-		local r = line()
-		if own == 0 or not team then
-			for i, c in ipairs(PL.COLORS) do
-				local cur = i == (it and it.C or st.C)
-				local b = U.Text({ Class = "TextButton", Parent = r, Name = c[1], Text = "", BackgroundColor3 = c[2], BackgroundTransparency = 0, Size = UDim2.fromOffset(22, 22), LayoutOrder = i })
-				b:SetAttribute("WsprFixed", true)
-				U.Corner(UDim.new(1, 0)).Parent = b
-				U.Stroke(cur and 0 or 0.8, T.White, cur and 3 or 1).Parent = b
-				b.MouseButton1Click:Connect(function() st.C = i set(function(x) x.C = i end) W.Moved = true end)
-			end
-		end
 		local kind = it and it.K or W.Tool
-		if kind == "tower" or kind == "text" and it then
-			local function by(f)
-				local z = math.clamp(int((it and it.Z or not it and st.Z or 100) * f), 40, 400)
+		local r = (kind == "tower" or kind == "text" and it) and line() or nil
+		if r then
+			local function by(k)
+				local z = math.clamp(int((it and it.Z or not it and st.Z or 100) * k), 40, 400)
 				if kind == "tower" then st.Z = z end
 				if it then set(function(x) x.Z = z end) else W.Bar() end
 			end
+			if W.Tool == "tower" then U.Button(r, st.Tower and ("Tower: " .. st.Tower) or "Pick a tower", st.Tower and nil or "primary", function() W.Picking = not W.Picking W.Bar() end, nil, 1) end
+			U.Text({ Parent = r, Text = "Size", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(30, 28), LayoutOrder = 10 })
 			U.Button(r, "–", nil, function() by(1 / 1.2) end, 28, 11)
 			U.Text({ Parent = r, Text = ((it and it.Z or not it and st.Z) or 100) .. "%", Font = T.Mono, TextSize = 12, TextColor3 = T.Text, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(44, 28), LayoutOrder = 12 })
 			U.Button(r, "+", nil, function() by(1.2) end, 28, 13)
 		end
-		if (W.Tool == "shape" or W.Tool == "points") and W.Pts then U.Button(r, W.Tool == "shape" and "Finish the shape" or "Finish the area", #W.Pts >= 9 and "primary" or nil, W.Finish, 130, 20) end
-		if W.Tool == "tower" then
-			U.Button(r, st.Tower and ("Tower: " .. st.Tower) or "Pick a tower", st.Tower and nil or "primary", function() W.Picking = not W.Picking W.Bar() end, nil, 20)
-		elseif own ~= 0 and team and #r:GetChildren() <= 1 then r:Destroy() y -= 35 end
 	end
 	if plan.Guide and (W.Tool ~= "select" or it) then
 		local r = line(30)
@@ -18320,13 +19492,13 @@ function W.Bar()
 		end, 330, 2)
 	end
 	if W.Tool == "tower" and (W.Picking or not st.Tower) then
-		local s = U.Scroll(f, { Position = UDim2.fromOffset(16, y), Size = UDim2.new(1, -28, 0, 172) })
+		local s = U.Scroll(X.Low, { Position = UDim2.fromOffset(16, y), Size = UDim2.fromOffset(W.BAR_W - 28, 172) })
 		U.New("UIGridLayout", { Parent = s, CellSize = UDim2.fromOffset(74, 76), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder })
 		PL.TowerGrid(s, st.Tower, function(name) st.Tower, W.Picking = name, false W.Moved = true W.Bar() end)
 		y += 180
 	end
 	W.HintY = y + 1
-	W.Hint = U.Text({ Parent = f, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(16, y + 1), Size = UDim2.new(1, -32, 0, 16) })
+	W.Hint = U.Text({ Parent = X.Low, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(16, y + 1), Size = UDim2.fromOffset(W.BAR_W - 32, 16) })
 	local say
 	for _, t in ipairs(W.TOOLS) do if t[1] == W.Tool then say = t[3] end end
 	if W.Moving then say = "Click where it should go." elseif it then say = "Drag it to move it, or change it here. Your clicks elsewhere go to the game." end
@@ -18449,11 +19621,13 @@ function W.Open(plan, edit)
 	end
 	local cam = workspace.CurrentCamera
 	local vw = cam and cam.ViewportSize.X or 1280
-	W.BAR_W = math.clamp(vw - 40, 632, 660)
+	W.BAR_W = math.clamp(vw - 40, 632, 740)
 	-- in the middle, but not under the status card
 	local x, hud = int((vw - W.BAR_W) / 2), App.HudCard
 	if Cfg.StatusHud and hud.Position.X.Offset < vw / 2 and hud.Position.X.Scale == 0 then x = math.max(x, math.min(vw - W.BAR_W - 4, hud.Position.X.Offset + App.HudWide() + 10)) end
+	W.BT, W.BarTo, W.Folding, W.AreaKind = nil, nil, false, nil
 	W.BarF, W.CardF = box("Bar", x, 84), box("Card", vw - W.CARD_W - 16, 230)
+	W.BarF.Visible = false
 	W.Gui.Parent = App.Host
 	local uis = S.UserInputService
 	W.Conns = {
@@ -18479,6 +19653,7 @@ function W.Open(plan, edit)
 	pcall(function()
 		if not uis.TouchEnabled then return end
 		table.insert(W.Conns, On(uis.TouchTapInWorld, function(p, gui)
+			if W.Edit and not gui and W.Tool == "pen" then W.Say("The pen needs a mouse: use the arrow or the points here.") return end
 			if W.Edit and not gui then U.Safe("plan drawing", W.Click, p.X, p.Y + S.GuiService:GetGuiInset().Y) end
 		end))
 	end)
@@ -18521,7 +19696,12 @@ function W.Step()
 	if not W.Edit then return end
 	local m, cam = S.UserInputService:GetMouseLocation(), workspace.CurrentCamera
 	local h = W.Held
-	if h and not h.Go and W.Sel and W.Tool == "select" and math.abs(m.X - h.X) + math.abs(m.Y - h.Y) > 8 then
+	if h and h.Pen and (m.X ~= W.MX or m.Y ~= W.MY) and #h.Pen < 1500 then
+		-- as far as you've drawn it (a point every few pixels, and not two on the same spot)
+		local p, q = W.Spot(m.X, m.Y), h.Pen
+		if p and math.abs(m.X - h.X) + math.abs(m.Y - h.Y) >= 5 and (p - v3(q, #q - 2)).Magnitude >= 0.15 then h.X, h.Y = m.X, m.Y put(q, p) end
+	end
+	if h and not h.Go and not h.Pen and W.Sel and W.Tool == "select" and math.abs(m.X - h.X) + math.abs(m.Y - h.Y) > 8 then
 		h.Go, W.Moving, W.Grab, W.Moved = true, true, h.P, true
 	end
 	local c = cam and cam.CFrame
@@ -18544,7 +19724,7 @@ function W.Close(again)
 	local i = table.find(App.Guis, W.Gui)
 	if i then table.remove(App.Guis, i) end
 	W.Gui:Destroy()
-	W.Gui, W.Folder, W.BarF, W.CardF, W.Hint, W.Conns, W.Drag, W.Edit = nil, nil, nil, nil, nil, nil, nil, false
+	W.Gui, W.Folder, W.BarF, W.CardF, W.Hint, W.Conns, W.Drag, W.BT, W.Held, W.Edit = nil, nil, nil, nil, nil, nil, nil, nil, nil, false
 	Theme.Prune()
 	PL.Flush()
 	if not again then PL.Sig = nil end
@@ -18618,7 +19798,7 @@ end
 
 -- ---------- the page: a new plan, and the ones you have ----------
 App.PPlan = App.ScrollPage("Planner", "Planner", "Draw and write a strategy, alone or for your team.")
-App.PageHelp(App.PPlan, "Pick a map and who plays, then draw on the map's picture: areas, towers, arrows, text and icons. Write adds the strategy as text, wave by wave. In a match you can also draw on the real map. Plans save by themselves. Share code gives a friend a plan they can change too; Picture view shows just the plan, ready for a screenshot. Nothing here is sent to the game.")
+App.PageHelp(App.PPlan, "Pick a map and who plays, then draw on the map's picture: areas, towers, arrows, text and icons. Write adds the strategy as text, wave by wave. In a match you can also draw on the real map. Plans save by themselves. Share code gives a friend a plan they can change too; Picture view shows just the plan, ready for a screenshot. Make a strategy turns the towers into a guide: placed in the order of their numbers, with the levels and targeting you set. Nothing here is sent to the game.")
 PL.TEAMS = { "Solo", "Team of 2", "Team of 3", "Team of 4" }
 PL.PickMap, PL.PickTeam = nil, "Solo"
 do
@@ -29238,12 +30418,22 @@ function SM.New(map, name)
 	rec.Name = SR.FreeName(name or (map .. " strategy"))
 	return rec
 end
--- from a plan: its towers, and the steps written in it. -> the strategy, how many of those steps it understood, and how many not
-function SM.FromPlan(plan, who)
+-- from a plan: its towers, and the steps written in it. -> the strategy, how many of those steps it understood, how many not, and
+-- how many it made itself: with nothing written, the towers are placed in their order with the levels and targeting set on the
+-- plan (make: also when none are set)
+function SM.FromPlan(plan, who, make)
 	local rec = SM.New(plan.Map, plan.Name)
 	local m = rec.Made
 	m.Plan, m.Who, m.Aspect = plan.Id, who, plan.Aspect
-	for _, it in ipairs(SM.PlanTowers(plan, who)) do if #m.Pins < SM.MAX_PINS then table.insert(m.Pins, SM.PinOf(m, it)) end end
+	local mine, set = {}, make
+	for _, it in ipairs(SM.PlanTowers(plan, who)) do
+		if #m.Pins < SM.MAX_PINS then
+			local q = SM.PinOf(m, it)
+			table.insert(m.Pins, q)
+			table.insert(mine, { It = it, I = q.I })
+			set = set or it.V ~= nil or it.A ~= nil
+		end
+	end
 	-- the areas and arrows drawn on the real map: the guide shows them all through
 	for _, it in ipairs(plan.World or {}) do
 		if it.K ~= "tower" and PL.Shown(plan, it, who) then
@@ -29264,7 +30454,18 @@ function SM.FromPlan(plan, who)
 			end
 		end
 	end
-	return rec, good, odd
+	local made = 0
+	if set and #m.L == 0 then
+		for _, t in ipairs(mine) do
+			local it, lv = t.It, PL.Levels(t.It)
+			if #m.L > SM.MAX_L - 3 then break end
+			table.insert(m.L, { K = "place", I = t.I })
+			if lv and lv[1] + lv[2] > 0 and not SM.CantReach(it.N, lv) then table.insert(m.L, { K = "up", I = t.I, To = table.clone(lv) }) end
+			if it.A then table.insert(m.L, { K = "aim", I = t.I, V = SM.AimV(it.N, { T = it.A }), T = SR.Spaced(it.A) }) end
+		end
+		made = #m.L
+	end
+	return rec, good, odd, made
 end
 -- what was read goes in after line `at`. -> how many lines
 function SM.Take(m, r, at)
@@ -29860,9 +31061,10 @@ function SM.Quit()
 end
 
 -- ---------- a new one: which plan is it for ----------
-function SM.Begin(plan, who)
-	local rec, good, odd = SM.FromPlan(plan, who)
+function SM.Begin(plan, who, make)
+	local rec, good, odd, made = SM.FromPlan(plan, who, make)
 	SM.Open(rec)
+	if made > 0 then App.Flash("Strategy ready: " .. U.Plural(#rec.Made.Pins, "tower") .. ", " .. U.Plural(made, "step") .. ". Add waves or change the steps here.", T.Good) end
 	if good + odd > 0 then App.Flash("Read " .. U.Plural(good, "step") .. " from what you wrote in the plan" .. (odd > 0 and (", and kept " .. (odd == 1 and "1 line as a note" or odd .. " lines as notes")) or ""), T.Good) end
 end
 -- a team plan: whose towers? (b: the card you clicked; from the planner's list there's none)
@@ -30578,7 +31780,7 @@ function SM.DrawBoard()
 			if it.K ~= "tower" and PL.Shown(plan, it, who) then
 				local p = {}
 				for j = 1, #it.P, 3 do local x, y = B.At(it.P[j], it.P[j + 2]) table.insert(p, x) table.insert(p, y) end
-				local d = { K = it.K, C = it.C, O = it.O, L = it.L, F = 2, X = p[1], Y = p[2], X2 = p[3], Y2 = p[4], P = it.K == "shape" and p or nil, R = it.R and it.R * B.U, S = it.K == "arrow" and 10 or 44 }
+				local d = { K = it.K, C = it.C, O = it.O, L = it.L, F = 2, X = p[1], Y = p[2], X2 = p[3], Y2 = p[4], P = (it.K == "shape" or it.K == "pen") and p or nil, R = it.R and it.R * B.U, S = it.K == "arrow" and 14 or it.K == "pen" and 8 or 44 }
 				U.Safe("a drawing", PL.DrawItem, layer, plan, d, k, i)
 			end
 		end
