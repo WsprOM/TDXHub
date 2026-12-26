@@ -21,7 +21,7 @@ The sidebar has five entries. The pages that belong together are **tabs** of one
 - **Overview**: a live match board. A big dial with the waves and your base, your cash as a line with what you earn in a minute, the guide's next step, every automation with its switch (replacing, upgrades, targeting, abilities, wave skip) and what it did, what just happened, and whether Wspr found the game's tower list and remotes.
 - **Towers**
   - **My towers**: a card for every kind of tower you have, with its picture, levels, health and what Wspr does with it. Click one to see every single tower of that kind and to switch things for all of them. **One by one** shows the list: sort by hash, name, level or stats, search by name or `#hash`, and click a row to open the inspector.
-  - **Setup**: one card for each of your towers, folded until you click it. The card has everything Wspr does with that tower: replace it when it dies (and the least money to have first), the levels to upgrade it to, which enemies it goes for, and its abilities, their keys and where they're aimed. The line under a folded tower says what's set up. The four main switches are at the top.
+  - **Setup**: one card for each of your towers, folded until you click it. The card has everything Wspr does with that tower: replace it when it dies (and the least money to have first), the levels to upgrade it to, which enemies it goes for, and its abilities: their keys, what they're aimed at (enemies or your own towers), from which wave, and with how many enemies. The line under a folded tower says what's set up. The four main switches are at the top.
   - **Queue**: towers waiting to be replaced and why, the upgrades Wspr will buy next, and this match's numbers. To upgrade just one tower, open it on **My towers** and add it from there.
 - **Strategy**
   - **Strategies** (beta): record a match (every place, upgrade, targeting change, ability, sell, skip vote and game speed change, with its wave and cash), make one from a plan with **Add strategy** (type the steps, click where the towers go), follow a saved strategy step by step with **Guide**, add your own notes and map drawings to its steps, and share strategies with friends as a code. Every move is yours, unless you switch on **Auto upgrade** on the guide card: then you place the towers, and Wspr buys their levels and sets their targeting.
@@ -59,6 +59,31 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.51.0
+Wspr aims abilities by itself, at enemies and at your own towers. How each ability works comes from the game's own data. Tested in a test copy with that data; in a live match only the calls themselves were seen, not Wspr making them.
+
+**New**
+- **Abilities that go on one of your towers need no teaching:** Medic's UBER and KRITZ, and the Hotdog Stand's Big Hotdog. Choose **Most damage**, **Lowest health** or **Towers you pick** (the first one you click goes first). Wspr leaves out towers that are too far away, can't be healed or shielded, or are moving.
+- **Abilities that help your towers:** the Combat Medic's Medic Drone and the Ghost's grenade, which hides towers. They go where the **most towers** are, on the lowest health, the most damage, towers you pick, or your own spot.
+- **Two more ways to aim at enemies:** **Weakest** and **Bosses only**, next to the biggest crowd, first, last, strongest, closest and your spot. A boss is known by its boss music, by the game's data about it, or by its name. If the game never shows any of those, an enemy with ten times the usual health counts as one.
+- **Wait for the right moment, for each ability:** at least so many enemies in range (or on the map, or near that tower), and only from a wave you choose. When nothing fits, it waits, and its line says what for.
+- **The real size of each ability** decides where the biggest crowd is: a grenade is 4 wide, a drone 12 to 20.
+- Abilities show up on a tower's card before you've placed it.
+
+**Changed**
+- **An ability that costs money each time, or sends the tower somewhere else, waits until you switch it on:** the Hangar's Frogfoot, the helicopter's Move to first enemy and Follow player, and the Aviator's Switch flight pattern. Before, they went by themselves.
+- UBER and KRITZ can both be on the same tower. Two Medics still don't use the same one on the same tower.
+- With nothing picked, an ability for one tower goes on the tower with the most damage.
+
+**Fixed**
+- **The main abilities switch also stops the ones that go on a tower.** The page said "Paused", but they went on.
+- The Ghost's grenade was aimed at enemies, although it's for your own towers.
+- A tower the game keeps refusing is tried after the others, and Wspr says why it was refused.
+
+**Still yours**
+- Psycho Slayer's jump, and turning or moving a tower: how the game sends those was never seen.
+- Abilities along a line (Tan Bomber, Phantom, B1 Lancer, MLRS): use one yourself once, then Wspr keeps that direction.
 
 ### 1.50.0
 Auto join knows TDX's new PLAY screens, and nobody has to teach it anything. Tested in a test copy of the new lobby. What TDX does after the very last press wasn't seen in the live game yet, so Wspr handles each way it could go.
