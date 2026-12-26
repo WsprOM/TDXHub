@@ -60,6 +60,24 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.52.0
+A new way to pick how far your towers upgrade: click the level you want on a line of runes. No more + and -, and never above what the game allows. Tested in a test copy of the game, not in a live match yet.
+
+**New**
+- **Two lines of runes on every tower's Setup card, one for each path.** Click a level and the light runs up to it. You can also hold and slide along the line. The diamond at the start means 0.
+- **The last level bursts:** a ring, rays and a star around it, and a light that runs along the whole line.
+- **Only one path can go past level 2, and Wspr now shows it.** Levels that are shut have a small lock. Click one anyway and the paths swap: 5-2 becomes 2-5, and a line of text says what happened.
+- **5-2, 2-5 and Clear** set both paths with one click.
+- A green **now** marks the level your towers have already reached.
+
+**Changed**
+- **The rest is under More:** a first stop all of them reach before any goes further, how many of them to send there, and Split. The first stop is shown as a small star on the line.
+- **The Upgrade queue on a tower's own panel** (My towers) has the same lines. It can't go below the levels the tower already has.
+- Goals are written as 5-2 now.
+
+**Fixed**
+- **A goal could go above level 5,** or past level 2 on both paths, which no tower can reach. Goals saved that way are lowered to what the tower can get. Towers with fewer levels, or only one path, stop where they end.
+
 ### 1.51.0
 Wspr aims abilities by itself, at enemies and at your own towers. How each ability works comes from the game's own data. Tested in a test copy with that data; in a live match only the calls themselves were seen, not Wspr making them.
 

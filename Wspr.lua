@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.51.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.52.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -1069,6 +1069,12 @@ App.Art10 = { Wait = {}, Pre = "r5_", Names = { "seal" }, Kit = "seal", KIT = {
 	sPlate = { 124, 284, 112, 112 }, sArcR = { 240, 284, 112, 112 }, sArcL = { 356, 284, 112, 112 }, sComet = { 472, 284, 112, 112 }, sBladeG = { 0, 408, 56, 88 },
 	sSpark = { 60, 408, 60, 60 }, sBladeS = { 124, 408, 28, 60 }, sBladeC = { 156, 408, 28, 60 }, sBladeH = { 188, 408, 28, 60 }
 } }
+-- the levels of a goal: gems, their light, the last one's star and what bursts out of it. Drawn at exactly twice the size it's shown at
+App.Art11 = { Wait = {}, Pre = "r6_", Names = { "level" }, Kit = "level", KIT = {
+	vRays = { 0, 0, 300, 300 }, vGlow = { 304, 0, 136, 136 }, vStarG = { 444, 0, 128, 128 }, vStar = { 0, 304, 96, 96 }, vRing = { 100, 304, 88, 88 },
+	vBody = { 192, 304, 64, 64 }, vLine = { 260, 304, 64, 64 }, vOn = { 328, 304, 64, 64 }, vSpark = { 396, 304, 60, 60 }, vFlag = { 460, 304, 40, 40 },
+	vLock = { 504, 304, 28, 36 }, vZero = { 536, 304, 32, 32 }, vNow = { 572, 304, 20, 12 }
+} }
 function App.Art.Load(A)
 	if A.Left then return end
 	A.Left = #A.Names
@@ -1113,9 +1119,10 @@ App.Art.Load(App.Art6)
 App.Art.Load(App.Art7)
 App.Art.Load(App.Art8)
 App.Art.Load(App.Art9)
+App.Art.Load(App.Art11)
 -- the set a small picture is in
 function App.Art.Of(name)
-	for _, n in ipairs({ "Art2", "Art3", "Art5", "Art6", "Art7", "Art8", "Art10" }) do
+	for _, n in ipairs({ "Art2", "Art3", "Art5", "Art6", "Art7", "Art8", "Art10", "Art11" }) do
 		local A = App[n]
 		if A and A.KIT[name] then return A end
 	end
@@ -3395,7 +3402,48 @@ end
 UQ.GroupSkip = {}   -- [hash] = true: the game refused it or you took it off the queue, so it isn't added back
 UQ.Assign = {}      -- [hash] = group id: the group a tower joined this match
 UQ.Hand = {}        -- [hash] = true: you queued it yourself
-UQ.PATH_MAX = 10
+UQ.PATH_MAX = 5   -- the highest level in the game. How far one tower goes, and that only one path gets past 2, comes from the game's data (UQ.Rules)
+UQ.RULES = { Max = { 5, 5 }, Lock = 3 }   -- when the game can't be asked
+UQ.Asked = {}       -- [tower] = when it was asked: not again for 20 seconds when it doesn't know
+function UQ.Rules(name)
+	local key = AR.Key(name)
+	local known = GD.RuleOf and GD.RuleOf[key]
+	if known then return known end
+	if GD.Rules and (UQ.Asked[key] or -99) + 20 < os.clock() then
+		UQ.Asked[key] = os.clock()
+		local ok, r = pcall(GD.Rules, name)
+		if ok and type(r) == "table" and type(r.Max) == "table" and type(r.Lock) == "number" then return r end
+	end
+	return UQ.RULES
+end
+-- the highest level a path can be asked for
+function UQ.Top(rules, p) return math.clamp(math.floor(tonumber(rules.Max[p] or UQ.PATH_MAX) or UQ.PATH_MAX), 0, UQ.PATH_MAX) end
+-- levels as the game allows them: none above the highest, and only one path past the lock. keep: the path that stays as it is (the one you
+-- just picked); else the higher one. Returns a new list, and true when something had to change
+function UQ.Fit(rules, lv, keep)
+	local out, changed, top = {}, false, keep
+	for p = 1, #lv do
+		out[p] = math.clamp(math.floor(tonumber(lv[p]) or 0), 0, UQ.Top(rules, p))
+		if keep == nil and (top == nil or out[p] > out[top]) then top = p end
+	end
+	for p = 1, #out do
+		if p ~= top and out[p] >= rules.Lock and (out[top] or 0) >= rules.Lock then out[p] = rules.Lock - 1 end
+		if out[p] ~= lv[p] then changed = true end
+	end
+	return out, changed
+end
+-- goals saved by an older version could be above what the game has: they're put right where they're used
+function UQ.Tidy(g)
+	if type(g.Target) ~= "table" or #g.Target == 0 then return end
+	local rules = UQ.Rules(g.Name)
+	local to, changed = UQ.Fit(rules, g.Target)
+	if changed then g.Target = to end
+	if type(g.First) == "table" and #g.First > 0 then
+		local f, c = UQ.Fit(rules, g.First)
+		if c then g.First, changed = f, true end
+	end
+	return changed
+end
 UQ.COUNT_MAX = 20
 function UQ.Groups()
 	if type(Cfg.UQGroups) ~= "table" then Cfg.UQGroups = {} end
@@ -3612,7 +3660,9 @@ function UQ.AssignTowers(groups)
 	end
 end
 function UQ.SyncGroups()
-	local groups = UQ.Groups()
+	local groups, put = UQ.Groups(), false
+	for _, g in pairs(groups) do if UQ.Tidy(g) then put = true end end
+	if put then Store.Save() end
 	-- a group that was switched off or removed takes its towers off the queue (your own entries stay)
 	for i = #UQ.List, 1, -1 do
 		local q = UQ.List[i]
@@ -13691,8 +13741,18 @@ function App.RenderInspector(e)
 		end
 		local target = App.QTarget or {}
 		for p = 1, #lv do target[p] = math.max(target[p] or (q and q.Target[p]) or lv[p], lv[p]) end
+		-- only what the game has, and what this tower can still get
+		local rules, keep = UQ.Rules(e.Name), nil
+		for p = 1, #lv do if lv[p] >= rules.Lock then keep = p end end
+		local fit = UQ.Fit(rules, target, keep)
+		for p = 1, #lv do target[p] = math.max(fit[p], lv[p]) end
 		App.QTarget = target
-		for p = 1, #lv do
+		local lines = App.LV.Bad < 3 and U.Frame({ Parent = qp, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 }) or nil
+		if lines and not App.LV.Try(App.LV.One, lines, e.Name, rules, target, lv) then
+			lines:Destroy()
+			lines = nil
+		end
+		for p = 1, lines and 0 or #lv do
 			local row = U.Frame({ Parent = qp, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = p })
 			U.Text({ Parent = row, Text = "P" .. p, Font = T.Mono, TextSize = 13, TextColor3 = T.Sub, Size = UDim2.new(0, 60, 1, 0) })
 			local right = U.Frame({ Parent = row, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.new(1, -60, 1, 0) })
@@ -13702,7 +13762,11 @@ function App.RenderInspector(e)
 			local function show() val.Text = tostring(target[p]) val.TextColor3 = target[p] > lv[p] and T.AccentHi or T.Text end
 			U.Button(right, "-", nil, function() target[p] = math.max(lv[p], target[p] - 1) show() end, 30, 2)
 			val = U.Mono(U.Text({ Parent = right, Text = "", Font = T.Bold, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(26, 30), LayoutOrder = 3 }), true)
-			U.Button(right, "+", nil, function() target[p] = math.min(lv[p] + 10, target[p] + 1) show() end, 30, 4)
+			U.Button(right, "+", nil, function()
+				local to = table.clone(target)
+				to[p] += 1
+				if UQ.Fit(rules, to)[p] == to[p] then target[p] = to[p] show() end
+			end, 30, 4)
 			show()
 		end
 		local qa = U.Frame({ Parent = qp, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 10 })
@@ -15415,7 +15479,9 @@ end
 -- open or fold one tower, and bring what opened into view
 function App.SU.Fold(k, open)
 	App.SU.Open[k] = open or nil
+	App.LV.Fresh = open and k or nil   -- its lines light up as it opens
 	App.SU.Draw(k)
+	App.LV.Fresh = nil
 	if open then App.BringUp(function() return App.SU.Cards[k] and App.SU.Open[k] and App.SU.Cards[k].F end, App.PSU.Scroll) end
 end
 -- go to a tower's card from another page
@@ -15454,7 +15520,8 @@ function App.SU.Sig(t, k)
 	local have, ids = App.UQTypeLevels(t.Name), {}
 	for _, x in ipairs(UQ.TypeGroups(t.Name)) do table.insert(ids, x.Id) end
 	if #ids == 0 then ids[1] = k end   -- not saved yet: the first step you change saves it under this name
-	table.insert(s, "u" .. tostring(have and #have or 0) .. ":" .. table.concat(ids, ","))
+	local known = UQ.Rules(t.Name)
+	table.insert(s, "u" .. tostring(have and #have or 0) .. ":" .. table.concat(ids, ",") .. ":" .. table.concat(known.Max, "/") .. "/" .. known.Lock .. tostring(Cfg.Motion) .. tostring(App.LV.Bad < 3))
 	-- targeting: the pick, the choices, and single towers when they're listed
 	local p, one = AB.TG.Picks()[k], App.TGOpen[k]
 	table.insert(s, "t" .. tostring(p and p.To) .. ":" .. #AB.TG.Choices(t.Name) .. ":" .. tostring(one))
@@ -15492,7 +15559,7 @@ function App.SU.Line(t, k)
 		add("Replaced" .. (m and (" from $" .. U.Short(m)) or ""), true)
 	end
 	for _, x in ipairs(UQ.TypeGroups(t.Name)) do
-		if x.G and x.G.On and UQ.GroupWants(x.G) then add("Upgrades to " .. UQ.Text(x.G.Target), Cfg.UpgradeQueue) end
+		if x.G and x.G.On and UQ.GroupWants(x.G) then add("Upgrades to " .. App.LV.Say(x.G.Target), Cfg.UpgradeQueue) end
 	end
 	local p = AB.TG.Picks()[k]
 	if p and p.To then add("Targets " .. SR.Spaced(p.To), Cfg.AimAuto) end
@@ -15637,7 +15704,10 @@ function App.SU.Paint(c, t)
 		r.Pill.Visible = g ~= nil
 		if g then U.SetPill(r.Pill, App.AbilityState(g)) end
 	end
-	for _, x in ipairs(c.UQ) do set(x.Sub, App.SU.UpgradeLine(x.Id)) end
+	for _, x in ipairs(c.UQ) do
+		set(x.Sub, App.SU.UpgradeLine(x.Id))
+		if x.Paint then x.Paint() end
+	end
 	if c.TG then App.TGPaint(c.TG) end
 end
 App.PageUpdate.Setup = function()
@@ -16356,8 +16426,527 @@ function App.UQTypeLevels(name)
 	end
 	return best
 end
+--// HOW FAR TO UPGRADE (brand/r6_level.png): a line for each path with a gem for each level. Click a level, or hold and slide along the line.
+-- It never goes past what the game has: level 5, and only one path past 2. Picking a level the other path keeps shut opens it: that path
+-- goes back to 2, and you're told. Light runs along the line up to the level you picked, the gems light up as it comes by, and reaching the last one
+-- sets off a burst. The engine moves all of it by itself: nothing here runs each frame.
+-- When a piece of it fails, the plain "-  n  +" (App.SU.UpgradesPlain) takes its place after three times: your goals never depend on it
+App.LV = { Bad = 0, ROW = 44, MID = 19, Open = {}, Steps = {}, Pops = setmetatable({}, { __mode = "k" }) }
+function App.LV.Say(t) return table.concat(t, "-") end
+function App.LV.Note(err)
+	local LV = App.LV
+	LV.Bad += 1
+	LV.Why = tostring(err)
+	if Con.Log then Con.Log("WARN", "the level picker (" .. LV.Bad .. "): " .. LV.Why) end
+	if LV.Bad == 3 then task.defer(function() pcall(App.SU.Draw) App.SelSig = nil end) end
+end
+-- how it looks never gets in the way of what it does: every bit of it goes through here
+function App.LV.Try(f, ...)
+	local ok, err = pcall(f, ...)
+	if not ok then App.LV.Note(err) end
+	return ok
+end
+function App.LV.To(o, t, goal, style, dir, wait)
+	if App.Seal and App.Seal.To then return App.Seal.To(o, t, goal, style or Enum.EasingStyle.Quad, dir, wait) end
+	for k, v in pairs(goal) do o[k] = v end
+end
+-- there and back again, in one go
+function App.LV.Beat(o, goal, t, wait)
+	local tw = S.TweenService:Create(o, TweenInfo.new(t, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true, wait or 0), goal)
+	tw:Play()
+	return tw
+end
+-- a short beat: bigger and back again (o: its UIScale)
+function App.LV.Pop(o, by, wait)
+	local on = App.LV.Pops[o]
+	if on then on:Cancel() end
+	App.LV.Pops[o] = nil
+	o.Scale = 1
+	if Cfg.Motion ~= false then App.LV.Pops[o] = App.LV.Beat(o, { Scale = by }, 0.11, wait) end
+end
+function App.LV.Pic(parent, name, z, w, h, props)
+	props = props or {}
+	props.Name, props.AnchorPoint, props.ZIndex = name, Vector2.new(0.5, 0.5), z
+	props.Position, props.Size = props.Position or UDim2.fromScale(0.5, 0.5), UDim2.fromOffset(w, h or w)
+	return (U.Pic(parent, name, props))
+end
+-- ---------- one line ----------
+function App.LV.Track(P, path, n, row)
+	local LV, mid = App.LV, Vector2.new(0.5, 0.5)
+	local t = { P = P, Path = path, N = n, G = {}, Row = row }
+	t.F = U.Frame({ Parent = P.F, Name = "Path" .. path, Position = UDim2.fromOffset(0, row * LV.ROW), Size = UDim2.new(1, 0, 0, LV.ROW), ZIndex = 1 })
+	t.Say = U.Text({ Parent = t.F, Text = P.O.Names and P.O.Names[path] or ("Path " .. path), Font = T.Font, TextSize = 12, Position = UDim2.fromOffset(P.O.SayX or 10, LV.MID - 9), Size = UDim2.fromOffset(P.X0 - (P.O.SayX or 10) - 9, 18) })
+	t.Rail = U.Frame({ Parent = t.F, Name = "Rail", BackgroundTransparency = 0, Position = UDim2.fromOffset(P.X0, LV.MID - 2), Size = UDim2.fromOffset(10, 4), ZIndex = 1 })
+	U.Corner(2).Parent = t.Rail
+	-- the lit part: cut off where the light ends, so whatever is in it runs only that far
+	t.Clip = U.Frame({ Parent = t.F, Name = "Lit", ClipsDescendants = true, Position = UDim2.fromOffset(P.X0, 0), Size = UDim2.fromOffset(0, LV.MID * 2), ZIndex = 2 })
+	t.Halo = U.Frame({ Parent = t.Clip, Name = "Halo", BackgroundTransparency = 0, Position = UDim2.fromOffset(0, LV.MID - 9), Size = UDim2.new(1, 0, 0, 18), ZIndex = 1 })
+	U.New("UIGradient", { Parent = t.Halo, Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.62), NumberSequenceKeypoint.new(1, 1) }) })
+	t.Bar = U.Frame({ Parent = t.Clip, Name = "Bar", BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0, Position = UDim2.fromOffset(0, LV.MID - 2), Size = UDim2.new(1, 0, 0, 4), ZIndex = 2 })
+	U.Corner(2).Parent = t.Bar
+	t.BarG = U.New("UIGradient", { Parent = t.Bar })
+	t.Spark = LV.Pic(t.Clip, "vSpark", 3, 30, 30, { Position = UDim2.fromOffset(-20, LV.MID), Visible = false })
+	t.Tip = LV.Pic(t.F, "vSpark", 8, 44, 44, { Position = UDim2.fromOffset(P.X0, LV.MID), ImageTransparency = 1 })
+	t.Zero = LV.Pic(t.F, "vZero", 5, 16, 16, { Position = UDim2.fromOffset(P.X0, LV.MID) })
+	for i = 1, n do
+		local g = { F = U.Frame({ Parent = t.F, Name = "Level" .. i, AnchorPoint = mid, Position = UDim2.fromOffset(P.X0 + i * P.Step, LV.MID), Size = UDim2.fromOffset(32, 32), ZIndex = 5 }) }
+		g.S = U.New("UIScale", { Parent = g.F })
+		-- without the pictures: a plain round one (a turned square would stick out of the page's edge)
+		g.Plain = U.Frame({ Parent = g.F, Name = "Plain", BackgroundTransparency = 0, AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(24, 24), Visible = not App.Art11.On, ZIndex = 3 })
+		U.Corner(UDim.new(1, 0)).Parent = g.Plain
+		if i == n then
+			g.StarG = LV.Pic(g.F, "vStarG", 1, 64, 64, { ImageTransparency = 1 })
+			g.Star = LV.Pic(g.F, "vStar", 2, 48, 48, { ImageTransparency = 0.72 })
+		end
+		g.Body, g.Line = LV.Pic(g.F, "vBody", 3, 32), LV.Pic(g.F, "vLine", 4, 32)
+		g.On = LV.Pic(g.F, "vOn", 5, 32, 32, { ImageTransparency = 1 })
+		g.Say = U.Text({ Parent = g.F, Text = tostring(i), Font = T.Bold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 6 })
+		t.G[i] = g
+	end
+	-- the whole line takes the mouse, from its start to past the last level
+	t.Hit = U.New("TextButton", { Parent = t.F, Name = "Hit", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(P.X0 - 14, 0), ZIndex = 20 })
+	t.Hit.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then LV.Try(LV.Press, t, input) end
+	end)
+	t.Hit.MouseEnter:Connect(function() LV.Over = t end)
+	t.Hit.MouseLeave:Connect(function() if LV.Over == t then LV.Over = nil end LV.Try(LV.Hover, t, nil) end)
+	return t
+end
+-- o: Rules, Lv (the levels: changed in place), X0 (where the lines start), End (room kept free behind them), Low (what it already has: never under that),
+-- Step (the most room for a level), Names, Fresh (light it up when it comes), Moved() while you slide, Done(back) when you let go. back: the path that made room
+function App.LV.New(parent, o, props)
+	local LV = App.LV
+	local P = { O = o, Rules = o.Rules, Lv = o.Lv, X0 = o.X0, T = {}, Kind = o.Kind or "card" }
+	P.Step = LV.Steps[P.Kind] or o.Step
+	props = props or {}
+	props.Parent, props.Name = parent, "Levels"
+	P.F = U.Frame(props)
+	P.F:SetAttribute("WsprFixed", true)   -- it has its own colours (LV.Colors), a theme change goes through there
+	for p = 1, #o.Lv do
+		local n = math.min(9, math.max(UQ.Top(o.Rules, p), o.Low and o.Low[p] or 0))
+		if n > 0 then table.insert(P.T, LV.Track(P, p, n, #P.T)) end
+	end
+	P.F.Size = UDim2.new(1, 0, 0, #P.T * LV.ROW)
+	P.Fx = U.Frame({ Parent = P.F, Name = "Fx", Size = UDim2.fromScale(1, 1), ZIndex = 30 })
+	if o.Big then
+		P.Big = U.Text({ Parent = P.F, Text = "", Font = T.Black, TextSize = 28, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(110, 34), ZIndex = 3 })
+		P.BigS = U.New("UIScale", { Parent = P.Big })
+		P.BigSay = U.Text({ Parent = P.F, Text = "goal", Font = T.Regular, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(110, 14), ZIndex = 3 })
+	end
+	LV.Layout(P, true)
+	Theme.Paint(P.F, function() LV.Colors(P) LV.Show(P, false) end)
+	if o.Fresh then LV.Try(LV.Rise, P) end
+	P.F:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() LV.Try(LV.Layout, P) end)
+	App.Art.Need(function() for _, t in ipairs(P.T) do for _, g in ipairs(t.G) do g.Plain.Visible = false end end end, App.Art11)
+	P.F.Destroying:Connect(function()
+		if LV.Drag and LV.Drag.P == P then LV.Drop() end
+		if LV.Over and LV.Over.P == P then LV.Over = nil end
+		for _, t in ipairs(P.T) do if t.RunTw then t.RunTw:Cancel() t.RunTw = nil end end
+	end)
+	return P
+end
+-- everything on whole points: how far the levels lie apart follows from how wide the page is
+function App.LV.Layout(P, first)
+	local LV, k = App.LV, math.max(App.Scale and App.Scale.Scale or 1, 0.01)
+	local w = P.F.AbsoluteSize.X / k
+	local most = 5
+	for _, t in ipairs(P.T) do most = math.max(most, t.N) end
+	local step = P.Step
+	if w >= 120 then
+		step = math.clamp(math.floor((w - P.X0 - P.O.End) / most), 34, P.O.Step)
+		LV.Steps[P.Kind], P.W = step, w
+	elseif not first then return end
+	local wide = P.X0 + most * step
+	if P.Big then
+		local x = math.floor(wide + ((P.W or wide + P.O.End) - wide) / 2 + 6)
+		P.Big.Position, P.BigSay.Position = UDim2.fromOffset(x, math.floor(#P.T * LV.ROW / 2) - 10), UDim2.fromOffset(x, math.floor(#P.T * LV.ROW / 2) + 13)
+	end
+	if step == P.Step and not first then return end
+	P.Step = step
+	for _, t in ipairs(P.T) do
+		t.Rail.Size, t.Hit.Size = UDim2.fromOffset(t.N * step, 4), UDim2.fromOffset(t.N * step + 34, LV.ROW - 2)
+		for i, g in ipairs(t.G) do g.F.Position = UDim2.fromOffset(P.X0 + i * step, LV.MID) end
+		t.Ran = nil
+	end
+	if first then return end
+	LV.Show(P, false)
+	if P.At then LV.Mark(P, P.At) end
+end
+function App.LV.Colors(P)
+	local c = P.Steel and { Hi = T.Text, Mid = T.Sub, Lo = T.Muted } or { Hi = T.AccentHi, Mid = T.Accent, Lo = T.AccentLo or T.Accent }
+	P.C = c
+	for _, t in ipairs(P.T) do
+		t.Rail.BackgroundColor3, t.Rail.BackgroundTransparency = T.Sub, 0.78
+		t.Halo.BackgroundColor3 = c.Mid
+		t.BarG.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, c.Lo), ColorSequenceKeypoint.new(0.5, c.Mid), ColorSequenceKeypoint.new(1, c.Hi) })
+		t.Spark.ImageColor3, t.Tip.ImageColor3 = c.Hi:Lerp(T.White, 0.6), c.Hi:Lerp(T.White, 0.4)
+		if t.Ring then t.Ring.ImageColor3 = c.Hi end
+		if t.Now then t.Now.ImageColor3, t.NowSay.TextColor3 = T.Good, T.Good end
+		for _, g in ipairs(t.G) do
+			g.Body.ImageColor3, g.K = T.Raised, nil
+			if g.StarG then g.StarG.ImageColor3 = c.Mid end
+			if g.Glow then g.Glow.ImageColor3 = c.Mid end
+		end
+	end
+	if P.BigSay then P.BigSay.TextColor3 = T.Muted end
+end
+-- ---------- what it shows ----------
+-- the first level of this path that's shut (nil: none), and true when picking it can't open it
+function App.LV.Shut(P, path)
+	local lock, low, hard = nil, P.O.Low, false
+	for p, n in ipairs(P.Lv) do
+		if p ~= path and n >= P.Rules.Lock then
+			lock = P.Rules.Lock
+			hard = hard or (low ~= nil and (low[p] or 0) >= P.Rules.Lock)
+		end
+	end
+	local top = UQ.Top(P.Rules, path)
+	if not lock or top < lock then return top + 1, true end
+	return lock, hard
+end
+function App.LV.Gem(P, t, i, on, shut, anim, wait)
+	local LV, g, c = App.LV, t.G[i], P.C
+	local k = (on and 2 or 0) + (shut and 1 or 0)
+	if g.K == k then return end
+	local was = g.K
+	g.K = k
+	local Q, Out = Enum.EasingStyle.Quad, Enum.EasingDirection.Out
+	local a = anim and 1 or 0
+	if on and anim then g.On.ImageColor3 = T.White end   -- it comes white-hot and cools down to the theme's colour
+	LV.To(g.On, 0.09 * a, { ImageTransparency = on and 0 or 1 }, Q, Out, wait)
+	LV.To(g.On, 0.55 * a, { ImageColor3 = c.Hi }, Q, Out, wait + 0.08 * a)
+	LV.To(g.Body, 0.2 * a, { ImageTransparency = shut and not on and 0.45 or 0 }, Q, Out, wait)
+	LV.To(g.Line, 0.2 * a, { ImageColor3 = shut and T.Muted or T.Sub, ImageTransparency = on and 1 or shut and 0.62 or 0.35 }, Q, Out, wait)
+	LV.To(g.Say, 0.2 * a, { TextColor3 = on and GD.Ink(c.Hi) or shut and T.Muted or T.Sub, TextTransparency = shut and not on and 0.35 or 0 }, Q, Out, wait)
+	LV.To(g.Plain, 0.2 * a, { BackgroundColor3 = on and c.Hi or T.Raised }, Q, Out, wait)
+	if on and not g.Glow then g.Glow = LV.Pic(g.F, "vGlow", 1, 68, 68, { ImageTransparency = 1, ImageColor3 = c.Mid }) end
+	if g.Glow then LV.To(g.Glow, 0.3 * a, { ImageTransparency = on and 0.5 or 1 }, Q, Out, wait) end
+	if g.Star then
+		LV.To(g.Star, 0.3 * a, { ImageTransparency = on and 0 or shut and 0.86 or 0.72 }, Q, Out, wait)
+		LV.To(g.StarG, 0.3 * a, { ImageTransparency = on and 0.35 or 1 }, Q, Out, wait)
+	end
+	if shut and not on and not g.Lock then g.Lock = LV.Pic(g.F, "vLock", 8, 14, 18, { ImageTransparency = 1, Position = UDim2.fromOffset(25, 25) }) end
+	if g.Lock then LV.To(g.Lock, 0.2 * a, { ImageTransparency = shut and not on and 0 or 1, ImageColor3 = T.Sub }, Q, Out, wait) end
+	if anim and on and was ~= nil then LV.Pop(g.S, 1.16, wait) end
+end
+-- the line, lit up to here (in levels)
+function App.LV.Line(P, t, v, d, wait)
+	local LV, x = App.LV, math.floor(v * P.Step + 0.5)
+	LV.To(t.Clip, d, { Size = UDim2.fromOffset(x, LV.MID * 2) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, wait)
+	if d > 0 then
+		t.Tip.ImageTransparency = 0
+		LV.To(t.Tip, d, { Position = UDim2.fromOffset(P.X0 + x, LV.MID) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, wait)
+		LV.To(t.Tip, 0.4, { ImageTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, (wait or 0) + d)
+	else
+		t.Tip.Position, t.Tip.ImageTransparency = UDim2.fromOffset(P.X0 + x, LV.MID), 1
+	end
+end
+-- a light that keeps running along the lit part. It goes on past the end, where it's cut off: that's the pause before the next one
+function App.LV.Run(P, t, v)
+	if t.Ran == v then return end
+	t.Ran = v
+	if t.RunTw then t.RunTw:Cancel() t.RunTw = nil end
+	t.Spark.Visible = v >= 1 and Cfg.Motion ~= false
+	if not t.Spark.Visible then return end
+	local x = v * P.Step
+	t.Spark.Position = UDim2.fromOffset(-20, App.LV.MID)
+	t.RunTw = S.TweenService:Create(t.Spark, TweenInfo.new((x + 160) / 130, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Position = UDim2.fromOffset(x + 140, App.LV.MID) })
+	t.RunTw:Play()
+end
+function App.LV.Show(P, anim, late)
+	local LV, D = App.LV, App.LV.Drag
+	anim = anim and Cfg.Motion ~= false
+	late = late or 0
+	for _, t in ipairs(P.T) do
+		local v, was = P.Lv[t.Path] or 0, t.V or 0
+		local held = D ~= nil and D.T == t and D.Moved == true   -- the line follows the mouse then
+		local d = (anim and v ~= was and not held) and 0.14 + 0.075 * math.abs(v - was) or 0
+		if not held then LV.Line(P, t, v, d, late) end
+		local shut = LV.Shut(P, t.Path)
+		for i in ipairs(t.G) do
+			local wait = 0
+			if d > 0 then   -- when the light gets there
+				local f = v > was and (i - was) / (v - was) or (was - i) / (was - v)
+				wait = late + d * (1 - math.sqrt(1 - math.clamp(f, 0, 1)))
+			end
+			LV.Gem(P, t, i, i <= v, i >= shut, anim, wait)
+		end
+		LV.To(t.Zero, anim and 0.2 or 0, { ImageColor3 = v > 0 and P.C.Mid or T.Sub }, nil, nil, late)
+		LV.To(t.Say, anim and 0.2 or 0, { TextColor3 = v > 0 and T.Text or T.Sub }, nil, nil, late)
+		t.V = v
+		LV.Run(P, t, v)
+		if anim and late == 0 and v == t.N and was < v and not P.Steel then LV.Burst(P, t, d) end
+	end
+	if P.Big then
+		local text = LV.Say(P.Lv)
+		if P.Big.Text ~= text then
+			P.Big.Text = text
+			if anim then LV.Pop(P.BigS, 1.16, late) end
+		end
+		local any = false
+		for _, n in ipairs(P.Lv) do any = any or n > 0 end
+		P.Big.TextColor3 = any and P.C.Hi or T.Muted
+		P.BigSay.Text = P.Steel and "first stop" or "goal"
+	end
+end
+-- a card that just opened: the light comes in from the start
+function App.LV.Rise(P)
+	if Cfg.Motion == false then return end
+	local to = table.clone(P.Lv)
+	for p = 1, #to do P.Lv[p] = 0 end
+	local ok, err = pcall(App.LV.Show, P, false)
+	for p = 1, #to do P.Lv[p] = to[p] end
+	if not ok then error(err, 0) end
+	App.LV.Show(P, true, 0.12)
+end
+-- the last level: a burst of light, and a gleam that runs over the whole line
+function App.LV.Burst(P, t, wait)
+	if Cfg.Motion == false or not App.Art11.On or (t.Blown and os.clock() - t.Blown < 0.9) then return end
+	t.Blown = os.clock()
+	task.delay(math.max(0, wait - 0.06), function()
+		if not (P.F.Parent and t.V == t.N) then return end
+		App.LV.Try(App.LV.Blast, P, t)
+	end)
+end
+function App.LV.Blast(P, t)
+	local LV, Q, Out = App.LV, Enum.EasingStyle.Quad, Enum.EasingDirection.Out
+	local y, len = t.Row * LV.ROW, t.N * P.Step
+	local at, hi = UDim2.fromOffset(P.X0 + len, y + LV.MID), P.C.Hi
+	local box = U.Frame({ Parent = P.Fx, Name = "Blast", Size = UDim2.fromScale(1, 1) })
+	task.delay(1.1, function() pcall(function() box:Destroy() end) end)
+	-- the ring of light, the rays, a white flash
+	U.Burst(box, at, 190, hi, 3)
+	local rays = LV.Pic(box, "vRays", 4, 56, 56, { Position = at, ImageColor3 = hi:Lerp(T.White, 0.45), Rotation = -14 })
+	LV.To(rays, 0.8, { Size = UDim2.fromOffset(150, 150), Rotation = 10 }, Enum.EasingStyle.Quint, Out)
+	LV.To(rays, 0.8, { ImageTransparency = 1 }, Q, Enum.EasingDirection.In)
+	local flash = LV.Pic(box, "vGlow", 5, 70, 70, { Position = at, ImageColor3 = T.White })
+	LV.To(flash, 0.5, { Size = UDim2.fromOffset(150, 150), ImageTransparency = 1 }, Q, Out)
+	-- the gleam: a soft light that runs along the line, each gem flashes as it comes by
+	local gleam = LV.Pic(box, "vGlow", 1, 170, 46, { Position = UDim2.fromOffset(P.X0, y + LV.MID), ImageColor3 = T.White, ImageTransparency = 0.2 })
+	LV.To(gleam, 0.5, { Position = UDim2.fromOffset(P.X0 + len, y + LV.MID) }, Enum.EasingStyle.Sine, Out)
+	LV.To(gleam, 0.22, { ImageTransparency = 1 }, Q, Out, 0.32)
+	for i = 1, t.N - 1 do
+		local f = LV.Pic(box, "vBody", 2, 32, 32, { Position = UDim2.fromOffset(P.X0 + i * P.Step, y + LV.MID), ImageColor3 = T.White, ImageTransparency = 1 })
+		LV.Beat(f, { ImageTransparency = 0.35 }, 0.09, math.max(0, 0.318 * math.asin(i / t.N) - 0.05))
+	end
+	for i, x in ipairs(t.G) do LV.Pop(x.S, i == t.N and 1.34 or 1.12, i == t.N and 0 or math.max(0, 0.318 * math.asin(i / t.N) - 0.05)) end
+	local top = t.G[t.N]
+	if top.Star then
+		top.Star.ImageColor3 = T.White
+		top.StarG.ImageTransparency = 0
+		LV.To(top.StarG, 0.9, { ImageTransparency = 0.35 }, Q, Out)
+	end
+	if P.Big then
+		P.Big.TextColor3 = T.White
+		LV.To(P.Big, 0.7, { TextColor3 = hi }, Q, Out)
+		LV.Pop(P.BigS, 1.3)
+	end
+end
+-- the ring round the level under the mouse. x: where the mouse is, nil: it left
+function App.LV.Hover(t, x)
+	local LV, P, i = App.LV, t.P, nil
+	local w = t.Rail.AbsoluteSize.X
+	if x and w > 0 then i = math.clamp(math.floor((x - t.Rail.AbsolutePosition.X) / w * t.N + 0.5), 0, t.N) end
+	if i == t.Hot then return end
+	t.Hot = i
+	if i and not t.Ring then t.Ring = LV.Pic(t.F, "vRing", 7, 44, 44, { ImageTransparency = 1, ImageColor3 = P.C.Hi }) end
+	if t.Ring then
+		if i then
+			t.Ring.Position = UDim2.fromOffset(P.X0 + i * P.Step, LV.MID)
+			local z = i == 0 and 28 or 44
+			if Cfg.Motion ~= false then t.Ring.Size = UDim2.fromOffset(z + 10, z + 10) end
+			LV.To(t.Ring, 0.18, { Size = UDim2.fromOffset(z, z) }, Enum.EasingStyle.Quint)
+		end
+		LV.To(t.Ring, 0.14, { ImageTransparency = i and 0.05 or 1 })
+	end
+	if P.O.Hint and not LV.Drag then
+		local shut, hard = LV.Shut(P, t.Path)
+		P.O.Hint(i ~= nil and i >= shut and i > (P.Lv[t.Path] or 0), t.Path, hard)
+	end
+end
+-- the levels your towers have now: a small green mark under the best one
+function App.LV.Mark(P, now)
+	P.At = now
+	for _, t in ipairs(P.T) do
+		local n = math.clamp(now and tonumber(now[t.Path]) or 0, 0, t.N)
+		if t.NowAt ~= n or t.NowStep ~= P.Step then
+			t.NowAt, t.NowStep = n, P.Step
+			if n > 0 and not t.Now then
+				t.Now = App.LV.Pic(t.F, "vNow", 9, 10, 6, { ImageColor3 = T.Good })
+				t.NowSay = U.Text({ Parent = t.F, Text = "now", Font = T.Font, TextSize = 10, TextColor3 = T.Good, Size = UDim2.fromOffset(28, 12), ZIndex = 9 })
+			end
+			if t.Now then
+				local x = P.X0 + n * P.Step
+				t.Now.Visible, t.NowSay.Visible = n > 0, n > 0
+				t.Now.Position, t.NowSay.Position = UDim2.fromOffset(x, App.LV.MID + 20), UDim2.fromOffset(x + 8, App.LV.MID + 14)
+			end
+		end
+	end
+end
+-- the first stop: a small star on the level all of them reach before any goes on
+function App.LV.Flag(P, first)
+	for _, t in ipairs(P.T) do
+		local n = math.clamp(first and tonumber(first[t.Path]) or 0, 0, t.N)
+		if t.FlagAt ~= n then
+			t.FlagAt = n
+			if n > 0 and not t.FlagS then
+				t.FlagS = {}
+				for i, g in ipairs(t.G) do t.FlagS[i] = App.LV.Pic(g.F, "vFlag", 9, 20, 20, { Position = UDim2.fromOffset(26, 6), ImageTransparency = 1 }) end
+			end
+			for i, s in ipairs(t.FlagS or {}) do App.LV.To(s, 0.2, { ImageTransparency = i == n and 0 or 1 }) end
+		end
+	end
+end
+-- ---------- the mouse, or a finger ----------
+function App.LV.Slide(D, x)
+	local LV, P, t = App.LV, D.P, D.T
+	local w = t.Rail.AbsoluteSize.X
+	if w <= 0 then return end
+	local shut, hard = LV.Shut({ Lv = D.Start, Rules = P.Rules, O = P.O }, t.Path)
+	local low = P.O.Low and P.O.Low[t.Path] or 0
+	local at = math.clamp((x - t.Rail.AbsolutePosition.X) / w, 0, 1) * t.N
+	D.Hard = hard and at > shut - 0.5
+	at = math.max(low, math.min(at, hard and shut - 1 or t.N))
+	local n = math.floor(at + 0.5)
+	if n ~= D.At then
+		D.At = n
+		local want = table.clone(D.Start)
+		want[t.Path] = n
+		want = UQ.Fit(P.Rules, want, t.Path)
+		for p = 1, #P.Lv do P.Lv[p] = math.max(want[p], P.O.Low and P.O.Low[p] or 0) end
+		LV.Try(LV.Show, P, true)
+		if P.O.Moved then P.O.Moved() end
+	end
+	if D.Moved then LV.Try(LV.Line, P, t, at, 0.06) end
+end
+function App.LV.Press(t, input)
+	local LV = App.LV
+	LV.Drop()
+	local D = { P = t.P, T = t, Input = input, X = input.Position.X, Y = input.Position.Y, Start = table.clone(t.P.Lv), Touch = input.UserInputType == Enum.UserInputType.Touch }
+	LV.Drag = D
+	D.Conn = input.Changed:Connect(function()
+		if input.UserInputState == Enum.UserInputState.End or input.UserInputState == Enum.UserInputState.Cancel then
+			if D.Touch and D.At == nil and input.UserInputState == Enum.UserInputState.End and LV.Drag == D then LV.Try(LV.Slide, D, D.X) end   -- a tap
+			LV.Drop(D)
+		end
+	end)
+	-- a finger on the page may want to scroll it: that's only a pick once it lets go, or slides sideways
+	if not D.Touch then LV.Slide(D, D.X) end
+end
+function App.LV.Mouse(input)
+	local LV = App.LV
+	local D = LV.Drag
+	local touch = input.UserInputType == Enum.UserInputType.Touch
+	if not touch and input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+	if not D then
+		local t = LV.Over
+		if t and not touch then
+			-- it can be gone from under the mouse without the mouse leaving it
+			local p, s, y = t.Hit.AbsolutePosition, t.Hit.AbsoluteSize, input.Position.Y
+			local x = input.Position.X
+			local on = t.F.Parent ~= nil and x >= p.X - 2 and x <= p.X + s.X + 2 and y >= p.Y - 62 and y <= p.Y + s.Y + 62
+			if not on then LV.Over = nil end
+			LV.Try(LV.Hover, t, on and x or nil)
+		end
+		return
+	end
+	if touch ~= D.Touch or (touch and input ~= D.Input) then return end
+	local dx, dy = input.Position.X - D.X, input.Position.Y - D.Y
+	if D.Touch and D.At == nil then
+		if math.abs(dy) > 10 and math.abs(dy) >= math.abs(dx) then LV.Drop(D) return end
+		if math.abs(dx) < 8 then return end
+		D.Page = D.P.F:FindFirstAncestorOfClass("ScrollingFrame")
+		if D.Page then D.Page.ScrollingEnabled = false end
+	end
+	if math.abs(dx) > 5 then D.Moved = true end
+	if D.Moved then LV.Try(LV.Slide, D, input.Position.X) end
+end
+-- let go (or it was taken away): the line snaps to the level, and it's saved
+function App.LV.Drop(D)
+	local LV = App.LV
+	D = D or LV.Drag
+	if not D or LV.Drag ~= D then return end
+	LV.Drag = nil
+	if D.Conn then pcall(function() D.Conn:Disconnect() end) end
+	if D.Page then pcall(function() D.Page.ScrollingEnabled = true end) end
+	if D.At == nil then return end
+	local P, back, same = D.P, nil, true
+	for p, n in ipairs(P.Lv) do
+		if n ~= D.Start[p] then same = false end
+		if p ~= D.T.Path and n < D.Start[p] then back = p end
+	end
+	if P.F.Parent then
+		if D.Moved then LV.Try(LV.Line, P, D.T, P.Lv[D.T.Path], 0.22) end
+		local g = D.T.G[D.At]
+		if same and g then LV.Try(LV.Pop, g.S, 1.12) end
+	end
+	if not same or D.Hard then LV.Try(P.O.Done, back, D.Hard and D.T.Path or nil) end
+end
+On(S.UserInputService.InputChanged, function(input) if App.LV.Drag or App.LV.Over then App.LV.Try(App.LV.Mouse, input) end end)
+On(S.UserInputService.InputEnded, function(input)
+	local D = App.LV.Drag
+	if D and not D.Touch and input.UserInputType == Enum.UserInputType.MouseButton1 then App.LV.Drop(D) end
+end)
+-- ---------- small buttons ----------
+function App.LV.Chip(parent, order, text, w, cb)
+	local LV, mid = App.LV, Vector2.new(0.5, 0.5)
+	local on, hover = false, false
+	local b = U.Text({ Class = "TextButton", Parent = parent, Text = text, Font = T.Font, TextSize = 12, TextTransparency = 1, Size = UDim2.fromOffset(w, 24), LayoutOrder = order, TextTruncate = Enum.TextTruncate.None })
+	local face = U.Frame({ Parent = b, Name = "Face", AnchorPoint = mid, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1) })
+	local dip = U.New("UIScale", { Parent = face })
+	local _, fill = U.Skin(face, "cut", 6)
+	local _, edge = U.Skin(face, "line", 6, { Name = "Line", ZIndex = 1 })
+	local say = U.Text({ Parent = face, Name = "Say", Text = text, Font = T.Font, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+	b:SetAttribute("WsprFixed", true)
+	local function paint(anim)
+		fill(on and T.AccentHi or hover and T.Raised:Lerp(T.Accent, 0.36) or T.Raised, on and 0 or hover and 0 or 0.3, anim)
+		edge(on and T.AccentHi:Lerp(T.White, 0.45) or hover and T.AccentHi or T.Sub, on and 0.3 or hover and 0.3 or 0.72, anim)
+		U.Look(say, { TextColor3 = on and GD.Ink(T.AccentHi) or hover and T.Text or T.Sub }, anim)
+	end
+	Theme.Paint(b, function() paint(false) end)
+	b.MouseEnter:Connect(function() hover = true paint(true) end)
+	b.MouseLeave:Connect(function() hover = false paint(true) end)
+	b.MouseButton1Click:Connect(function()
+		LV.Try(LV.Pop, dip, 0.92)
+		LV.Try(cb)
+	end)
+	return { B = b, Set = function(v)
+		v = v and true or false
+		if v ~= on then on = v paint(true) end
+	end, Text = function(s)
+		if b.Text ~= s then b.Text, say.Text = s, s end
+	end }
+end
+-- the goals people use most, as far as this tower can go: one path all the way and the other up to the lock
+function App.LV.Quick(rules, paths)
+	local out, ways = {}, {}
+	for p = 1, paths do if UQ.Top(rules, p) > 0 then table.insert(ways, p) end end
+	if #ways > 2 then return out end
+	for _, p in ipairs(ways) do
+		local lv = {}
+		for q = 1, paths do lv[q] = q == p and UQ.Top(rules, q) or math.min(rules.Lock - 1, UQ.Top(rules, q)) end
+		table.insert(out, lv)
+	end
+	return out
+end
+-- one tower's own goal (My towers): the levels it has can't go down, and a path the game has shut stays shut
+function App.LV.One(parent, name, rules, target, lv)
+	U.List(Enum.FillDirection.Vertical, 4).Parent = parent
+	local say = U.Text({ Parent = parent, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextTruncate = Enum.TextTruncate.None, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 15), LayoutOrder = 2 })
+	local function words(back, hard)
+		local more = false
+		for p = 1, #lv do more = more or target[p] > lv[p] end
+		if hard then say.Text = "This path stops at " .. (rules.Lock - 1) .. ": the other one is past it"
+		elseif back then say.Text = "Only one path can go past " .. (rules.Lock - 1) .. ", so Path " .. back .. " went back to " .. target[back]
+		else say.Text = more and ("From " .. App.LV.Say(lv) .. " to " .. App.LV.Say(target)) or ("It has " .. App.LV.Say(lv) .. ". Click where it should go") end
+	end
+	local P = App.LV.New(parent, { Rules = rules, Lv = target, Low = lv, X0 = 24, SayX = 0, End = 20, Step = 56, Names = { "I", "II" }, Kind = "one", Moved = function() words() end, Done = words }, { LayoutOrder = 1 })
+	App.LV.Mark(P, lv)
+	words()
+	return P
+end
 -- "-  n  +" for one path. arr[p] is changed in place, then changed() runs
-function App.LevelStepper(parent, p, arr, order, changed)
+function App.LevelStepper(parent, p, arr, order, changed, rules)
 	local box = U.Frame({ Parent = parent, Size = UDim2.fromOffset(96, 30), LayoutOrder = order })
 	U.List(Enum.FillDirection.Horizontal, 4, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center).Parent = box
 	U.Text({ Parent = box, Text = "P" .. p, Font = T.Mono, TextSize = 12, TextColor3 = T.Muted, Size = UDim2.fromOffset(18, 30), LayoutOrder = 1 })
@@ -16365,13 +16954,258 @@ function App.LevelStepper(parent, p, arr, order, changed)
 	local function show() val.Text = tostring(arr[p]) val.TextColor3 = arr[p] > 0 and T.AccentHi or T.Sub end
 	U.Button(box, "-", nil, function() if arr[p] > 0 then arr[p] -= 1 show() changed() end end, 24, 2)
 	val = U.Mono(U.Text({ Parent = box, Text = "", Font = T.Bold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(18, 30), LayoutOrder = 3 }), true)
-	U.Button(box, "+", nil, function() if arr[p] < UQ.PATH_MAX then arr[p] += 1 show() changed() end end, 24, 4)
+	U.Button(box, "+", nil, function() 
+		local to = table.clone(arr)
+		to[p] += 1
+		local fit = UQ.Fit(rules or UQ.RULES, to)
+		if fit[p] == to[p] then arr[p] = fit[p] show() changed() end
+	 end, 24, 4)
 	show()
 	return box
 end
 -- the goals on a tower's card: one block, or one for each group after Split
 function App.SU.Upgrades(c, parent, order, name)
-	local list = UQ.TypeGroups(name)
+	local LV = App.LV
+	if LV.Bad < 3 then
+		local made, n = {}, #c.UQ
+		local ok, err = pcall(LV.Card, c, parent, order, name, made)
+		if ok then return end
+		LV.Note(err)
+		for _, o in ipairs(made) do pcall(function() o:Destroy() end) end
+		for i = #c.UQ, n + 1, -1 do table.remove(c.UQ, i) end
+		c.Top.Upgrades = nil
+	end
+	App.SU.UpgradesPlain(c, parent, order, name)
+end
+App.LV.HELP = "Click a level, or hold and slide along the line, then switch it on: every one of these towers below those levels is queued, ones you place later too. One path can go all the way, the other one stops at 2: pick a level with a lock and the paths swap by themselves. Click the start of a line for 0. More has the first stop (all of them reach it before any goes on) and Split, which sends some of them to another path, e.g. 1 Oil Derrick to 4-0 and all the rest to 0-4. Saved for your next matches."
+function App.LV.Card(c, parent, order, name, made)
+	local LV, list = App.LV, UQ.TypeGroups(name)
+	if #list == 0 then list = { { Id = AR.Key(name), G = nil } } end   -- not saved yet
+	local have, rules = App.UQTypeLevels(name), UQ.Rules(name)
+	local fresh = LV.Fresh == c.K
+	LV.Fresh = nil
+	for k, x in ipairs(list) do
+		local id, g = x.Id, x.G
+		local paths = (have and #have) or (g and #g.Target > 0 and #g.Target) or 2
+		local target, first = {}, {}
+		for p = 1, paths do
+			target[p] = (g and tonumber(g.Target[p])) or (#list == 1 and have and have[p]) or 0
+			first[p] = (g and type(g.First) == "table" and tonumber(g.First[p])) or 0
+		end
+		target, first = UQ.Fit(rules, target), UQ.Fit(rules, first)
+		local count = tonumber(g and g.Count) or 0   -- 0: all the rest
+		local r = U.Frame({ Parent = parent, Name = "Upgrades", BackgroundColor3 = T.White, BackgroundTransparency = 0.96, Size = UDim2.new(1, 0, 0, 100), LayoutOrder = order + k })
+		table.insert(made, r)
+		U.Corner(8).Parent = r
+		if k == 1 then c.Top.Upgrades = r end
+		-- the switch and the quick picks
+		local right = U.Frame({ Parent = r, Name = "Quick", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 8), Size = UDim2.fromOffset(300, 30) })
+		U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = right
+		local hold = U.Frame({ Parent = right, Size = UDim2.fromOffset(50, 22), LayoutOrder = 10 })
+		local function switched(v)
+			local ng = UQ.SetGroup(id, name, table.clone(target), v, table.clone(first))
+			App.UQSig = nil
+			if v and not UQ.GroupWants(ng) then
+				App.Flash("Pick a goal above 0 for " .. name .. " first", T.Warn)
+			elseif v then
+				local f = UQ.GroupFirst(ng)
+				App.Flash((count > 0 and ("The first " .. U.Plural(count, name)) or ("Every " .. name)) .. (f and (" goes to " .. LV.Say(f) .. ", then to ") or " goes up to ") .. LV.Say(target) .. UQ.Wake(), T.Good)
+			else
+				App.Flash(name .. ": Wspr doesn't upgrade it", T.Sub)
+			end
+			c.LVPaint(id)
+		end
+		local _, sw = U.Switch(hold, g ~= nil and g.On, switched)
+		sw.AnchorPoint, sw.Position = Vector2.new(1, 0), UDim2.fromScale(1, 0)
+		local wide = 50
+		local title = "Upgrades" .. (#list > 1 and ("  ·  group " .. k) or "")
+		U.Text({ Parent = r, Text = title, Font = T.Bold, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(10, 8), Size = UDim2.fromOffset(U.TextWidth(title, 13, T.Bold) + 4, 17) })
+		if k == 1 then U.Help(r, LV.HELP, { Position = UDim2.fromOffset(U.TextWidth(title, 13, T.Bold) + 18, 8) }, "Upgrades") end
+		local sub = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(10, 27) })
+		-- the lines
+		local P, foot, chips, stops, how
+		local cut = U.Frame({ Parent = r, Name = "Rule", BackgroundColor3 = T.Sub, BackgroundTransparency = 0.86, Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -20, 0, 1) })
+		foot = U.Text({ Parent = r, Name = "Foot", Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -92, 0, 18) })
+		foot:SetAttribute("WsprFixed", true)
+		local H, shown, said, waits = 0, false, nil, false
+		local function footText()
+			if said then return end
+			local who
+			if count > 0 then who = "Takes the first " .. U.Plural(count, name) .. " you place"
+			elseif #list > 1 then who = "Takes every " .. name .. " the other groups don't"
+			else who = "Takes every " .. name .. " you place" end
+			local placed, queued = UQ.GroupCounts(id)
+			who = who .. (count > 0 and ("  ·  " .. placed .. " of " .. count .. " in it") or "") .. (queued > 0 and ("  ·  " .. queued .. " queued") or "")
+			if foot.Text ~= who then foot.Text = who end
+			foot.TextColor3 = T.Sub
+		end
+		-- something to tell you, in the line at the bottom: for a few seconds, or until it's taken back (stay)
+		local function tell(text, stay)
+			said = text and {} or nil
+			waits = stay == true and text ~= nil
+			if not text then footText() return end
+			foot.Text, foot.TextColor3 = text, T.AccentHi
+			local mine = said
+			if not stay then task.delay(6, function() if said == mine and foot.Parent then said = nil footText() end end) end
+		end
+		local steel = false   -- picking the first stop on the lines
+		local function paint()
+			local f = UQ.GroupFirst({ Target = target, First = first })
+			for _, q in ipairs(chips or {}) do
+				local same = true
+				for p = 1, paths do if q.Lv[p] ~= target[p] then same = false end end
+				q.C.Set(same)
+			end
+			for _, q in ipairs(stops or {}) do
+				if q.Pick then q.C.Set(steel) q.C.Text(steel and "Done" or "Pick")
+				else
+					local same = true
+					for p = 1, paths do if math.min(q.Lv[p], target[p]) ~= (f and f[p] or 0) then same = false end end
+					q.C.Set(same and not steel)
+				end
+			end
+			if how then how() end
+			LV.Try(LV.Flag, P, not steel and f or nil)
+			local line = App.SU.UpgradeLine(id)
+			if sub.Text ~= line then sub.Text = line end
+			footText()
+		end
+		local function save(num)
+			UQ.SetGroup(id, name, table.clone(target), nil, table.clone(first), num)
+			App.UQSig = nil
+			paint()
+		end
+		P = LV.New(r, { Rules = rules, Lv = target, X0 = 72, End = 118, Step = 96, Big = true, Fresh = fresh, Hint = function(on, path, hard)
+			if steel or not (on or waits) then return end
+			if not on then tell(nil) return end
+			for p, n in ipairs(target) do
+				if p ~= path and n >= rules.Lock then tell("Path " .. p .. " would go back to " .. (rules.Lock - 1) .. ": only one path can go past " .. (rules.Lock - 1), true) return end
+			end
+		end, Done = function(back, hard)
+			save()
+			if steel and hard then tell("The first stop can't be above the goal")
+			elseif back then tell("Only one path can go past " .. (rules.Lock - 1) .. ", so " .. "Path " .. back .. " went back to " .. (rules.Lock - 1))
+			elseif not steel then tell(nil) end
+		end }, { Position = UDim2.fromOffset(0, 48), ZIndex = 2 })
+		-- a goal from a button: the lines run there by themselves
+		local function set(arr, lv, only)
+			for p = 1, paths do arr[p] = lv[p] or 0 end
+			if not only then LV.Try(LV.Show, P, true) end
+			save()
+			tell(nil)
+		end
+		local function pick(on)
+			if on == steel then return end
+			local any = false
+			for _, n in ipairs(target) do any = any or n > 0 end
+			if on and not any then tell("Pick the goal first, then where they stop on the way") return end
+			steel = on
+			P.Steel, P.Rules, P.Lv = on, on and { Max = table.clone(target), Lock = rules.Lock } or rules, on and first or target
+			if on then
+				local f = UQ.Fit(P.Rules, first)
+				for p = 1, paths do first[p] = f[p] end
+			end
+			LV.Try(function()
+				LV.Colors(P)
+				LV.Show(P, true)
+			end)
+			paint()
+			tell(on and "Click a level on each line: all of them stop there first. Then press Done" or nil, true)
+		end
+		chips = {}
+		for i, lv in ipairs(LV.Quick(rules, paths)) do
+			local text = LV.Say(lv)
+			local w = math.ceil(U.TextWidth(text, 12, T.Font)) + 20
+			wide += w + 6
+			table.insert(chips, { Lv = lv, C = LV.Chip(right, i, text, w, function() pick(false) set(target, lv) end) })
+		end
+		local none = {}
+		for p = 1, paths do none[p] = 0 end
+		LV.Chip(right, 8, "Clear", 48, function() pick(false) set(target, none) end)
+		wide += 54
+		right.Size, sub.Size = UDim2.fromOffset(wide, 30), UDim2.new(1, -wide - 30, 0, 16)
+		-- More: the first stop, how many, Split
+		local more, arrow
+		local y = 48 + #P.T * LV.ROW + 4
+		cut.Position, foot.Position = UDim2.fromOffset(10, y), UDim2.fromOffset(10, y + 9)
+		H = y + 38
+		local function fill()
+			more = U.Frame({ Parent = r, Name = "More", ClipsDescendants = true, Position = UDim2.fromOffset(0, H - 2), Size = UDim2.new(1, 0, 0, 0) })
+			local function row(i, text, about, w)
+				local f = U.Frame({ Parent = more, Position = UDim2.fromOffset(10, (i - 1) * 36), Size = UDim2.new(1, -20, 0, 36) })
+				U.Text({ Parent = f, Text = text, Font = T.Font, TextSize = 12, TextColor3 = T.Text, Position = UDim2.fromOffset(0, 9), Size = UDim2.fromOffset(76, 18) })
+				U.Text({ Parent = f, Text = about, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(80, 9), Size = UDim2.new(1, -w - 90, 0, 18) })
+				local at = U.Frame({ Parent = f, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0, w, 1, 0) })
+				U.List(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = at
+				return at
+			end
+			local a = row(1, "First stop", "All of them reach it before any goes further", 200)
+			stops = { { Lv = none, C = LV.Chip(a, 1, "Off", 40, function() pick(false) set(first, none, true) end) } }
+			local low, n = {}, 0
+			for p = 1, paths do low[p] = math.min(rules.Lock - 1, UQ.Top(rules, p)) if low[p] > 0 then n += 1 end end
+			if n == 2 then
+				table.insert(stops, { Lv = low, C = LV.Chip(a, 2, LV.Say(low), 42, function() pick(false) set(first, low, true) end) })
+			end
+			table.insert(stops, { Pick = true, C = LV.Chip(a, 4, "Pick", 48, function() pick(not steel) end) })
+			local b = row(2, "How many", "Send only some of them to these levels", #list > 1 and 250 or 186)
+			local val
+			local function step(d)
+				local to = math.clamp(count + d, 0, UQ.COUNT_MAX)
+				if to == count then return end
+				count = to
+				save(count > 0 and count or false)
+			end
+			LV.Chip(b, 1, "–", 26, function() step(-1) end)   -- below 1 is "All" (all the rest)
+			val = U.Text({ Parent = b, Text = "", Font = T.Bold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(30, 24), LayoutOrder = 2 })
+			LV.Chip(b, 3, "+", 26, function() step(1) end)
+			how = function() val.Text, val.TextColor3 = count > 0 and tostring(count) or "All", count > 0 and T.AccentHi or T.Sub end
+			LV.Chip(b, 4, "Split", 50, function()
+				save()
+				local nid = UQ.AddSplit(name)
+				LV.Open[id] = nil
+				App.SU.Draw(c.K)
+				App.Flash("Added group " .. UQ.GroupNum(nid) .. " for " .. name .. ": set its goal and How many, then switch it on", T.Good)
+			end)
+			if #list > 1 then
+				LV.Chip(b, 5, "Remove", 62, function()
+					UQ.RemoveGroup(id)
+					App.UQSig = nil
+					App.SU.Draw(c.K)
+					App.Flash("Removed " .. name .. " group " .. k, T.Sub)
+				end)
+			end
+		end
+		local button
+		local function open(on, anim)
+			if on and not more then fill() paint() end
+			if not on then pick(false) end
+			shown = on
+			button.Text(on and "Less" or "More")
+			local t = anim and 0.28 or 0
+			LV.To(r, t, { Size = UDim2.new(1, 0, 0, H + (on and 74 or 0)) }, Enum.EasingStyle.Quint)
+			if more then LV.To(more, t, { Size = UDim2.new(1, 0, 0, on and 74 or 0) }, Enum.EasingStyle.Quint) end
+		end
+		button = LV.Chip(r, 0, "More", 56, function()
+			LV.Open[id] = not shown
+			open(not shown, true)
+		end)
+		button.B.AnchorPoint, button.B.Position = Vector2.new(1, 0), UDim2.new(1, -10, 0, y + 7)
+		local want = LV.Open[id]
+		if want == nil then want = #list > 1 or count > 0 end
+		open(want, false)
+		paint()
+		LV.Try(LV.Mark, P, have)
+		table.insert(c.UQ, { Row = r, Sub = sub, Id = id, P = P, Paint = function()
+			footText()
+			local now = App.UQTypeLevels(name)
+			LV.Try(LV.Mark, P, now)
+		end, Look = paint })
+	end
+	c.LVPaint = function(id) for _, x in ipairs(c.UQ) do if x.Id == id and x.Look then x.Look() end end end
+end
+-- the same with plain buttons: only when the lines can't be drawn
+function App.SU.UpgradesPlain(c, parent, order, name)
+	local list, rules = UQ.TypeGroups(name), UQ.Rules(name)
 	if #list == 0 then list = { { Id = AR.Key(name), G = nil } } end   -- not saved yet
 	local have = App.UQTypeLevels(name)
 	for k, x in ipairs(list) do
@@ -16382,6 +17216,7 @@ function App.SU.Upgrades(c, parent, order, name)
 			target[p] = (g and tonumber(g.Target[p])) or (#list == 1 and have and have[p]) or 0
 			first[p] = (g and type(g.First) == "table" and tonumber(g.First[p])) or 0
 		end
+		target, first = UQ.Fit(rules, target), UQ.Fit(rules, first)
 		local count = tonumber(g and g.Count) or 0   -- 0: all the rest
 		local W = math.max(44 + paths * 104 + 48, 300)   -- label, steppers, switch
 		local r = U.Frame({ Parent = parent, BackgroundColor3 = T.White, BackgroundTransparency = 0.96, Size = UDim2.new(1, 0, 0, 102), LayoutOrder = order + k })
@@ -16418,7 +17253,7 @@ function App.SU.Upgrades(c, parent, order, name)
 		local top = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 6), Size = UDim2.fromOffset(W, 30) })
 		U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = top
 		U.Text({ Parent = top, Text = "Goal", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(36, 30), LayoutOrder = 0 })
-		for p = 1, paths do App.LevelStepper(top, p, target, p, save) end
+		for p = 1, paths do App.LevelStepper(top, p, target, p, save, rules) end
 		local swHolder = U.Frame({ Parent = top, Size = UDim2.fromOffset(40, 22), LayoutOrder = 10 })
 		U.Switch(swHolder, g ~= nil and g.On, function(v)
 			local ng = UQ.SetGroup(id, name, copy(target), v, copy(first))
@@ -16436,7 +17271,7 @@ function App.SU.Upgrades(c, parent, order, name)
 		local bottom = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 36), Size = UDim2.fromOffset(W, 30) })
 		U.List(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center).Parent = bottom
 		U.Text({ Parent = bottom, Text = "First", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, Size = UDim2.fromOffset(36, 30), LayoutOrder = 0 })
-		for p = 1, paths do App.LevelStepper(bottom, p, first, p, save) end
+		for p = 1, paths do App.LevelStepper(bottom, p, first, p, save, rules) end
 		U.Frame({ Parent = bottom, Size = UDim2.fromOffset(40, 22), LayoutOrder = 10 })   -- lines up with the switch above
 		-- How many, Split, Remove
 		local third = U.Frame({ Parent = r, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 66), Size = UDim2.fromOffset(W, 30) })
@@ -16476,25 +17311,17 @@ function App.SU.Upgrades(c, parent, order, name)
 		table.insert(c.UQ, { Row = r, Sub = sub, Id = id })
 	end
 end
+-- the state of a goal, on its card
 function App.SU.UpgradeLine(id)
 	local g = UQ.Groups()[id]
-	local placed, queued = UQ.GroupCounts(id)
-	if not (g and g.On) then return "Off  ·  pick a goal, then switch it on" end
-	local state = "on"
-	if g and g.On then
-		if not UQ.GroupWants(g) then
-			state = "on  ·  pick a goal"
-		else
-			local _, there, count, first = UQ.GroupNow(id, g)
-			if first and there < count then
-				state = string.format("first step: %d of %d at %s", there, count, UQ.Text(first))
-			else
-				state = "on  ·  up to " .. UQ.Text(g.Target)
-			end
-		end
-	end
-	local cap = tonumber(g and g.Count)
-	return state .. (cap and ("  ·  " .. placed .. " of " .. cap .. " in it") or "") .. (queued > 0 and ("  ·  " .. queued .. " queued") or "")
+	local say, any = App.LV.Say, false
+	for _, n in ipairs(g and g.Target or {}) do any = any or n > 0 end
+	if not (g and g.On) then return any and ("Goal " .. say(g.Target) .. "  ·  switch it on") or "Off  ·  pick a goal" end
+	if not any then return "On  ·  pick a goal" end
+	local _, there, count, first = UQ.GroupNow(id, g)
+	if not first then return "On  ·  every one goes up to " .. say(g.Target) end
+	if there < count then return string.format("First stop %s: %d of %d there, then up to %s", say(first), there, count, say(g.Target)) end
+	return "On  ·  first " .. say(first) .. ", then up to " .. say(g.Target)
 end
 
 --// ==========================================================
@@ -25812,6 +26639,7 @@ function App.ReportLines(out, rest)
 	for _, g in ipairs(App.Goals) do table.insert(out, "  " .. g.Label .. "  $" .. tostring(App.GoalCost(g))) end
 	table.insert(out, "")
 	table.insert(out, string.format("UPGRADE QUEUE  on=%s  bought=%d", tostring(Cfg.UpgradeQueue), UQ.Bought))
+	if App.LV.Bad > 0 then table.insert(out, "  the level picker failed " .. App.LV.Bad .. "x: " .. tostring(App.LV.Why)) end
 	for id, g in pairs(UQ.Groups()) do
 		local f = UQ.GroupFirst(g)
 		local placed = UQ.GroupCounts(id)
