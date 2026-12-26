@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.48.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.48.2"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -12784,7 +12784,18 @@ App.SwitchAfter.AutoReplace = function(v)
 		App.Flash("Auto-replace is off", T.Sub)
 	end
 end
-App.SwitchAfter.AutoAbility = function(v) App.Flash(v and "Auto-ability is on" or "Auto-ability is off", v and T.Good or T.Sub) end
+App.SwitchAfter.AutoAbility = function(v)
+	Con.Log("INFO", "auto-ability switched " .. (v and "on" or "off"))
+	if not v then return App.Flash("Auto-ability is off", T.Sub) end
+	AB.Fresh()
+	local off = AB.OffOnes(AB.Collect())
+	if #off == 0 then return App.Flash("Auto-ability is on", T.Good) end
+	App.Flash("Auto-ability is on, but " .. AB.OffText(off) .. " on its own card", T.Warn, function()
+		for _, g in ipairs(off) do AB.SetSpot(g.Key, "On", true) end
+		App.SU.Draw()
+		App.Flash(#off == 1 and off[1].Name .. " is on" or "They're on", T.Good)
+	end, "Turn on")
+end
 
 --// ==========================================================
 --// PAGE: OVERVIEW
@@ -15479,6 +15490,8 @@ function App.ABNow()
 		if ready > 0 then table.insert(bits, ready .. " ready now") elseif any and soon < math.huge and soon > 0 then table.insert(bits, "next ready in " .. math.ceil(soon) .. "s") end
 	end
 	for _, g in ipairs(all) do aimed = aimed or (AB.SPOT[g.Kind] and AB.SpotRule(g.Key).On) end
+	local off = Cfg.AutoAbility and AB.OffOnes(all) or {}
+	if #off > 0 then table.insert(bits, AB.OffText(off) .. " on its own card") end
 	if aimed and not Live.Lobby then
 		local n = #AB.Foes()
 		table.insert(bits, AB.FoeFrom and (U.Plural(n, "enemy", "enemies") .. " on the map") or "still looking for the enemies")
@@ -23093,7 +23106,7 @@ end
 -- "Deleted X" with an Undo button for a few seconds
 function App.Undo(text, back) App.Flash(text, T.Sub, back) end
 App.Boot.Breathe()
-function App.Flash(text, col, undo)
+function App.Flash(text, col, undo, label)   -- (label: what the button says, instead of Undo)
 	if not Live.Alive or not App.ToastHolder or not App.ToastHolder.Parent then return end
 	if not App.Visible and not Cfg.Toasts and not App.KeyUsed then return end   -- (a key you pressed always gets its answer)
 	col = col or T.Accent
@@ -23139,7 +23152,7 @@ function App.Flash(text, col, undo)
 		task.delay(0.3, function() U.Tween(g, 0.9, { Offset = Vector2.new(1, 0) }, Enum.EasingStyle.Sine) end)
 		task.delay(1.25, function() pcall(function() glint:Destroy() end) end)
 	end
-	local kind = undo and "trash" or (col == T.Good and "check") or ((col == T.Warn or col == T.Bad) and "alert") or "info"
+	local kind = undo and not label and "trash" or (col == T.Good and "check") or ((col == T.Warn or col == T.Bad) and "alert") or "info"
 	local stud, paint = U.Stud(f, kind, 36, { AnchorPoint = mid, Position = UDim2.new(0, 34, 0.5, 0), ZIndex = 5 })
 	paint(col)
 	local pop = U.New("UIScale", { Parent = stud, Scale = 0.3 })
@@ -23159,7 +23172,7 @@ function App.Flash(text, col, undo)
 		U.Tween(star, dur, { Position = UDim2.fromScale(0, 0.5) }, Enum.EasingStyle.Linear)
 	end
 	if undo then
-		local b = U.Button(f, "Undo", "primary", function()
+		local b = U.Button(f, label or "Undo", "primary", function()
 			if t.Used then return end
 			t.Used = true
 			App.DropToast(t)
@@ -29601,6 +29614,27 @@ function AB.SpotRule(key)
 	if r then return r end
 	if AB.IsBounty(key) then return { On = true, Aim = "strong", Wave = 0, Min = 3 } end
 	return { On = AB.IsPatrol(key), Aim = "crowd", Wave = 0, Min = AB.IsPatrol(key) and 1 or 3 }
+end
+-- the main switch goes on: a fresh start. What stopped, or waits after the game said no, is tried again straight away
+function AB.Fresh()
+	for _, n in ipairs({ "SpotBad", "SpotFails", "SpotWait", "SpotHit", "SpotWhy", "SpotCap", "AimBad", "ChainLast" }) do if AB[n] then table.clear(AB[n]) end end
+	for _, g in ipairs(AB.Collect()) do
+		for _, ab in ipairs(g.Items) do if AB.Ready(ab) then AB.SpotNext[ab] = nil end end
+	end
+end
+-- of these, the ones that go by themselves unless you switched them off on their own card (a bounty, Patrol): the main switch
+-- leaves those off, so it has to say so
+function AB.OffOnes(all)
+	local out = {}
+	for _, g in ipairs(all) do
+		if AB.SPOT[g.Kind] and (AB.IsBounty(g.Key) or AB.IsPatrol(g.Key)) and not AB.SpotRule(g.Key).On then table.insert(out, g) end
+	end
+	return out
+end
+function AB.OffText(off)
+	local names = {}
+	for _, g in ipairs(off) do table.insert(names, g.Tower .. "'s " .. g.Name) end
+	return table.concat(names, " and ") .. (#off == 1 and " is off" or " are off")
 end
 function AB.AreaOf(at, key) return string.sub(at, -#key - 1) == "|" .. key end   -- (a whole name: not "Super Hangar" for "Hangar")
 function AB.SetSpot(key, k, v)

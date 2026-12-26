@@ -60,6 +60,13 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.48.2
+Fix for the main switch of auto-ability.
+
+**Fixed**
+- **Switching auto-ability off and on did nothing for an ability that had stopped.** After the game said no a few times, Wspr held that ability back, and the main switch didn't change that. Now switching it on starts every ability afresh, straight away.
+- **It says when an ability is off on its own card.** The main switch leaves a bounty or Patrol off when you switched it off yourself. Now a message tells you, with **Turn on** right there, and it's also written under the main switches on the Setup tab.
+
 ### 1.48.1
 Fixes for the upgrade queue and Golden Mobster's bounty.
 
