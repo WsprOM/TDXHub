@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.55.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.55.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -4862,6 +4862,7 @@ function SR.Remap(old, new)
 		if ref then
 			R.ByHash[tostring(old)] = nil
 			R.ByHash[tostring(new)] = ref
+			R.Rev += 1
 		end
 	end
 	if GD.On then pcall(GD.OnRemap, old, new) end
@@ -4904,6 +4905,7 @@ function SR.Track()
 				end
 				if best then
 					R.ByHash[tostring(best.Hash)] = p.Step
+					R.Rev += 1   -- (the file of the running match says which step a tower is)
 					table.remove(R.Pending, i)
 				end
 			end
@@ -5753,13 +5755,22 @@ function BL.JoinNow()
 	if type(j) == "table" and type(j.Pick) == "string" and tonumber(j.At) and os.time() - j.At < 900 then return j.Pick end
 	return nil
 end
+-- (nothing in the game runs faster than 10x: a bigger number is something else, like how fast you walk)
+function BL.IsSpeed(v) return type(v) == "boolean" or type(v) == "number" and v > 0 and v <= 10 end
+function BL.FixSpeed(b)
+	if type(b.SpeedLog) ~= "table" then return end
+	for i = #b.SpeedLog, 1, -1 do
+		local x = b.SpeedLog[i]
+		if type(x) == "table" and type(x.V) == "number" and not BL.IsSpeed(x.V) then table.remove(b.SpeedLog, i) end
+	end
+end
 -- the game speed, when the game shows it as an attribute (otherwise it's known from your speed clicks)
 function BL.SpeedNow()
 	for _, holder in ipairs({ workspace, S.ReplicatedStorage, workspace:FindFirstChild("Game") or false }) do
 		if holder then
 			for k, v in pairs(holder:GetAttributes()) do
 				local l = string.lower(k)
-				if (string.find(l, "speed", 1, true) or string.find(l, "timescale", 1, true)) and (type(v) == "number" or type(v) == "boolean") then return v end
+				if (string.find(l, "speed", 1, true) or string.find(l, "timescale", 1, true)) and BL.IsSpeed(v) then return v end
 			end
 		end
 	end
@@ -5837,15 +5848,315 @@ end
 function BL.FixEndless(b)
 	if b.Result == "won" and type(b.Mode) == "string" and string.find(string.lower(b.Mode), "endless", 1, true) and (tonumber(b.Waves) or 0) < 200 then b.Result = "lost" end
 end
+-- THE SAME MATCH GOES ON. Wspr can be loaded again in the middle of a match (a new version, the executor was closed).
+-- The recording then goes on where it was. Before 1.55.1 a second battle began there, with only the towers that were
+-- standing, and a strategy made from it had none of the steps before. For this the file of the running match also says
+-- which server it was (Job), which step every tower is (Refs) and which clicks were still waiting for an answer (Open)
+function BL.Mark(R)
+	local open, z = {}, R.Zero or {}
+	for _, p in ipairs(R.Pending) do table.insert(open, p.Step) end
+	for _, by in pairs(R.Press or {}) do
+		for _, P in pairs(by) do for _, x in ipairs(P.Wait) do table.insert(open, x.S.I) end end
+	end
+	return { Job = game.JobId, At = os.time(), Secs = BL.Secs(), Refs = table.clone(R.ByHash), Open = open,
+		Back = AR.Stats.Replaced - (z.Back or 0), Fixes = App.RP.Done - (z.Fixes or 0), Given = (App.RP.Given or 0) - (z.Given or 0) }
+end
+-- was this one being recorded in the server you're in?
+function BL.Here(b)
+	local n = b.Now
+	return type(n) == "table" and type(n.Refs) == "table" and type(n.Job) == "string" and n.Job ~= "" and n.Job == game.JobId
+		and type(n.At) == "number" and type(n.Secs) == "number" and not b.Result and b.Place == game.PlaceId and Cfg.BattleLog and not Live.Lobby
+end
+function BL.SpotOf(s)
+	local p = type(s) == "table" and type(s.Pos) == "table" and AR.Dec(s.Pos) or nil
+	if typeof(p) == "CFrame" then p = p.Position end
+	return typeof(p) == "Vector3" and p or nil
+end
+-- go on with it. true = it's the battle being recorded now, false = it's another match, nil = too early to say
+function BL.GoOn(b)
+	local n, mine = b.Now, {}
+	for _, e in ipairs(Reg.List) do if e.Mine and e.Hash ~= nil and not e.Blocked then mine[tostring(e.Hash)] = e end end
+	local all, hit = 0, 0
+	for h, i in pairs(n.Refs) do
+		local st, e = b.Steps[i], mine[h]
+		if st then all += 1 end
+		if st and e then
+			local p, at = D.Pivot(e.M), BL.SpotOf(st)
+			if AR.Key(e.Name) == AR.Key(st.Tower) or p and at and AR.Flat(p, at) < 3 then hit += 1 end
+		end
+	end
+	local log = type(b.WaveLog) == "table" and b.WaveLog or {}
+	local last = log[#log] and tonumber(log[#log].W) or 0
+	if hit == 0 then
+		-- none of its towers is here (yet): the game may still be telling. After that the wave decides
+		local w = tonumber((App.Data or {}).Wave)
+		BL.RestAt = BL.RestAt or os.clock()
+		if os.clock() - BL.RestAt < 8 and (all > 0 or not w or w < last) then return nil end
+		if not w or w < last or os.time() - n.At > 600 then return false end
+	end
+	local now, open = os.clock(), {}
+	for _, i in ipairs(type(n.Open) == "table" and n.Open or {}) do open[i] = true end
+	b.Now = nil
+	b.Started = now - n.Secs - math.clamp(os.time() - n.At, 0, 7200)
+	local R = SR.NewRecorder(b)
+	R.Before = {}   -- (a tower without a step was placed while Wspr was away: it's taken in like any whose placing wasn't seen)
+	for h, i in pairs(n.Refs) do if b.Steps[i] then R.ByHash[h] = i end end
+	for i, s in ipairs(b.Steps) do
+		if s.K == "upgrade" and not s.Failed and type(s.Ref) == "number" and type(s.Path) == "number" then
+			local P = SR.PressOf(R, s.Ref, s.Path)
+			if open[i] then table.insert(P.Wait, { S = s, At = now }) else P.Got += 1 end
+		elseif s.K == "skip" and type(s.Wave) == "number" then R.Skips[string.format("%d", s.Wave)] = s
+		elseif s.K == "place" and open[i] and BL.SpotOf(s) then table.insert(R.Pending, { Step = i, Name = s.Tower, Pos = BL.SpotOf(s), T = now }) end
+	end
+	R.Zero = { Back = AR.Stats.Replaced - (tonumber(n.Back) or 0), Fixes = App.RP.Done - (tonumber(n.Fixes) or 0), Given = (App.RP.Given or 0) - (tonumber(n.Given) or 0) }
+	local sp = type(b.SpeedLog) == "table" and b.SpeedLog[#b.SpeedLog]
+	R.LastWave, R.LastSpeed = log[#log] and last or nil, sp and sp.V
+	R.Again, R.Rev = now, 1
+	-- where each tower was placed: auto-replace needs that too, and a plane isn't above its spot
+	R.Homes = {}
+	for h, i in pairs(n.Refs) do if mine[h] and b.Steps[i] and BL.SpotOf(b.Steps[i]) then R.Homes[h] = b.Steps[i] end end
+	BL.R = R
+	Con.Log("INFO", string.format("battle log: going on with this match's recording on %s (%d steps so far, %d of %d towers found, wave %d)", tostring(b.Map), #b.Steps, hit, all, last))
+	pcall(BL.Homes, R)
+	return true
+end
+function BL.Homes(R)
+	for _, e in ipairs(Reg.List) do
+		local h = e.Mine and e.Hash ~= nil and tostring(e.Hash)
+		local st, k = h and R.Homes[h], AR.Known[e.M]
+		if st and k then
+			R.Homes[h] = nil
+			if k.Raw == nil and AR.Key(e.Name) == AR.Key(st.Tower) then
+				k.PlaceName, k.Raw, k.PlacePos, k.Rot = st.Tower, AR.Dec(st.Pos), BL.SpotOf(st), st.Rot
+			end
+		end
+	end
+	if next(R.Homes) == nil or os.clock() - R.Again > 30 then R.Homes = nil end
+end
+-- a battle goes to the others
+function BL.Put(b)
+	b.Now, b.Started = nil, nil
+	for _, x in ipairs(BL.List) do if x.Id == b.Id then return end end
+	table.insert(BL.List, 1, b)
+	BL.WriteList()
+end
+-- TWO HALVES OF ONE MATCH, saved before 1.55.1: they become one battle again. b is the later one, it begins with the
+-- towers that were standing. Those have to be the ones a ended with, at the right time and wave, or nothing is joined
+function BL.IdTime(b)
+	local y, mo, d, h, mi, s = string.match(tostring(b.Id), "^(%d%d%d%d)(%d%d)(%d%d)(%d%d)(%d%d)(%d%d)")
+	return y and os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi), sec = tonumber(s) }) or nil
+end
+-- the towers standing at the end of a battle (start: the ones it began with), with their levels and targeting
+function BL.Stand(b, start)
+	local at, out = {}, {}
+	for i, s in ipairs(b.Steps) do
+		if start and not s.Start then break end
+		if not s.Failed then
+			local t = at[s.Ref]
+			if s.K == "place" then
+				t = { I = i, Tower = AR.Key(s.Tower), P = BL.SpotOf(s), Lv = {} }
+				at[i] = t
+				table.insert(out, t)
+			elseif t and s.K == "upgrade" then t.Lv[s.Path] = (t.Lv[s.Path] or 0) + 1
+			elseif t and s.K == "sell" then t.Gone = true
+			elseif t and s.K == "act" then
+				local v = SR.AimOfStep(s)
+				if v ~= nil then t.Aim = v end
+			end
+		end
+	end
+	for i = #out, 1, -1 do if out[i].Gone or not out[i].P then table.remove(out, i) end end
+	return out
+end
+-- do they belong together? { [a step of b] = the step of a that's the same tower }
+function BL.Fit(a, b)
+	local first = b.Steps[1]
+	if a == b or a.Result or not (first and first.Start) or a.Map ~= b.Map or a.Place ~= b.Place or (a.Mode and b.Mode and a.Mode ~= b.Mode) then return nil end
+	local ta, tb = BL.IdTime(a), BL.IdTime(b)
+	local gap = ta and tb and tb - ta - (tonumber(a.Duration) or 0)
+	if not gap or gap < -15 or gap > 300 then return nil end
+	local log = type(b.WaveLog) == "table" and b.WaveLog[1]
+	local wa, wb = tonumber(a.Waves) or 0, log and tonumber(log.W)
+	if not wb or wb < wa or wb > wa + 8 then return nil end
+	local A, B, map, exact, all = BL.Stand(a), BL.Stand(b, true), {}, 0, 0
+	for _, t in ipairs(B) do
+		local best, bd = nil, 1.5
+		for _, u in ipairs(A) do
+			local d = not u.Taken and u.Tower == t.Tower and AR.Flat(u.P, t.P)
+			if d and d < bd then best, bd = u, d end
+		end
+		if best then best.Taken, map[t.I], t.To = true, best.I, best exact += 1 all += 1 end
+	end
+	-- the rest are planes, saved where they were flying: the same kind, with the same levels and targeting if there's one
+	while true do
+		local bt, bu, bd = nil, nil, math.huge
+		for _, t in ipairs(B) do
+			for _, u in ipairs(A) do
+				if not t.To and not u.Taken and u.Tower == t.Tower then
+					local d = AR.Flat(u.P, t.P)
+					if d < 60 then
+						for p = 1, 3 do d += 100 * math.abs((u.Lv[p] or 0) - (t.Lv[p] or 0)) end
+						if (u.Aim or 0) ~= (t.Aim or 0) then d += 30 end
+						if d < bd then bt, bu, bd = t, u, d end
+					end
+				end
+			end
+		end
+		if not bt then break end
+		bu.Taken, map[bt.I], bt.To = true, bu.I, bu
+		all += 1
+	end
+	if exact < 1 or all < #B * 0.6 then return nil end
+	return map, B, tb - ta, wb
+end
+function BL.Join(a, b, map, B, off, wb)
+	local c = table.clone(a)
+	local steps, to, skips = {}, {}, {}
+	local function put(s)
+		table.insert(steps, s)
+		s.I = #steps
+		if s.K == "skip" and s.Wave then skips[s.Wave] = s end
+		return s
+	end
+	local function late(s) return math.floor(((tonumber(s.T) or 0) + off) * 10 + 0.5) / 10 end
+	for _, s in ipairs(a.Steps) do put(table.clone(s)) end
+	for i, j in pairs(map) do to[i] = j end
+	-- what changed in between: levels, targeting, a tower nobody saw being placed
+	local by, has = {}, {}
+	for _, t in ipairs(B) do by[t.I] = t end
+	for i, s in ipairs(b.Steps) do
+		local ref = s.K == "place" and i or s.Ref
+		local new = nil
+		if s.Start then
+			local t = by[ref]
+			local old = t and t.To
+			if not old then new = true   -- it wasn't in the first half
+			elseif s.K == "upgrade" then
+				local k = ref .. "|" .. tostring(s.Path)
+				has[k] = (has[k] or 0) + 1
+				new = has[k] > (old.Lv[s.Path] or 0)
+			elseif s.K == "act" then new = SR.AimOfStep(s) ~= nil and SR.AimOfStep(s) ~= (old.Aim or 0) end
+		else new = true end
+		if new and s.K == "skip" and skips[s.Wave] then   -- (one vote for a wave: the last one)
+			skips[s.Wave].T, skips[s.Wave].WT, new = late(s), s.WT, false
+		end
+		if new and (s.Ref == nil or to[s.Ref]) then
+			local x = table.clone(s)
+			x.T, x.Start = late(s), nil
+			if s.Start then x.Wave = wb end
+			if s.Ref ~= nil then x.Ref = to[s.Ref] end
+			put(x)
+			if s.K == "place" then to[i] = x.I end
+		end
+	end
+	c.Steps, c.Now, c.Started = steps, nil, nil
+	c.WaveLog, c.SpeedLog = type(a.WaveLog) == "table" and table.clone(a.WaveLog) or {}, type(a.SpeedLog) == "table" and table.clone(a.SpeedLog) or {}
+	local last = c.WaveLog[#c.WaveLog] and tonumber(c.WaveLog[#c.WaveLog].W) or -1
+	for _, x in ipairs(b.WaveLog) do
+		if tonumber(x.W) and x.W > last then
+			local y = table.clone(x)
+			y.T, last = late(x), x.W
+			table.insert(c.WaveLog, y)
+		end
+	end
+	for _, x in ipairs(type(b.SpeedLog) == "table" and b.SpeedLog or {}) do
+		local l = c.SpeedLog[#c.SpeedLog]
+		if not l or l.V ~= x.V then
+			local y = table.clone(x)
+			y.T = late(x)
+			table.insert(c.SpeedLog, y)
+		end
+	end
+	c.Waves, c.Players = math.max(tonumber(a.Waves) or 0, tonumber(b.Waves) or 0), math.max(tonumber(a.Players) or 1, tonumber(b.Players) or 1)
+	c.Duration, c.EndT = off + (tonumber(b.Duration) or 0), b.EndT and off + b.EndT or nil
+	c.Mode, c.Join, c.Max = a.Mode or b.Mode, a.Join or b.Join, b.Max or a.Max
+	c.Result, c.Hp, c.Cash, c.Back, c.Fixes, c.Given = b.Result, b.Hp, b.Cash, b.Back, b.Fixes, b.Given
+	return c
+end
+-- a strategy saved from the second half gets the first half too, when nobody changed its steps since
+function BL.Mend(b, c)
+	SR.Load()
+	local n = 0
+	for _, rec in ipairs(SR.Saved) do
+		local same = rec.FromBattle and rec.Created == b.Created and rec.Map == b.Map and #rec.Steps == #b.Steps
+		if same then
+			for i, s in ipairs(b.Steps) do
+				local x = rec.Steps[i]
+				if x.K ~= s.K or x.Ref ~= s.Ref or x.T ~= s.T or x.Tower ~= s.Tower or x.Path ~= s.Path then same = false break end
+			end
+		end
+		if same then
+			rec.Steps, rec.Waves = BL.StepsOf(c)
+			rec.Created = c.Created
+			n += 1
+			Con.Event("info", "The strategy " .. tostring(rec.Name) .. " was only the second half of its match. The first half is in it now")
+			if GD.On and GD.Rec == rec then task.defer(function() if GD.On and GD.Rec == rec then GD.Start(rec, GD.Title) end end) end
+		end
+	end
+	if n > 0 then
+		SR.Write()
+		App.SRSavedSig = nil
+	end
+	return n
+end
+-- look through the saved battles for halves. Newest first: the second half stands before the first
+function BL.JoinHalves()
+	local n, i = 0, 1
+	while i < #BL.List do
+		local b, on = BL.List[i], false
+		if b.Steps[1] and b.Steps[1].Start then
+			for j = i + 1, math.min(i + 3, #BL.List) do
+				local a = BL.List[j]
+				local ok, map, B, off, wb = pcall(BL.Fit, a, b)
+				if ok and map then
+					local okJ, c = pcall(BL.Join, a, b, map, B, off, wb)
+					if okJ and c then
+						pcall(BL.Mend, b, c)
+						table.remove(BL.List, j)
+						BL.List[i] = c
+						n, on = n + 1, true
+						Con.Log("INFO", string.format("battle log: two halves of one match joined: %s, %d + %d steps -> %d, wave %d", BL.Title(c), #a.Steps, #b.Steps, #c.Steps, c.Waves))
+						break
+					elseif not okJ then Con.Log("WARN", "battle log: couldn't join two halves: " .. tostring(c)) end
+				elseif not ok then Con.Log("WARN", "battle log: couldn't compare two battles: " .. tostring(map)) end
+			end
+		end
+		if not on then i += 1 end   -- (the joined one may be a second half itself)
+	end
+	return n
+end
+-- the whole battle, when this one is the second half of another
+function BL.Whole(b)
+	if b.Steps and b.Steps[1] and b.Steps[1].Start then
+		for _, a in ipairs(BL.List) do
+			local ok, map, B, off, wb = pcall(BL.Fit, a, b)
+			if ok and map then
+				local okJ, c = pcall(BL.Join, a, b, map, B, off, wb)
+				if okJ and c then return c end
+			end
+		end
+	end
+	return b
+end
+-- the wave Wspr was loaded at, when it wasn't there from the start
+function BL.From(b)
+	local s, x = type(b.Steps) == "table" and b.Steps[1], type(b.WaveLog) == "table" and b.WaveLog[1]
+	local w = s and s.Start and type(x) == "table" and tonumber(x.W)
+	return w and w > 0 and w or nil
+end
+function BL.Late(b)
+	local w = BL.From(b)
+	return w and ("Wspr was loaded at wave " .. w .. " of this match, so what you did before that isn't in it. It begins with the towers that were standing.") or nil
+end
 function BL.Load()
 	if BL.Loaded then return end
 	BL.Loaded = true
 	if not Store.Can then return end
+	local raw
 	if isfile(BL.File) then
-		local raw
 		local ok, data = pcall(function() raw = readfile(BL.File) return S.HttpService:JSONDecode(raw) end)
 		if ok and type(data) == "table" and type(data.Battles) == "table" then
-			for _, b in ipairs(data.Battles) do if BL.Valid(b) then pcall(BL.FixStart, b) pcall(BL.FixEndless, b) table.insert(BL.List, b) end end
+			for _, b in ipairs(data.Battles) do if BL.Valid(b) then pcall(BL.FixStart, b) pcall(BL.FixEndless, b) pcall(BL.FixSpeed, b) table.insert(BL.List, b) end end
 		else Store.KeepBad(BL.File, raw, data) end
 	end
 	local okN, b = pcall(function() return isfile(BL.NowFile) and S.HttpService:JSONDecode(readfile(BL.NowFile)) end)
@@ -5855,11 +6166,18 @@ function BL.Load()
 		if not dup and (#b.Steps > 0 or (type(b.WaveLog) == "table" and #b.WaveLog > 0)) then
 			pcall(BL.FixStart, b)
 			pcall(BL.FixEndless, b)
-			table.insert(BL.List, 1, b)
-			BL.WriteList()
+			pcall(BL.FixSpeed, b)
+			local ok, here = pcall(BL.Here, b)
+			if ok and here then BL.Rest = b   -- (the match you're in: BL.Begin goes on with it. Its file stays until then)
+			else BL.Put(b) end
 		end
 	end
-	if okN and b then BL.ClearNow() end
+	if okN and b and not BL.Rest then BL.ClearNow() end
+	local ok, n = pcall(BL.JoinHalves)
+	if ok and n > 0 then
+		if raw then pcall(writefile, "Wspr_battles_old.json", raw) end   -- (the halves as they were)
+		BL.WriteList()
+	elseif not ok then Con.Log("WARN", "battle log: joining halves failed: " .. tostring(n)) end
 end
 -- the battle being recorded, ready to save (a shallow copy without the clock it started at)
 function BL.Snapshot()
@@ -5869,7 +6187,9 @@ function BL.Snapshot()
 end
 function BL.SaveNow()
 	if not (BL.R and Store.Can) then return false end
-	local ok, err = pcall(function() writefile(BL.NowFile, S.HttpService:JSONEncode(BL.Snapshot())) end)
+	local snap = BL.Snapshot()
+	pcall(function() snap.Now = BL.Mark(BL.R) end)
+	local ok, err = pcall(function() writefile(BL.NowFile, S.HttpService:JSONEncode(snap)) end)
 	if not ok then Con.Log("WARN", "couldn't save " .. BL.NowFile .. ": " .. tostring(err)) end
 	return ok
 end
@@ -5877,6 +6197,16 @@ function BL.Begin()
 	if BL.R or not Cfg.BattleLog or Live.Lobby then return end
 	BL.Load()
 	pcall(Reg.Rebuild)
+	if BL.Rest then
+		local b = BL.Rest
+		local ok, on = pcall(BL.GoOn, b)
+		if ok and on == nil then return end   -- (a moment more: its towers aren't there yet)
+		BL.Rest, BL.RestAt = nil, nil
+		if ok and on then return end
+		if not ok then Con.Log("WARN", "battle log: couldn't go on with the recording: " .. tostring(on)) end
+		BL.R = nil
+		BL.Put(b)
+	end
 	local rec = {
 		Version = 1, Battle = true, Id = os.date("%Y%m%d%H%M%S") .. "-" .. tostring(math.random(1000, 9999)),
 		Map = SR.MapName(), Mode = BL.ModeNow(), Join = BL.JoinNow(), Place = game.PlaceId, Started = os.clock(), Created = os.date("%Y-%m-%d %H:%M"),
@@ -5922,7 +6252,9 @@ function BL.Tick()
 	if #rec.Loadout == 0 and #AR.Loadout > 0 then rec.Loadout = table.clone(AR.Loadout) end
 	local d = App.Data or {}
 	local w, secs = tonumber(d.Wave), BL.Secs()
-	if w and w ~= R.LastWave then
+	if R.Homes then pcall(BL.Homes, R) end
+	-- (right after loading the wave can still be read wrong: a match that goes on doesn't go back)
+	if w and w ~= R.LastWave and not (R.Again and now - R.Again < 10 and w < (R.LastWave or 0)) then
 		R.LastWave = w
 		table.insert(rec.WaveLog, { W = w, T = secs, Cash = AR.Cash(), Hp = d.Hp, Max = d.Max })
 		if w > (rec.Waves or 0) then rec.Waves = w end
@@ -5980,6 +6312,8 @@ function BL.Summary(b)
 	local c = BL.Counts(b)
 	local at = string.match(tostring(b.Created or ""), "%d%d:%d%d$")   -- (the day is the heading above it)
 	local parts = { (BL.R and BL.R.Rec == b and "running for " or "lasted ") .. BL.Clock(b.Duration), "wave " .. tostring(b.Waves or "?") }
+	local from = BL.From(b)
+	if from then parts[2] = "wave " .. from .. " to " .. tostring(b.Waves or "?") .. " (Wspr was loaded at wave " .. from .. ")" end
 	if at then table.insert(parts, 1, "at " .. at) end
 	parts[1] = string.upper(string.sub(parts[1], 1, 1)) .. string.sub(parts[1], 2)
 	if b.Result then table.insert(parts, b.Result) end
@@ -5993,25 +6327,32 @@ function BL.Summary(b)
 	return table.concat(parts, "  ·  ")
 end
 -- a battle -> a saved strategy (every place, upgrade, sell, skip vote and speed change, in order)
-function BL.ToStrategy(b)
+function BL.StepsOf(b)
 	local steps = {}
 	for i, st in ipairs(b.Steps or {}) do
 		steps[i] = table.clone(st)
 		if st.K == "skip" and steps[i].WT == nil then steps[i].WT = SR.StepWT(b, st) end
 	end
-	if #steps == 0 then return nil, "nothing was placed, upgraded or sold in this battle" end
 	local waves = 0
 	for _, st in ipairs(steps) do if type(st.Wave) == "number" and st.Wave > waves then waves = st.Wave end end
+	return steps, waves
+end
+function BL.ToStrategy(b)
+	b = BL.Whole(b)
+	local steps, waves = BL.StepsOf(b)
+	if #steps == 0 then return nil, "nothing was placed, upgraded or sold in this battle" end
 	local rec = { Version = 1, Map = b.Map, Mode = b.Mode, Join = b.Join, Place = b.Place, Created = b.Created, Steps = steps, Waves = waves, FromBattle = true,
 		Loadout = type(b.Loadout) == "table" and table.clone(b.Loadout) or nil }
 	rec.Name = SR.FreeName(BL.Title(b) .. "  ·  " .. U.Date(b.Created))
 	table.insert(SR.Saved, 1, rec)
 	SR.Write()
-	Con.Event("info", "Saved a battle as the strategy " .. rec.Name)
-	return rec
+	local late = BL.Late(b)
+	Con.Event("info", "Saved a battle as the strategy " .. rec.Name .. (late and (". " .. late) or ""))
+	return rec, late
 end
 -- a code for a battle, the same kind as a strategy's
 function BL.Export(b)
+	b = BL.Whole(b)
 	local rec = table.clone(b)
 	rec.Name = BL.Title(b) .. "  ·  " .. U.Date(b.Created)
 	return SR.Export(rec)
@@ -9972,6 +10313,7 @@ function F.Open(rec, test)
 			local r, why = BL.ToStrategy(rec)
 			if not r then App.Flash("Can't save it: " .. tostring(why), T.Warn) return end
 			F.Saved, App.SRSavedSig = true, nil
+			if why then App.Flash("Saved. " .. why, T.Warn) end
 			o.Color(T.Good, "Saved", "i_check")
 			U.Burst(F.Stage, o.B.Position, 170, T.Good, 8)
 		end })
@@ -14607,6 +14949,10 @@ function App.TC.Does(x, groups)
 	d.Aim = Cfg.AimAuto and d.Pick ~= nil
 	for _, g in ipairs(groups) do
 		if AR.Key(g.Tower) == x.K and g.Kind ~= "passive" then
+			if g.Kind == nil then
+				g = table.clone(g)
+				g.Kind = "auto"
+			end
 			table.insert(d.Abs, g)
 			if Cfg.AutoAbility and App.ABUses(g) and not d.Uses then
 				d.Uses = g
@@ -23035,7 +23381,7 @@ function App.BLRenderList(all)
 				local rec, why = BL.ToStrategy(b)
 				if not rec then App.Flash("Can't save it: " .. tostring(why), T.Warn) return end
 				App.SRSavedSig = nil
-				App.Flash("Saved as " .. rec.Name .. ". Its Guide is on the Strategies tab.", T.Good)
+				App.Flash("Saved as " .. rec.Name .. ". " .. (why or "Its Guide is on the Strategies tab."), why and T.Warn or T.Good)
 			end, 122 },
 			{ "Share", nil, function()
 				local ok, code = pcall(BL.Export, b)
@@ -32945,6 +33291,15 @@ function AB.FireSpot(g, ai, e, ab, call, s, rule)
 		back()
 		if s.Foe then AB.Marked[AB.FoeKey(s.Foe)] = nil end
 		local range = AB.RangeOf(e, ab)
+		pcall(function()
+			local f = s.Foe
+			local at2 = f and f.P
+			AB.Nos = AB.Nos or {}
+			table.insert(AB.Nos, 1, string.format("%s  wave %s  %s  spot %.1f %.1f %.1f  ·  %s%s%s%s  ·  %s, %d there  ·  tower #%s level %s, cooldown before %.1f  ·  answer: %s", os.date("%H:%M:%S"), tostring((App.Data or {}).Wave), key, s.P.X, s.P.Y, s.P.Z,
+				s.Mine and "your spot" or tostring(rule.Aim), s.Lead and ", ahead of it" or "", s.Again and ", the same spot again" or "", s.Far and ", far" or "",
+				at2 and string.format("%s at %.1f %.1f %.1f", tostring(f.Model and f.Model.Name or f.Id or "enemy"), at2.X, at2.Y, at2.Z) or "no enemy", tonumber(s.N) or 0, h, tostring(e.Level), before or 0, tostring(said or "no")))
+			AB.Nos[13] = nil
+		end)
 		AB.LastNo[key] = string.format("%s  ·  %s from the tower, reach %s, %s, wave %s", tostring(said or "no reason given"), dist and string.format("%.0f studs", dist) or "?",
 			range and string.format("%.0f", range) or "not limited", s.Mine and "your spot" or tostring(rule.Aim), tostring((App.Data or {}).Wave))
 		if s.Again and area then
@@ -33630,6 +33985,7 @@ function AB.FoeReport(out)
 	table.insert(out, "  bosses: " .. (#boss > 0 and table.concat(boss, ", ") or "none seen") .. "  ·  sure=" .. tostring(AB.BossSure) .. "  ·  not bosses: " .. table.concat(other, ", ", 1, math.min(#other, 30)))
 	for _, x in ipairs(AB.Saw) do table.insert(out, "  used by hand: " .. x) end
 	for key, x in pairs(AB.LastNo) do table.insert(out, "  last no to " .. key .. ": " .. x) end
+	for _, x in ipairs(AB.Nos or {}) do table.insert(out, "  refused: " .. x) end
 	for _, g in ipairs(AB.Collect()) do
 		if not g.Auto then
 			local rule, own, m = AB.SpotRule(g.Key), 0, AB.SpotFor(g.Key)

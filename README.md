@@ -60,6 +60,20 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.55.1
+**Strategies are whole again** when Wspr was loaded a second time during a match, and the Towers page no longer crashes with an Aviator. Tested in a test copy of the game, not in a live match yet.
+
+**Fixed**
+- **Missing steps in a strategy.** When you loaded Wspr again in the middle of a match (for an update, for example), the battle log began a second battle, and a strategy made from it had none of the steps before. Now the recording goes on where it was. Towers you placed and levels you bought while Wspr was away are taken in as well.
+- **Battles that were saved in two halves are joined** the next time Wspr loads, and so is a strategy you made from the second half, as long as you didn't change its steps. The halves as they were stay in `Wspr_battles_old.json`.
+- **My towers:** opening the card of a tower with an ability that needs no aiming (Aviator, EDJ...) stopped the page. Such an ability now has its own switch there.
+- After loading Wspr again, auto-replace knows the exact spot of the towers it saw you place. A flying Aviator isn't put back where it just happened to be.
+- The battle log no longer shows a wrong game speed like 17.32x.
+
+**New**
+- When Wspr was loaded in the middle of a match and has no first half, the battle log says from which wave on it recorded, and so does saving it as a strategy.
+- The test report lists the spots the game refused for an ability, with the enemy it was aimed at.
+
 ### 1.55.0
 The **planner's tools have sounds** too, on the map picture and when you draw in a match, in all three styles. Tested in a test copy of the game, not in a live match yet.
 
