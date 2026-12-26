@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.45.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.46.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -1047,6 +1047,7 @@ App.Art5 = { Wait = {}, Pre = "r4_", Names = { "kit" }, KIT = {
 App.Art6 = { Wait = {}, Pre = "r4_", Names = { "seal" }, Kit = "seal", KIT = {
 	bigS = { 0, 0, 500, 500 }, bigL = { 504, 0, 500, 500 }, bigC = { 0, 504, 500, 500 }, bigT = { 504, 504, 500, 500 }
 } }
+App.Art7 = { Wait = {}, Pre = "r4_", Names = { "dial" }, Kit = "dial", KIT = { dialS = { 0, 0, 500, 500 }, dialW = { 504, 0, 500, 500 }, dialB = { 0, 504, 500, 500 }, dialG = { 504, 504, 500, 500 } } }
 function App.Art.Load(A)
 	if A.Left then return end
 	A.Left = #A.Names
@@ -1087,6 +1088,7 @@ App.Art.Load(App.Art3)
 App.Art.Load(App.Art4)
 App.Art.Load(App.Art5)
 App.Art.Load(App.Art6)
+App.Art.Load(App.Art7)
 -- the set a small picture is in
 function App.Art.Of(name)
 	for _, n in ipairs({ "Art2", "Art3", "Art5", "Art6", "Art7", "Art8" }) do
@@ -1151,7 +1153,7 @@ end
 -- a round picture that shows as far as something is (0 to 1), from the top and clockwise: a half for the first 180 degrees and
 -- one for the rest. Returns { F, Set(how far, seconds), Color(c) }
 function U.Dial(parent, name, props)
-	props.Parent = parent
+	props.Parent, props.Size = parent, props.Size or UDim2.fromScale(1, 1)
 	local d = { F = U.Frame(props), G = {}, P = {} }
 	for i = 1, 2 do
 		local half = U.Frame({ Parent = d.F, Name = "Half", ClipsDescendants = true, Position = UDim2.fromScale(i == 1 and 0.5 or 0, 0), Size = UDim2.fromScale(0.5, 1) })
@@ -11909,119 +11911,7 @@ App.SwitchAfter.AutoAbility = function(v) App.Flash(v and "Auto-ability is on" o
 --// PAGE: OVERVIEW
 --// ==========================================================
 App.Boot.Step("Building the window", 0.6)
-App.PO = App.ScrollPage("Overview", "Overview", "Your match at a glance")
-do
-	local sc = App.PO.Scroll
-	local tiles = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 98), LayoutOrder = 1 })
-	U.New("UIGridLayout", { Parent = tiles, CellSize = UDim2.new(0.25, -9, 0, 98), CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder })
-	App.OWave = U.Stat(tiles, "Wave", 1, nil, "g4")
-	App.OCash = U.Stat(tiles, "Cash", 2, nil, "g2")
-	App.OBase = U.Stat(tiles, "Base health", 3, nil, "g3")
-	App.OTowers = U.Stat(tiles, "Your towers", 4, nil, "g10")
-
-	-- automation cards
-	local row = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 188), LayoutOrder = 2 })
-	U.List(Enum.FillDirection.Horizontal, 12).Parent = row
-	local function autoCard(order, icon, title, key, page)
-		local c = U.Card(row, order, { Size = UDim2.new(0.5, -6, 1, 0), AutomaticSize = Enum.AutomaticSize.None })
-		U.Pad(16).Parent = c
-		local sign, setSign = U.Sign(c, icon, 42, { Position = UDim2.fromOffset(-4, -5) })
-		-- it's lit while the automation is on
-		local function lit()
-			local on = Cfg[key] and true or false
-			setSign(on and T.White or T.Sub, on and T.AccentHi or T.Sub, on and 0 or 0.4, on and T.AccentLo or T.Ink, on and 0.2 or 0.3)
-		end
-		Theme.Paint(sign, lit)
-		App.BindSwitch(key, lit)
-		U.Text({ Parent = c, Text = title, Font = T.Bold, TextSize = 15, TextColor3 = T.Text, Position = UDim2.fromOffset(48, -1), Size = UDim2.new(1, -104, 0, 18) })
-		local state = U.Text({ Parent = c, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(48, 18), Size = UDim2.new(1, -96, 0, 15) })
-		local holder = U.Frame({ Parent = c, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 5), Size = UDim2.fromOffset(44, 22) })
-		App.BindSwitch(key, (U.Switch(holder, Cfg[key], function(v) App.SetOption(key, v, true) end)))
-		local lines = U.Frame({ Parent = c, Position = UDim2.fromOffset(0, 46), Size = UDim2.new(1, 0, 1, -82) })
-		U.List(Enum.FillDirection.Vertical, 4).Parent = lines
-		local rows = {}
-		for i = 1, 3 do
-			local r = U.Frame({ Parent = lines, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = i, Visible = false })
-			local t = U.Text({ Parent = r, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Text, Size = UDim2.new(1, -96, 1, 0) })
-			local pill = U.Pill(r, "", T.Sub)
-			pill.AnchorPoint = Vector2.new(1, 0.5)
-			pill.Position = UDim2.new(1, 0, 0.5, 0)
-			rows[i] = { Row = r, Text = t, Pill = pill }
-		end
-		-- nothing to show: faint runes instead
-		local runes = U.Frame({ Parent = c, Name = "Runes", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 78), Size = UDim2.fromOffset(148, 26) })
-		for i = 1, 5 do Theme.Bind(U.Pic(runes, "g" .. i, { Position = UDim2.fromOffset((i - 1) * 32, 0), Size = UDim2.fromOffset(18, 26), ImageTransparency = 0.78 }), "ImageColor3", function() return T.AccentHi end) end
-		local function empty() runes.Visible = not (rows[1].Row.Visible or rows[2].Row.Visible or rows[3].Row.Visible) end
-		for _, x in ipairs(rows) do x.Row:GetPropertyChangedSignal("Visible"):Connect(empty) end
-		U.Line(c, false, { Position = UDim2.new(0, 0, 1, -36) })
-		local foot = U.Text({ Parent = c, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, -72, 0, 24) })
-		local open = U.Button(c, "Open", "ghost", function() App.Go(page) end, 70)
-		open.AnchorPoint = Vector2.new(1, 1)
-		open.Position = UDim2.new(1, 4, 1, 3)
-		return { State = state, Rows = rows, Foot = foot }
-	end
-	App.OAR = autoCard(1, "replace", "Auto-replace", "AutoReplace", "Queue")
-	App.OAB = autoCard(2, "abilities", "Auto-ability", "AutoAbility", "Setup")
-	-- the other automations: a switch, and what it's doing; a click on the card opens its page
-	local row2 = U.Frame({ Parent = sc, Size = UDim2.new(1, 0, 0, 82), LayoutOrder = 3 })
-	U.New("UIGridLayout", { Parent = row2, CellSize = UDim2.new(0.333, -8, 0, 82), CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder })
-	local function small(order, title, key, page)
-		local c = U.Card(row2, order, { AutomaticSize = Enum.AutomaticSize.None })
-		U.HoverBorder(c)
-		local go = U.New("TextButton", { Parent = c, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1) })
-		go.MouseButton1Click:Connect(function() App.Go(page) end)
-		U.Text({ Parent = c, Text = title, Font = T.Bold, TextSize = 14, TextColor3 = T.Text, Position = UDim2.fromOffset(14, 12), Size = UDim2.new(1, -72, 0, 20) })
-		local holder = U.Frame({ Parent = c, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 11), Size = UDim2.fromOffset(44, 22), ZIndex = 3 })
-		App.BindSwitch(key, (U.Switch(holder, Cfg[key], function(v) App.SetOption(key, v, true) end)))
-		return U.Text({ Parent = c, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(14, 40), Size = UDim2.new(1, -28, 0, 34) })
-	end
-	App.OUp, App.OAim, App.OSkip = small(1, "Upgrades", "UpgradeQueue", "Setup"), small(2, "Targeting", "AimAuto", "Setup"), small(3, "Wave skip", "AutoSkip", "Match")
-
-	-- recent activity
-	local act = U.Panel(sc, 4, 6)
-	local _, slot = U.Section(act, "Recent activity", 1, true)
-	U.Button(slot, "Clear", "ghost", function() table.clear(Con.Activity) Con.Rev += 1 end, 60)
-	App.OActList = U.Frame({ Parent = act, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
-	U.List(Enum.FillDirection.Vertical, 2).Parent = App.OActList
-	App.OActRows = {}
-
-	-- how Wspr is connected to the game
-	local sys = U.Panel(sc, 5, 10)
-	U.Section(sys, "Connection", 1)
-	local chips = U.Frame({ Parent = sys, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
-	local lay = U.List(Enum.FillDirection.Horizontal, 8)
-	pcall(function() lay.Wraps = true end)
-	lay.Parent = chips
-	App.OChips = {
-		List = U.Chip(chips, "Tower list", T.Muted, 1), Hook = U.Chip(chips, "Remote hook", T.Muted, 2),
-		Format = U.Chip(chips, "Placement", T.Muted, 3), Game = U.Chip(chips, "Game data", T.Muted, 4),
-		Build = U.Chip(chips, "Build", T.Muted, 5),
-	}
-end
-App.ACT_COLORS = { replaced = "Good", died = "Bad", sold = "Sub", upgraded = "Accent", ability = "Info", warn = "Warn", info = "Muted" }
-function App.RenderActivity()
-	for _, r in ipairs(App.OActRows) do r:Destroy() end
-	App.OActRows = {}
-	if #Con.Activity == 0 then
-		local f = U.Empty(App.OActList, "Nothing yet", "Replacements, deaths, upgrades and abilities show up here.", 1, 92)
-		table.insert(App.OActRows, f)
-		return
-	end
-	for i = 1, math.min(8, #Con.Activity) do
-		local a = Con.Activity[i]
-		local r = U.Frame({ Parent = App.OActList, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = i })
-		U.Text({ Parent = r, Text = a.Clock, Font = T.Mono, TextSize = 11, TextColor3 = T.Muted, Size = UDim2.new(0, 44, 1, 0) })
-		local col = T[App.ACT_COLORS[a.Kind] or "Muted"] or T.Muted
-		-- a line of time, with a diamond for each thing that happened
-		if i < math.min(8, #Con.Activity) then U.Frame({ Parent = r, BackgroundColor3 = T.Sub, BackgroundTransparency = 0.72, Position = UDim2.new(0, 53, 0.5, 0), Size = UDim2.new(0, 1, 1, 2) }) end
-		local dot = U.Frame({ Parent = r, BackgroundColor3 = col, BackgroundTransparency = 0, Position = UDim2.new(0, 50, 0.5, -3), Size = UDim2.fromOffset(7, 7), ZIndex = 2 })
-		U.Corner(UDim.new(1, 0)).Parent = dot
-		U.Gem(dot, 1.7)
-		U.Text({ Parent = r, Text = a.Text, Font = T.Regular, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(66, 0), Size = UDim2.new(1, -66, 1, 0) })
-		table.insert(App.OActRows, r)
-	end
-end
-App.RenderActivity()
+App.PO = App.ScrollPage("Overview", "Overview", "Your match at a glance")   -- (what's on it: MATCH BOARD, further down)
 -- one line about what auto-replace is busy with
 function App.ARWork()
 	local work = {}
@@ -12053,96 +11943,6 @@ function App.NextAbility()
 		end
 	end
 	return any, ready, soon, groups
-end
-App.PageUpdate.Overview = function()
-	local d = App.Data
-	App.OWave.Value.Text = d.Wave ~= nil and tostring(d.Wave) or "–"
-	local u = Tele.WaveUsed
-	App.OWave.Sub.Text = u and (u.Kind == "screen" and "from the screen" or "from game data") or "not found yet"
-	App.OCash.Value.Text = d.Cash ~= nil and ("$" .. U.Short(d.Cash)) or "–"
-	App.OCash.Sub.Text = AR.GameCash() and "from the game" or (d.Cash ~= nil and "from the screen" or "not found yet")
-	if d.Hp then
-		local f = (d.Max and d.Max > 0) and d.Hp / d.Max or nil
-		App.OBase.Value.Text = f and (math.floor(f * 100 + 0.5) .. "%") or U.Short(d.Hp)
-		App.OBase.Sub.Text = d.Max and (U.Short(d.Hp) .. " / " .. U.Short(d.Max)) or "health"
-		App.OBase.Bar.Visible = f ~= nil
-		if f then App.OBase.SetBar(f, U.HealthColor(f)) end
-	else
-		App.OBase.Value.Text = "–"
-		App.OBase.Sub.Text = "not found yet"
-		App.OBase.Bar.Visible = false
-	end
-	local mine, hashed = App.MineCount()
-	App.OTowers.Value.Text = tostring(mine)
-	App.OTowers.Sub.Text = mine > 0 and (hashed .. " with a hash") or "place a tower"
-	-- auto-replace card
-	local work = App.ARWork()
-	if not Cfg.AutoReplace then
-		App.OAR.State.Text = "Off  ·  dead towers stay gone"
-	elseif #work > 0 then
-		App.OAR.State.Text = U.Plural(#work, "tower") .. " in progress"
-	else
-		App.OAR.State.Text = "Watching " .. U.Plural(mine, "tower")
-	end
-	for i, r in ipairs(App.OAR.Rows) do
-		local w = work[i]
-		r.Row.Visible = w ~= nil
-		if w then
-			r.Text.Text = w.Name
-			U.SetPill(r.Pill, w.Busy and (w.Up and "upgrading" or "placing") or (string.find(w.Why, "cash", 1, true) and "needs cash" or "waiting"), w.Busy and T.Accent or T.Warn)
-		end
-	end
-	if #work == 0 and Cfg.AutoReplace then
-		local r = App.OAR.Rows[1]
-		r.Row.Visible = true
-		r.Text.Text = AR.Tpl and "Ready if a tower dies" or "Place one tower by hand"
-		U.SetPill(r.Pill, AR.Tpl and "ready" or "setup", AR.Tpl and T.Good or T.Warn)
-	end
-	App.OAR.Foot.Text = string.format("%d replaced  ·  %d upgrades  ·  %d died", AR.Stats.Replaced, AR.Stats.Upgrades, AR.Stats.Died)
-	-- auto-ability card
-	local any, ready, soon, groups = App.NextAbility()
-	if not Cfg.AutoAbility then
-		App.OAB.State.Text = "Off  ·  you use abilities yourself"
-	elseif not any then
-		App.OAB.State.Text = "No abilities it can use on your towers"
-	else
-		App.OAB.State.Text = ready > 0 and (ready .. " ready now") or ((soon < math.huge and soon > 0) and ("Next ready in " .. math.ceil(soon) .. "s") or "Waiting")
-	end
-	local shown = 0
-	for _, g in ipairs(groups) do
-		if shown >= 3 then break end
-		shown += 1
-		local r = App.OAB.Rows[shown]
-		r.Row.Visible = true
-		r.Text.Text = g.Name .. "  ·  " .. g.Tower
-		local st, col = App.AbilityState(g)
-		U.SetPill(r.Pill, st, col)
-	end
-	for i = shown + 1, 3 do App.OAB.Rows[i].Row.Visible = false end
-	App.OAB.Foot.Text = AB.Used .. " used this session"
-	-- the small ones
-	local goals, picks = 0, 0
-	for _, n in ipairs(App.UQGroupTypes()) do
-		local any
-		for _, x in ipairs(UQ.TypeGroups(n)) do any = any or (x.G and x.G.On and UQ.GroupWants(x.G)) end
-		if any then goals += 1 end
-		if AB.TG.Picks()[AR.Key(n)] then picks += 1 end
-	end
-	App.OUp.Text = not Cfg.UpgradeQueue and "Off  ·  nothing is bought for you" or (#UQ.List > 0 and (U.Plural(#UQ.List, "tower") .. " in the queue")) or (goals > 0 and (U.Plural(goals, "kind of tower", "kinds of tower") .. " with a goal")) or "On  ·  pick a goal on a tower's card"
-	App.OAim.Text = not Cfg.AimAuto and "Off  ·  Wspr leaves it alone" or (picks > 0 and (U.Plural(picks, "kind of tower", "kinds of tower") .. " with a pick")) or "On  ·  pick one on a tower's card"
-	App.OSkip.Text = not Cfg.AutoSkip and "Off  ·  you vote yourself" or (VS.Rule() == "only" and select(2, VS.Rule()) == "") and "On  ·  no waves picked yet" or VS.Why
-	-- activity + connection
-	if App.ActRev ~= Con.Rev then
-		App.ActRev = Con.Rev
-		App.RenderActivity()
-	end
-	local nC = AR.Count(D.Containers)
-	local hasList = Hash.HasList()
-	App.OChips.List:Set(hasList and ("Tower list  ·  live (" .. Hash.Stats.Live .. ")") or (nC > 0 and "Tower list  ·  folders only" or "Tower list  ·  not found"), (hasList and Hash.Stats.Live > 0) and T.Good or (nC > 0 and T.Warn or T.Bad))
-	App.OChips.Hook:Set(AR.Hooked() and "Remote hook  ·  armed" or "Remote hook  ·  unavailable", AR.Hooked() and T.Good or T.Warn)
-	App.OChips.Format:Set(AR.Tpl and ("Placement  ·  " .. (AR.TplSaved and "remembered" or "learned")) or "Placement  ·  place one tower by hand", AR.Tpl and T.Good or T.Warn)
-	App.OChips.Game:Set(AR.GameMods and "Game data  ·  connected" or "Game data  ·  not found", AR.GameMods and T.Good or T.Muted)
-	App.OChips.Build:Set(App.GV.Chip())
 end
 -- "Ready" / "8s" / "Needs aiming" for an ability group
 function App.AbilityState(g)
@@ -13367,6 +13167,650 @@ App.PageStep.Towers = function(dt)
 	end
 end
 App.TC.Place()
+
+-- what the match board (Overview) draws: the cash over time, what you earn, and what happened to the base. Written down
+-- twice a second, a point every 3 seconds; a new match starts afresh
+App.MB = { Pts = {}, Earned = 0, HitSum = 0, POINTS = 36, WAVES = 8 }
+function App.MB.Note()
+	local MB, d, now = App.MB, App.Data, os.clock()
+	local w, c, hp, max = tonumber(d.Wave), tonumber(d.Cash), tonumber(d.Hp), tonumber(d.Max)
+	if Live.Lobby then return end
+	if w and MB.W and w < MB.W then MB.Pts, MB.Earned, MB.C, MB.Hp, MB.HitSum, MB.Low = {}, 0, nil, nil, 0, nil end
+	if c then
+		local by = MB.C and c - MB.C or 0
+		if by > 0 then MB.Earned += by end
+		-- a big one is shown for a moment beside the amount
+		if MB.C and math.abs(by) >= math.max(250, 0.03 * math.max(c, MB.C)) then MB.Jump = { By = by, At = now } end
+		MB.C = c
+		local last = MB.Pts[#MB.Pts]
+		if not last or now - last.T >= 3 or w ~= last.W then
+			table.insert(MB.Pts, { T = now, W = w or 0, C = c, E = MB.Earned })
+			MB.Rev = (MB.Rev or 0) + 1
+			-- a very long match: every other one of the older half goes
+			if #MB.Pts > 900 then
+				local keep = {}
+				for i, p in ipairs(MB.Pts) do if i > 450 or i % 2 == 0 then table.insert(keep, p) end end
+				MB.Pts = keep
+			end
+		end
+	end
+	MB.W = w or MB.W
+	-- the base: how much it lost, said once it's over (before the match its number still changes by itself)
+	if hp and max and MB.Hp and MB.Max == max and (w or 0) >= 1 then
+		if hp < MB.Hp then
+			if MB.HitSum == 0 then MB.HitFrom = now end
+			MB.HitSum += MB.Hp - hp
+			MB.HitAt, MB.Low = now, true
+		elseif hp > MB.Hp and hp >= max and MB.Low then
+			MB.Low = nil
+			Con.Event("repair", (App.RP.HeldAt and now - App.RP.HeldAt < 8) and "Repaired the base" or "The base is whole again")
+		end
+	end
+	if App.RP.State == "hold" then App.RP.HeldAt = now end
+	if MB.HitSum > 0 and (now - MB.HitAt > 2.5 or now - MB.HitFrom > 8) then
+		Con.Event("hit", "The base took " .. App.MB.Comma(MB.HitSum) .. " damage")
+		MB.HitSum = 0
+	end
+	MB.Hp, MB.Max = hp, max
+end
+function App.MB.Comma(n)
+	local s = tostring(math.floor(math.abs(n) + 0.5))
+	local out = string.reverse((string.gsub(string.reverse(s), "(%d%d%d)", "%1,")))
+	return (n < 0 and "-" or "") .. (string.gsub(out, "^,", ""))
+end
+-- what you earned in the last minute (nil: not long enough to say)
+function App.MB.Rate()
+	local p = App.MB.Pts
+	local last = p[#p]
+	if not last or last.T - p[1].T < 12 then return nil end
+	local from = last
+	for i = #p, 1, -1 do
+		from = p[i]
+		if last.T - from.T >= 60 then break end
+	end
+	return (last.E - from.E) / (last.T - from.T) * 60
+end
+
+--// ----------------------------------------------------------
+--// MATCH BOARD  (the Overview page: the dial, the cash, the guide's step, what Wspr does and what just happened)
+--// ----------------------------------------------------------
+do
+	local pad = App.PO.Scroll:FindFirstChildOfClass("UIPadding")
+	pad.PaddingTop, pad.PaddingBottom = UDim.new(0, 10), UDim.new(0, 14)
+	App.PO.Scroll:FindFirstChildOfClass("UIListLayout").Padding = UDim.new(0, 9)
+	App.PO.Scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function() App.MB.Look() end)
+end
+App.MB.D, App.MB.R0, App.MB.CX, App.MB.CY = 232, 104.4, 134, 126   -- the dial: its size, its wave ring's radius, its middle
+App.MB.NEWS = {
+	replaced = { "i_replace", "Good" }, died = { "i_swords", "Bad" }, sold = { "i_coin", "Sub" }, upgraded = { "i_match", "Accent" }, ability = { "i_abilities", "Accent" },
+	warn = { "i_note", "Warn" }, info = { "i_note", "Sub" }, hit = { "i_heart", "Bad" }, repair = { "i_hammer", "Good" },
+}
+-- a point on the dial: how far round (0 to 1, from the top) and how far out
+function App.MB.At(frac, r)
+	local a = math.rad(frac * 360 - 90)
+	return UDim2.new(0.5, math.cos(a) * r, 0.5, math.sin(a) * r)
+end
+function App.MB.Build()
+	local MB, sc, mid = App.MB, App.PO.Scroll, Vector2.new(0.5, 0.5)
+	if MB.F then MB.F:Destroy() Theme.Prune() end
+	MB.Colors = T.Hex(T.Accent) .. T.Hex(T.Raised) .. T.Hex(T.Card)
+	MB.F = U.Frame({ Parent = sc, Name = "Board", Size = UDim2.new(1, 0, 0, 463), LayoutOrder = 1 })
+	-- ---------- the dial ----------
+	local f = U.Card(MB.F, 1, { AutomaticSize = Enum.AutomaticSize.None, Size = UDim2.fromOffset(268, 276) })
+	f.Name = "Dial"
+	MB.DialF = f
+	U.Edges[f](true)
+	App.TC.Circle(f, MB.CX, MB.CY, 118)
+	MB.Aura = U.Pic(f:FindFirstChild("Clip"), "halo", { Name = "Light", AnchorPoint = mid, Position = UDim2.fromOffset(MB.CX - 1, MB.CY - 1), Size = UDim2.fromOffset(340, 340), ImageColor3 = T.Accent, ImageTransparency = 0.78 })
+	local d = U.Frame({ Parent = f, Name = "Ring", AnchorPoint = mid, Position = UDim2.fromOffset(MB.CX, MB.CY), Size = UDim2.fromOffset(MB.D, MB.D), ZIndex = 3 })
+	MB.Dial = d
+	MB.BackPic = U.Pic(d, "dialS", { Name = "Back", ZIndex = 1 })
+	MB.GlowPic = U.Pic(d, "dialG", { Name = "Glow", ImageColor3 = T.Accent, ImageTransparency = 1, ZIndex = 2 })
+	MB.Now = U.Dial(d, "dialW", { ZIndex = 3 })
+	MB.Now.Color(T.AccentHi:Lerp(T.White, 0.2))
+	MB.Done = U.Dial(d, "dialW", { ZIndex = 4 })
+	MB.Done.Color(T.Accent:Lerp(T.Ink, 0.12))
+	MB.Splits = U.Frame({ Parent = d, Name = "Splits", Size = UDim2.fromScale(1, 1), ZIndex = 5 })
+	MB.Nums = U.Frame({ Parent = d, Name = "Numbers", Size = UDim2.fromScale(1, 1), ZIndex = 6 })
+	MB.Base = U.Dial(d, "dialB", { ZIndex = 3 })
+	MB.Star = U.Pic(d, "star", { Name = "Star", AnchorPoint = mid, Size = UDim2.fromOffset(20, 20), Visible = false, ZIndex = 8 })
+	MB.Runner = U.Pic(d, "star", { Name = "Runner", AnchorPoint = mid, Size = UDim2.fromOffset(34, 34), Visible = false, ZIndex = 9 })
+	MB.Mend = U.Pic(d, "star", { Name = "Mend", AnchorPoint = mid, Size = UDim2.fromOffset(18, 18), ImageColor3 = T.Good:Lerp(T.White, 0.4), Visible = false, ZIndex = 8 })
+	local function word(text, font, z, col, y, h) return U.Text({ Parent = d, Text = text, Font = font, TextSize = z, TextColor3 = col, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = mid, Position = UDim2.new(0.5, 0, 0.5, y), Size = UDim2.fromOffset(120, h), ZIndex = 7, TextTruncate = Enum.TextTruncate.None }) end
+	MB.Word = word("WAVE", T.Bold, 10, T.AccentHi, -33, 14)
+	MB.Num = word("–", T.Black, 46, T.White, 0, 50)
+	MB.Of = word("", T.Regular, 12, T.Sub, 34, 16)
+	MB.Heart = U.Pic(f, "i_heart", { Name = "Heart", Position = UDim2.fromOffset(13, 249), Size = UDim2.fromOffset(19, 19), ZIndex = 4 })
+	MB.Hammer = U.Pic(f, "i_hammer", { Name = "Hammer", Position = UDim2.fromOffset(13, 249), Size = UDim2.fromOffset(19, 19), ZIndex = 4, ImageColor3 = T.Warn, Visible = false })
+	MB.BaseL = U.Text({ Parent = f, Text = "Base", Font = T.Font, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(36, 250), Size = UDim2.fromOffset(120, 17), ZIndex = 4, TextTruncate = Enum.TextTruncate.None })
+	MB.BaseN = U.Text({ Parent = f, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 250), Size = UDim2.fromOffset(136, 17), ZIndex = 4, TextTruncate = Enum.TextTruncate.None })
+	App.OBase = { Value = MB.BaseL }
+	MB.N, MB.A, MB.Wave = nil, 0, nil
+	-- the dial's picture isn't there: two plain bars instead
+	MB.Bars = nil
+	if not App.Art7.On then
+		MB.Bars = {}
+		for i = 1, 2 do MB.Bars[i], MB.Bars[i + 2] = GD.NewBlade(f, 7, { Position = UDim2.fromOffset(24, 190 + i * 18), Size = UDim2.new(1, -48, 0, 7), ZIndex = 3 }) end
+		App.Art.Need(function()
+			if MB.Bars then MB.Bars[1]:Destroy() MB.Bars[2]:Destroy() MB.Bars = nil end
+			MB.Nums.Visible = true
+			MB.Look()
+		end, App.Art7)
+		MB.Nums.Visible = MB.Bars == nil
+	end
+	-- ---------- the cash ----------
+	local c = U.Card(MB.F, 2, { AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(277, 0), Size = UDim2.new(1, -277, 0, 163) })
+	c.Name = "Cash"
+	MB.CashF = c
+	U.Pic(c, "i_coin", { Position = UDim2.fromOffset(13, 11), Size = UDim2.fromOffset(22, 22), ImageColor3 = T.AccentHi, ZIndex = 2 })
+	U.Text({ Parent = c, Text = "Cash", Font = T.Font, TextSize = 13, TextColor3 = T.Sub, Position = UDim2.fromOffset(39, 13), Size = UDim2.fromOffset(80, 18), ZIndex = 2 })
+	MB.Amount = U.Text({ Parent = c, Text = "–", Font = T.Bold, TextSize = 28, TextColor3 = T.White, Position = UDim2.fromOffset(16, 35), Size = UDim2.new(1, -110, 0, 34), ZIndex = 2, TextTruncate = Enum.TextTruncate.None })
+	MB.RateL = U.Text({ Parent = c, Text = "", Font = T.Font, TextSize = 12, TextColor3 = T.Good, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 13), Size = UDim2.fromOffset(200, 18), ZIndex = 2, TextTruncate = Enum.TextTruncate.None })
+	MB.Span = U.Text({ Parent = c, Text = "", Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 48), Size = UDim2.fromOffset(110, 16), ZIndex = 2, TextTruncate = Enum.TextTruncate.None })
+	MB.Chart = U.Frame({ Parent = c, Name = "Chart", Position = UDim2.fromOffset(16, 78), Size = UDim2.new(1, -32, 0, 76), ZIndex = 2 })
+	U.Frame({ Parent = MB.Chart, Name = "Floor", BackgroundColor3 = T.Sub, BackgroundTransparency = 0.75, Position = UDim2.fromOffset(0, 60), Size = UDim2.new(1, 0, 0, 1) })
+	MB.ChartNo = U.Text({ Parent = MB.Chart, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 56), TextTruncate = Enum.TextTruncate.None })
+	MB.Lines, MB.Glows, MB.Fills, MB.Waves = {}, {}, {}, {}
+	MB.Turned = U.Frame({ Parent = MB.Chart, Name = "Line", Size = UDim2.fromScale(1, 1), ZIndex = 3 })
+	MB.CashStar = U.Pic(MB.Chart, "star", { Name = "Star", AnchorPoint = mid, Size = UDim2.fromOffset(20, 20), Visible = false, ZIndex = 5 })
+	MB.Drawn, MB.Shown = nil, nil
+	-- ---------- the guide's step ----------
+	MB.GuideF = U.Card(MB.F, 3, { AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(277, 172), Size = UDim2.new(1, -277, 0, 104) })
+	MB.GuideF.Name = "Guide"
+	MB.G, MB.GSig = nil, nil
+	-- ---------- what Wspr does for you ----------
+	local tiles = U.Frame({ Parent = MB.F, Name = "Helpers", Position = UDim2.fromOffset(0, 285), Size = UDim2.new(1, 0, 0, 80) })
+	U.New("UIGridLayout", { Parent = tiles, CellSize = UDim2.new(0.2, -8, 0, 80), CellPadding = UDim2.fromOffset(10, 9), SortOrder = Enum.SortOrder.LayoutOrder })
+	MB.Tiles = {}
+	for i, x in ipairs({ { "replace", "Replace", "AutoReplace", "Queue" }, { "match", "Upgrades", "UpgradeQueue", "Setup" }, { "aim", "Targeting", "AimAuto", "Setup" }, { "abilities", "Abilities", "AutoAbility", "Setup" }, { "skip", "Wave skip", "AutoSkip", "Match" } }) do
+		local key = x[3]
+		local t = U.Card(tiles, i, { AutomaticSize = Enum.AutomaticSize.None })
+		t.Name = x[2]
+		U.HoverBorder(t)
+		local go = U.New("TextButton", { Parent = t, Name = "Go", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 4 })
+		go.MouseButton1Click:Connect(function() App.Go(x[4]) end)
+		local sign, set = U.Sign(t, x[1], 35, { Position = UDim2.fromOffset(9, 7), ZIndex = 3 })
+		local function lit(_, how)
+			local on = Cfg[key] and true or false
+			set(on and T.White or T.Sub, on and T.AccentHi or T.Sub, on and 0 or 0.45, on and T.AccentLo or T.Ink, on and 0.1 or 0.3, how == true)
+		end
+		lit()
+		local holder = U.Frame({ Parent = t, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -11, 0, 13), Size = UDim2.fromOffset(44, 22), ZIndex = 6 })
+		local sw = U.Switch(holder, Cfg[key], function(v) App.SetOption(key, v, true) lit(nil, true) end)
+		if not MB.Bound then App.BindSwitch(key, function(v) local n = App.MB.Tiles[i] if n then n.Sw(v) n.Lit() end end) end
+		U.Text({ Parent = t, Text = x[2], Font = T.Font, TextSize = 13, TextColor3 = T.Text, Position = UDim2.fromOffset(13, 43), Size = UDim2.new(1, -24, 0, 17), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+		local say = U.Text({ Parent = t, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(13, 59), Size = UDim2.new(1, -24, 0, 15), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+		MB.Tiles[i] = { F = t, Sw = sw, Lit = lit, Say = say }
+	end
+	MB.Bound = true
+	App.OUp, App.OAim, App.OSkip = MB.Tiles[2].Say, MB.Tiles[3].Say, MB.Tiles[5].Say
+	-- ---------- what just happened ----------
+	local n = U.Card(MB.F, 5, { AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(0, 374), Size = UDim2.new(1, 0, 0, 74) })
+	n.Name = "News"
+	U.Titled(U.Text({ Parent = n, Text = "Just now", Font = T.Bold, TextSize = 15, TextColor3 = T.AccentHi, Position = UDim2.fromOffset(16, 13), Size = UDim2.fromOffset(84, 20), ZIndex = 2, TextTruncate = Enum.TextTruncate.None }))
+	U.Text({ Parent = n, Text = "newest on top", Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, Position = UDim2.fromOffset(16, 33), Size = UDim2.fromOffset(90, 14), ZIndex = 2, TextTruncate = Enum.TextTruncate.None })
+	U.Frame({ Parent = n, BackgroundColor3 = T.Sub, BackgroundTransparency = 0.82, Position = UDim2.fromOffset(110, 13), Size = UDim2.new(0, 1, 1, -26) })
+	MB.News = {}
+	for i = 1, 3 do MB.News[i] = MB.Row(n, 120, 8 + (i - 1) * 19, i) end
+	MB.NewsNo = U.Text({ Parent = n, Text = "Replacements, upgrades, abilities and hits on the base show up here.", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, Position = UDim2.fromOffset(124, 0), Size = UDim2.new(1, -140, 1, 0), ZIndex = 2 })
+	if MB.Old then MB.Old:Destroy() end
+	MB.Old = U.Panel(sc, 2, 4)
+	local _, slot = U.Section(MB.Old, "Earlier", 1, true)
+	U.Button(slot, "Clear", "ghost", function() table.clear(Con.Activity) Con.Rev += 1 App.MB.PaintNews() end, 60)
+	for i = 4, 10 do
+		local box = U.Frame({ Parent = MB.Old, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = i })
+		MB.News[i] = MB.Row(box, 0, 1, 3)
+		MB.News[i].Box = box
+	end
+	App.ActRev, MB.Top = nil, nil
+	-- how Wspr is connected to the game
+	if not App.OChips then
+		local sys = U.Panel(sc, 5, 10)
+		U.Section(sys, "Connection", 1)
+		local chips = U.Frame({ Parent = sys, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
+		local lay = U.List(Enum.FillDirection.Horizontal, 8)
+		pcall(function() lay.Wraps = true end)
+		lay.Parent = chips
+		App.OChips = {
+			List = U.Chip(chips, "Tower list", T.Muted, 1), Hook = U.Chip(chips, "Remote hook", T.Muted, 2),
+			Format = U.Chip(chips, "Placement", T.Muted, 3), Game = U.Chip(chips, "Game data", T.Muted, 4),
+			Build = U.Chip(chips, "Build", T.Muted, 5),
+		}
+	end
+end
+-- one line of what happened: a small sign, the words, the time
+function App.MB.Row(parent, x, y, i)
+	local f = U.Frame({ Parent = parent, Name = "Row", Position = UDim2.fromOffset(x, y), Size = UDim2.new(1, -x - (x > 0 and 14 or 0), 0, 19), Visible = false, ZIndex = 2 })
+	local r = { F = f, X = x, Y = y }
+	r.Text = U.Text({ Parent = f, Text = "", Font = i == 1 and T.Font or T.Regular, TextSize = 13, TextColor3 = i == 1 and T.Text or i == 2 and T.Sub or T.Muted:Lerp(T.Sub, 0.4), Position = UDim2.fromOffset(25, 0), Size = UDim2.new(1, -70, 1, 0), ZIndex = 2, TextTruncate = Enum.TextTruncate.None })
+	r.Time = U.Text({ Parent = f, Text = "", Font = T.Regular, TextSize = 11, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(40, 19), ZIndex = 2 })
+	function r.Set(a, room)
+		f.Visible = a ~= nil
+		if r.Box then r.Box.Visible = a ~= nil end
+		if not a then return end
+		if r.Kind ~= a.Kind then
+			r.Kind = a.Kind
+			local look = App.MB.NEWS[a.Kind] or App.MB.NEWS.info
+			if r.Sign then r.Sign.F:Destroy() end
+			r.Sign = App.TC.Sign(f, look[1], 17, { Position = UDim2.fromOffset(0, 1), ZIndex = 2 })
+			r.Sign.Paint(true, T[look[2]] or T.Accent)
+		end
+		App.TC.Fit(r.Text, a.Text, 13, room - 72, r.Text.Font, 8)
+		r.Time.Text = a.Clock
+	end
+	return r
+end
+function App.MB.PaintNews()
+	local MB, list = App.MB, Con.Activity
+	App.ActRev = Con.Rev
+	local w = MB.Width or 663
+	for i, r in pairs(MB.News) do r.Set(list[i], i <= 3 and w - 134 or w - 32) end
+	MB.NewsNo.Visible = #list == 0
+	MB.Old.Visible = #list > 3
+	-- a new one slides in
+	if list[1] and MB.Top and MB.Top ~= list[1] and Cfg.Motion ~= false then
+		for i = 1, 3 do
+			local r = MB.News[i]
+			r.F.Position = UDim2.fromOffset(r.X + (i == 1 and 12 or 0), r.Y - (i == 1 and 0 or 12))
+			U.Tween(r.F, 0.32, { Position = UDim2.fromOffset(r.X, r.Y) })
+		end
+	end
+	MB.Top = list[1]
+end
+-- turned pieces aren't cut off at the page's edge, so they're only there while their card is whole on screen
+function App.MB.Seen(o)
+	local sc = App.PO.Scroll
+	local y, top = o.AbsolutePosition.Y, sc.AbsolutePosition.Y
+	return y >= top - 1 and y + o.AbsoluteSize.Y <= top + sc.AbsoluteSize.Y + 1
+end
+function App.MB.Look()
+	local MB = App.MB
+	if not MB.F then return end
+	MB.InDial, MB.InCash, MB.InGuide = MB.Seen(MB.DialF), MB.Seen(MB.CashF), MB.Seen(MB.GuideF)
+	local splits = MB.InDial and App.Art7.On == true
+	if MB.Splits.Visible ~= splits then MB.Splits.Visible = splits end
+	if MB.Turned.Visible ~= MB.InCash then MB.Turned.Visible = MB.InCash end
+	if not MB.InDial then MB.Hammer.Rotation = 0 end
+	if not MB.InGuide and MB.G and MB.G.Ring then MB.G.Ring.Stars.Rotation = 0 end
+end
+-- how many waves there are: the game says it. Until it does, the ring counts in tens
+function App.MB.Total(w)
+	local m = BL.GameMode()
+	local last = m and tonumber(m.Last)
+	if last and last >= 1 and last >= (w or 0) then return last, true end
+	return math.max(20, math.ceil(((w or 0) + 1) / 10) * 10), false
+end
+-- how far this wave probably is: measured on how long the last ones took. It never says it's over by itself
+function App.MB.Along()
+	local log, sum, n = BL.R and BL.R.Rec.WaveLog or {}, 0, 0
+	for i = #log, math.max(2, #log - 2), -1 do
+		local t = log[i].T - log[i - 1].T
+		if log[i].W == log[i - 1].W + 1 and t > 3 then sum += t n += 1 end
+	end
+	return math.clamp((os.clock() - (SR.WaveAt or os.clock())) / (n > 0 and sum / n or 45), 0, 1) * 0.92 + 0.04
+end
+function App.MB.Ring(total)
+	local MB = App.MB
+	MB.N = total
+	for _, p in ipairs({ MB.Splits, MB.Nums }) do for _, o in ipairs(p:GetChildren()) do o:Destroy() end end
+	local gap = math.clamp(2 * math.pi * MB.R0 / total * 0.17, 1.5, 4)
+	local each = total <= 32 and 5 or 10
+	for i = 1, total do
+		U.Frame({ Parent = MB.Splits, BackgroundColor3 = T.Card:Lerp(T.Ink, 0.35), BackgroundTransparency = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = MB.At((i - 1) / total, MB.R0), Size = UDim2.fromOffset(gap, 11), Rotation = (i - 1) / total * 360 })
+		if i == total or i % each == 0 and (total - i) / total * 2 * math.pi * MB.R0 >= 15 then
+			U.Text({ Parent = MB.Nums, Name = tostring(i), Text = tostring(i), Font = T.Font, TextSize = 9, TextColor3 = T.Muted, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0.5), Position = MB.At((i - 0.5) / total, MB.R0 + 12), Size = UDim2.fromOffset(20, 10), TextTruncate = Enum.TextTruncate.None })
+		end
+	end
+end
+function App.MB.PaintDial(d)
+	local MB, now = App.MB, os.clock()
+	local w = not Live.Lobby and tonumber(d.Wave) or nil
+	local total, sure = MB.Total(w)
+	if MB.N ~= total then MB.Ring(total) end
+	local num = w and tostring(w) or "–"
+	if MB.Num.Text ~= num then
+		MB.Num.Text = num
+		for _, o in ipairs(MB.Nums:GetChildren()) do o.TextColor3 = (w and tonumber(o.Name) <= w) and T.AccentHi or T.Muted end
+		if MB.Wave and w and w > MB.Wave and Cfg.Motion ~= false then
+			MB.Num.TextSize = 60
+			U.Tween(MB.Num, 0.5, { TextSize = 46 }, Enum.EasingStyle.Back)
+			MB.GlowPic.ImageColor3, MB.GlowPic.ImageTransparency, MB.Aura.ImageTransparency = T.Accent, 0.1, 0.5
+			U.Tween(MB.GlowPic, 1.2, { ImageTransparency = 1 }, Enum.EasingStyle.Quad)
+			U.Tween(MB.Aura, 1.2, { ImageTransparency = 0.78 }, Enum.EasingStyle.Quad)
+			MB.Sweep = 0
+		end
+	end
+	MB.Of.Text = not w and (Live.Lobby and "in the lobby" or "not found yet") or w == 0 and "about to begin" or sure and ("of " .. total) or "and going"
+	local along = (w and w >= 1) and MB.Along() or 0
+	MB.To = (w and w >= 1) and (w - 1 + along) / total or 0
+	MB.Done.Set((w and w >= 1) and (w - 1) / total or 0, 0.6)
+	MB.Now.Set(MB.To, 0.6)
+	MB.Wave = w
+	if MB.Bars then MB.Bars[3](MB.To, T.Accent) MB.Bars[4](tonumber(d.Hp) and tonumber(d.Max) and tonumber(d.Max) > 0 and math.clamp(d.Hp / d.Max, 0, 1) or 0, T.Good) end
+	-- the base
+	local hp, max = tonumber(d.Hp), tonumber(d.Max)
+	if Live.Lobby then hp = nil end
+	local f = hp and max and max > 0 and math.clamp(hp / max, 0, 1) or nil
+	local mending = App.RP.State == "hold" and f ~= nil and f < 1
+	local hit = MB.HitAt and now - MB.HitAt < 0.8
+	local col = hit and T.Bad or mending and T.Warn or f and U.HealthColor(f) or T.Good
+	MB.Base.Color(col)
+	MB.Base.Set(f or (hp and 1 or 0), 0.4)
+	MB.Mending, MB.HpTo = mending, f
+	MB.Mend.Visible = mending and not MB.Bars
+	MB.Heart.Visible, MB.Hammer.Visible = not mending, mending
+	MB.Heart.ImageColor3 = hp and col or T.Muted
+	local pc = f and (math.floor(f * 100 + 0.5) .. "%")
+	local base = (mending and "Repairing" or "Base") .. (pc and ("  " .. pc) or "")
+	if MB.BaseL.Text ~= base then MB.BaseL.Text = base end
+	MB.BaseL.TextColor3 = mending and T.Warn or T.Text
+	App.TC.Fit(MB.BaseN, hp and (max and (MB.Comma(hp) .. " of " .. MB.Comma(max)) or MB.Comma(hp) .. " health") or "health not found", 12, 136, T.Regular)
+	-- a hit: the dial shakes and turns red for a moment
+	if MB.HitAt and MB.HitSeen ~= MB.HitAt then
+		if MB.HitSeen and now - MB.HitAt < 1.5 and Cfg.Motion ~= false then
+			MB.Shake = 1
+			MB.GlowPic.ImageColor3, MB.GlowPic.ImageTransparency, MB.Aura.ImageColor3, MB.Aura.ImageTransparency = T.Bad, 0.15, T.Bad, 0.45
+			U.Tween(MB.GlowPic, 1, { ImageTransparency = 1 }, Enum.EasingStyle.Quad)
+			U.Tween(MB.Aura, 1.1, { ImageTransparency = 0.78, ImageColor3 = T.Accent }, Enum.EasingStyle.Quad)
+		end
+		MB.HitSeen = MB.HitAt
+	end
+	MB.HitSeen = MB.HitSeen or MB.HitAt or 0
+end
+-- the cash over the last waves, as a line with light under it
+function App.MB.PaintChart(w)
+	local MB = App.MB
+	local all = MB.Pts
+	local last = all[#all]
+	local from = 1
+	if last then for i = #all, 1, -1 do if all[i].W >= last.W - MB.WAVES + 1 then from = i else break end end end
+	local first = all[from]
+	local enough = last ~= nil and last.T - first.T >= 9
+	MB.ChartNo.Visible = not enough
+	MB.ChartNo.Text = Live.Lobby and "Your cash is drawn here while you play" or "The line begins with your match"
+	local sig = tostring(MB.Rev) .. "|" .. w .. "|" .. tostring(enough)
+	if MB.Drawn == sig then return end
+	MB.Drawn = sig
+	local n, H = MB.POINTS, 52
+	if not enough then
+		for _, t in ipairs({ MB.Lines, MB.Glows, MB.Fills }) do for _, o in pairs(t) do o.Visible = false end end
+		for _, x in ipairs(MB.Waves) do x.L.Visible, x.T.Visible = false, false end
+		MB.CashStar.Visible, MB.Span.Text = false, ""
+		return
+	end
+	local waves = last.W - first.W + 1
+	MB.Span.Text = waves <= 1 and "this wave" or "last " .. waves .. " waves"
+	local top = 1
+	for i = from, #all do top = math.max(top, all[i].C) end
+	local room, long = w - 10, last.T - first.T
+	local pts, k = {}, from
+	for i = 1, n do
+		local t = first.T + long * (i - 1) / (n - 1)
+		while k < #all and all[k + 1].T <= t do k += 1 end
+		local a, b = all[k], all[k + 1] or all[k]
+		local v = b.T > a.T and a.C + (b.C - a.C) * math.clamp((t - a.T) / (b.T - a.T), 0, 1) or a.C
+		pts[i] = { room * (i - 1) / (n - 1), 60 - H * v / top }
+	end
+	local lo, hi = T.AccentLo, T.AccentHi
+	for i = 1, n - 1 do
+		local a, b = pts[i], pts[i + 1]
+		local dx, dy = b[1] - a[1], b[2] - a[2]
+		local len, turn, mid = math.sqrt(dx * dx + dy * dy), math.deg(math.atan2(dy, dx)), UDim2.fromOffset((a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
+		local x = i / (n - 1)
+		local l, g, u = MB.Lines[i], MB.Glows[i], MB.Fills[i]
+		if not l then
+			local at = Vector2.new(0.5, 0.5)
+			g = U.Frame({ Parent = MB.Turned, Name = "Glow", BackgroundColor3 = T.Accent, BackgroundTransparency = 0.82, AnchorPoint = at, ZIndex = 2 })
+			l = U.Frame({ Parent = MB.Turned, Name = "Part", BackgroundColor3 = x < 0.5 and lo:Lerp(T.Accent, x * 2) or T.Accent:Lerp(hi, x * 2 - 1), BackgroundTransparency = 0, AnchorPoint = at, ZIndex = 3 })
+			u = U.Frame({ Parent = MB.Chart, Name = "Fill", BackgroundColor3 = T.Accent, BackgroundTransparency = 0, ZIndex = 1 })
+			U.New("UIGradient", { Parent = u, Rotation = 90, Transparency = NumberSequence.new(0.68, 1) })
+			MB.Lines[i], MB.Glows[i], MB.Fills[i] = l, g, u
+		end
+		l.Visible, g.Visible, u.Visible = true, true, true
+		l.Position, l.Size, l.Rotation = mid, UDim2.fromOffset(len + 1, 2), turn
+		g.Position, g.Size, g.Rotation = mid, UDim2.fromOffset(len, 7), turn
+		local y = math.max(a[2], b[2])
+		u.Position, u.Size = UDim2.fromOffset(math.floor(a[1] + 0.5), math.floor(y + 0.5)), UDim2.fromOffset(math.floor(b[1] + 0.5) - math.floor(a[1] + 0.5), math.max(0, 60 - math.floor(y + 0.5)))
+	end
+	MB.CashStar.Visible, MB.CashStar.Position = true, UDim2.fromOffset(pts[n][1], pts[n][2])
+	-- where each wave began
+	local at, used, was = -99, 0, nil
+	for i = from, #all do
+		local p = all[i]
+		if p.W ~= was then
+			was = p.W
+			local x = room * (p.T - first.T) / long
+			if x - at >= 18 and (x <= room - 14 or p.W == last.W) then
+				at = x
+				used += 1
+				local m = MB.Waves[used]
+				if not m then
+					m = { L = U.Frame({ Parent = MB.Chart, Name = "WaveLine", BackgroundColor3 = T.Sub, BackgroundTransparency = 0.88, ZIndex = 1 }), T = U.Text({ Parent = MB.Chart, Name = "WaveNumber", Text = "", Font = T.Font, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(24, 12), ZIndex = 2, TextTruncate = Enum.TextTruncate.None }) }
+					MB.Waves[used] = m
+				end
+				m.L.Visible, m.T.Visible = true, true
+				m.L.Position, m.L.Size = UDim2.fromOffset(math.floor(x), 4), UDim2.fromOffset(1, 56)
+				m.T.Position, m.T.Text, m.T.TextColor3 = UDim2.fromOffset(math.floor(math.max(6, x)), 63), tostring(p.W), p.W == last.W and T.AccentHi or T.Muted
+			end
+		end
+	end
+	for i = used + 1, #MB.Waves do MB.Waves[i].L.Visible, MB.Waves[i].T.Visible = false, false end
+end
+function App.MB.PaintCash(d, w)
+	local MB = App.MB
+	local c = not Live.Lobby and tonumber(d.Cash) or nil
+	MB.CashTo = c
+	if not c then MB.Amount.Text, MB.Shown = "–", nil elseif Cfg.Motion == false or not MB.Shown then MB.Shown, MB.Amount.Text = c, "$" .. MB.Comma(c) end
+	local rate = c and MB.Rate()
+	MB.RateL.Text = rate and rate >= 1 and ("+ $" .. (rate >= 1e6 and U.Short(rate) or MB.Comma(rate)) .. " a minute") or ""
+	MB.PaintChart(w - 32)
+	-- a big one floats up beside the amount
+	local j = MB.Jump
+	if j and MB.JumpSeen ~= j then
+		if MB.JumpSeen ~= nil and os.clock() - j.At < 1.2 and Cfg.Motion ~= false then
+			local col = j.By > 0 and T.Good or T.Warn
+			local x = 16 + math.min(w - 220, U.TextWidth("$" .. MB.Comma(c or 0), 28, T.Bold) + 12)
+			local o = U.Text({ Parent = MB.CashF, Name = "Float", Text = (j.By > 0 and "+ $" or "- $") .. MB.Comma(math.abs(j.By)), Font = T.Bold, TextSize = 13, TextColor3 = col, Position = UDim2.fromOffset(x, 46), Size = UDim2.fromOffset(110, 18), ZIndex = 5, TextTruncate = Enum.TextTruncate.None })
+			U.Tween(o, 1.6, { Position = UDim2.fromOffset(x, 32) })
+			task.delay(0.9, function() if o.Parent then U.Tween(o, 0.7, { TextTransparency = 1 }, Enum.EasingStyle.Quad) end end)
+			task.delay(1.7, function() pcall(function() o:Destroy() end) end)
+			if MB.InCash and MB.CashStar.Visible then U.Burst(MB.Chart, MB.CashStar.Position, 60, col, 6) end
+		end
+		MB.JumpSeen = j
+	end
+	if MB.JumpSeen == nil then MB.JumpSeen = false end
+end
+-- the guide's step as it stands on its own card
+function App.MB.PaintGuide(w)
+	local MB = App.MB
+	local on = GD.On and not GD.Edit and #GD.Steps > 0
+	local st = on and not GD.Finished and GD.Steps[GD.I] or nil
+	local kind = not on and "none" or st and "step" or "done"
+	local sig = kind .. "|" .. w
+	if MB.GSig ~= sig then
+		MB.GSig = sig
+		for _, o in ipairs(MB.GuideF:GetChildren()) do if o:GetAttribute("Guide") then o:Destroy() end end
+		Theme.Prune()
+		local g = { F = U.Frame({ Parent = MB.GuideF, Name = "In", Size = UDim2.fromScale(1, 1), ZIndex = 2 }) }
+		g.F:SetAttribute("Guide", true)
+		MB.G = g
+		if not on then
+			App.TC.Sign(g.F, "i_book", 52, { Position = UDim2.fromOffset(18, 26), ZIndex = 2 }).Paint(true)
+			U.Text({ Parent = g.F, Text = "No guide is running", Font = T.Font, TextSize = 15, TextColor3 = T.Text, Position = UDim2.fromOffset(86, 20), Size = UDim2.new(1, -102, 0, 20), ZIndex = 2, TextTruncate = Enum.TextTruncate.None })
+			U.Text({ Parent = g.F, Text = "Start one, and your next step shows up here.", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(86, 40), Size = UDim2.new(1, -102, 0, 16), ZIndex = 2, TextTruncate = Enum.TextTruncate.None })
+			local b = U.Button(g.F, "Pick a strategy", nil, function() App.Go("Strategy") end, 122)
+			b.Position, b.Size, b.ZIndex = UDim2.fromOffset(86, 63), UDim2.fromOffset(122, 28), 4
+		else
+			g.Ring = GD.NewRing(g.F, 30, { Position = UDim2.fromOffset(48, 52), ZIndex = 2 })
+			g.Chip = U.Tag(U.Text({ Parent = g.F, Text = "", Font = T.Bold, TextSize = 10, TextColor3 = T.AccentHi, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(90, 11), Size = UDim2.fromOffset(60, 18), ZIndex = 3, TextTruncate = Enum.TextTruncate.None }), 10)
+			U.Titled(U.Text({ Parent = g.F, Text = "Guide", Font = T.Bold, TextSize = 15, TextColor3 = T.AccentHi, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 10), Size = UDim2.fromOffset(70, 20), ZIndex = 3, TextTruncate = Enum.TextTruncate.None }))
+			g.Move = U.Frame({ Parent = g.F, Name = "Step", Size = UDim2.fromScale(1, 1), ZIndex = 3 })
+			g.Title = U.Text({ Parent = g.Move, Text = "", Font = T.Font, TextSize = 15, TextColor3 = T.Text, Position = UDim2.fromOffset(90, 33), Size = UDim2.fromOffset(w - 106, 20), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+			g.Badge = GD.NewBadge(g.Move, 3)
+			g.Pay = U.Text({ Parent = g.F, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, Position = UDim2.fromOffset(90, 54), Size = UDim2.new(1, -176, 0, 16), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+			g.Count = U.Text({ Parent = g.F, Text = "", Font = T.Font, TextSize = 12, TextColor3 = T.Sub, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 54), Size = UDim2.fromOffset(76, 16), ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+			g.Top = g.F
+			GD.CardLine(g, w - 112)
+			local line = g.F:FindFirstChild("Line")
+			line.Position, line.ZIndex = UDim2.fromOffset(92, 84), 3
+			local go = U.New("TextButton", { Parent = g.F, Name = "Go", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 2 })
+			go.MouseButton1Click:Connect(function() App.Go("Strategy") end)
+		end
+		U.Edges[MB.GuideF](on)
+	end
+	local g = MB.G
+	if not on then return end
+	local col = st and select(2, GD.Kind(st.Aim ~= nil and "aim" or st.K)) or T.Good
+	local key = st and GD.I or "done"
+	if g.Key ~= key or g.Col ~= col then
+		-- the next step: the finished one flashes, the new one slides in
+		if g.Key ~= nil and g.Key ~= key and Cfg.Motion ~= false then
+			if MB.InGuide then U.Burst(g.F, UDim2.fromOffset(48, 52), 150, T.Good, 6) end
+			g.Move.Position = UDim2.fromOffset(26, 0)
+			U.Tween(g.Move, 0.4, { Position = UDim2.fromOffset(0, 0) })
+		end
+		g.Key, g.Col = key, col
+		if g.Pic then g.Pic:Destroy() g.Pic = nil end
+		GD.PaintRing(g.Ring, col)
+		if st then g.Pic = GD.Tile(g.Ring.Pic, st, col, g.Ring.Side) else g.Pic = U.Logo(g.Ring.Pic, 34, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) }) end
+		g.Chip.Text = st and ("STEP " .. GD.I) or "DONE"
+		g.Chip.TextColor3 = col:Lerp(T.White, 0.5)
+	end
+	local frac, pay, tag, words = 1, "", nil, "Strategy complete!"
+	if st then
+		local e = st.Ref and st.K ~= "place" and GD.Tower(st) or nil
+		local lv = e and AR.ParseLevel(e.Level) or nil
+		words, tag = GD.Words(st, lv and #lv)
+		local cost, cash, wave = GD.Cost(st), AR.Cash(), tonumber(App.Data.Wave)
+		local early = st.Wave and not st.Start and (not wave or wave < st.Wave)
+		if cost and cost > 0 then
+			frac = cash and math.clamp(cash / cost, 0, 1) or 0
+			pay = frac >= 1 and ("Ready  ·  $" .. MB.Comma(math.ceil(cost))) or ("$" .. MB.Comma(math.floor(cash or 0)) .. " of $" .. MB.Comma(math.ceil(cost)))
+		else pay = (st.K == "place" or st.K == "upgrade") and "Cost not known" or "Costs nothing" end
+		if early then pay = pay .. "  ·  from wave " .. st.Wave end
+		if GD.Paused then pay = "The guide is paused" end
+	else pay = U.Plural(GD.DoneN, "step") .. " done out of " .. #GD.Steps end
+	GD.FillRing(g.Ring, frac)
+	-- the words and the levels beside them; both always fit
+	local bw = tag and math.ceil(U.TextWidth(tag, 12, T.Bold)) + 22 or 0
+	local room = w - 106 - (bw > 0 and bw + 8 or 0)
+	App.TC.Fit(g.Title, words, 15, room, T.Font, 9)
+	g.Badge.Visible = tag ~= nil
+	if tag then
+		g.Badge.Text, g.Badge.TextSize, g.Badge.BackgroundColor3, g.Badge.TextColor3 = tag, 12, col, GD.Ink(col)
+		g.Badge.Position, g.Badge.Size = UDim2.fromOffset(90 + math.ceil(math.min(room, U.TextWidth(words, g.Title.TextSize, T.Font))) + 9, 34), UDim2.fromOffset(bw, 19)
+	end
+	App.TC.Fit(g.Pay, pay, 12, w - 176, T.Regular)
+	g.Pay.TextColor3 = st and frac >= 1 and T.Good or T.Sub
+	g.Count.Text = GD.SettledN .. " of " .. #GD.Steps
+	local prog = GD.SettledN / math.max(1, #GD.Steps)
+	if g.Prog1 ~= prog then g.Prog1 = prog g.SetProg(prog) end
+end
+-- the five helpers: on or off, and what they did
+function App.MB.PaintTiles(w)
+	local MB = App.MB
+	local room = math.floor(w * 0.2 - 8) - 24
+	local function say(i, text, col, n)
+		local t = MB.Tiles[i]
+		App.TC.Fit(t.Say, text, 12, room, T.Regular, 8)
+		t.Say.TextColor3 = col or T.Sub
+		-- it just did something
+		if n and t.N and n > t.N and MB.InDial ~= nil and MB.Seen(t.F) then U.Burst(t.F, UDim2.fromOffset(27, 25), 96, T.AccentHi, 7) end
+		t.N = n or t.N
+	end
+	local work = App.ARWork()
+	say(1, not Cfg.AutoReplace and "Off" or #work > 0 and U.Plural(#work, "tower") .. " to go" or AR.Stats.Replaced > 0 and AR.Stats.Replaced .. " replaced" or not AR.Tpl and "Place one first" or "Watching", not Cfg.AutoReplace and T.Muted or (#work > 0 or not AR.Tpl) and T.Warn or nil, AR.Stats.Replaced)
+	local goals, picks = 0, 0
+	local mine = AB.TG.Picks()
+	for _, n in ipairs(App.UQGroupTypes()) do
+		local any
+		for _, x in ipairs(UQ.TypeGroups(n)) do any = any or (x.G and x.G.On and UQ.GroupWants(x.G)) end
+		if any then goals += 1 end
+		if mine[AR.Key(n)] then picks += 1 end
+	end
+	say(2, not Cfg.UpgradeQueue and "Off" or #UQ.List > 0 and #UQ.List .. " in the queue" or UQ.Bought > 0 and UQ.Bought .. " bought" or goals > 0 and U.Plural(goals, "goal") or "No goal yet", not Cfg.UpgradeQueue and T.Muted or nil, UQ.Bought)
+	say(3, not Cfg.AimAuto and "Off" or picks > 0 and U.Plural(picks, "kind") .. " set" or "No pick yet", not Cfg.AimAuto and T.Muted or nil)
+	local any, ready, soon = App.NextAbility()
+	say(4, not Cfg.AutoAbility and "Off" or not any and "None to use" or AB.Used > 0 and AB.Used .. " used" or ready > 0 and ready .. " ready" or (soon < math.huge and soon > 0) and "Next in " .. math.ceil(soon) .. "s" or "Waiting", not Cfg.AutoAbility and T.Muted or nil, AB.Used)
+	local rule, list = VS.Rule()
+	local short = #list <= 12
+	say(5, not Cfg.AutoSkip and "Off" or VS.Holding() and "Waits for a tower" or rule == "only" and (list == "" and "No waves picked" or short and "Skips " .. list or "Skips some waves") or rule == "except" and list ~= "" and (short and "All but " .. list or "All but some") or "Skips every wave", not Cfg.AutoSkip and T.Muted or nil)
+end
+App.PageUpdate.Overview = function()
+	local MB = App.MB
+	if not GD.CardLine or App.Visible == false then return end
+	if not MB.F or MB.Colors ~= T.Hex(T.Accent) .. T.Hex(T.Raised) .. T.Hex(T.Card) then MB.Build() end
+	local d = App.Data or {}
+	local w = math.floor(MB.F.AbsoluteSize.X / U.ScaleOf(MB.F) + 0.5)
+	if w < 400 then w = MB.Width or 663 end
+	if MB.Width ~= w then MB.Width, App.ActRev = w, nil end
+	MB.PaintDial(d)
+	MB.PaintCash(d, w - 277)
+	MB.PaintGuide(w - 277)
+	MB.PaintTiles(w)
+	MB.Look()
+	local rec = BL.R and BL.R.Rec
+	local sub = Live.Lobby and "You're in the lobby  ·  the board fills when a match begins" or rec and table.concat({ tostring(rec.Map or "Your match"), rec.Mode or nil }, "  ·  ") .. "  ·  " .. BL.Clock(BL.Secs()) .. " played" or "Your match at a glance"
+	if App.PO.Sub.Text ~= sub then App.PO.Sub.Text = sub end
+	-- what happened + how it's connected
+	if App.ActRev ~= Con.Rev then MB.PaintNews() end
+	local nC = AR.Count(D.Containers)
+	local hasList = Hash.HasList()
+	App.OChips.List:Set(hasList and ("Tower list  ·  live (" .. Hash.Stats.Live .. ")") or (nC > 0 and "Tower list  ·  folders only" or "Tower list  ·  not found"), (hasList and Hash.Stats.Live > 0) and T.Good or (nC > 0 and T.Warn or T.Bad))
+	App.OChips.Hook:Set(AR.Hooked() and "Remote hook  ·  armed" or "Remote hook  ·  unavailable", AR.Hooked() and T.Good or T.Warn)
+	App.OChips.Format:Set(AR.Tpl and ("Placement  ·  " .. (AR.TplSaved and "remembered" or "learned")) or "Placement  ·  place one tower by hand", AR.Tpl and T.Good or T.Warn)
+	App.OChips.Game:Set(AR.GameMods and "Game data  ·  connected" or "Game data  ·  not found", AR.GameMods and T.Good or T.Muted)
+	App.OChips.Build:Set(App.GV.Chip())
+end
+-- what moves on it, about 30 times a second while you look at it
+App.PageStep.Overview = function(dt)
+	local MB = App.MB
+	if not MB.F then return end
+	local now = os.clock()
+	-- the star at the end of the wave ring, and the one that runs once round it when a new wave begins
+	MB.A += ((MB.To or 0) - MB.A) * math.min(1, dt * 5)
+	local on = (MB.To or 0) > 0 and not MB.Bars
+	if MB.Star.Visible ~= on then MB.Star.Visible = on end
+	if on then
+		local z = 19 + 3 * math.sin(now * 4)
+		MB.Star.Position, MB.Star.Size = MB.At(MB.A, MB.R0), UDim2.fromOffset(z, z)
+	end
+	if MB.Sweep then
+		MB.Sweep += dt / 1.05
+		local k = GD.Smooth(MB.Sweep)
+		MB.Runner.Visible = MB.Sweep < 1
+		MB.Runner.Position = MB.At(MB.A + k, MB.R0)
+		if MB.Sweep >= 1 then MB.Sweep = nil end
+	end
+	if MB.Shake then
+		MB.Shake -= dt * 1.9
+		local s = math.max(0, MB.Shake)
+		MB.Dial.Position = UDim2.fromOffset(MB.CX + math.sin(now * 70) * 3 * s, MB.CY)
+		if MB.Shake <= 0 then MB.Shake = nil end
+	end
+	if MB.Mending then
+		MB.HpA = (MB.HpA or MB.HpTo) + (MB.HpTo - (MB.HpA or MB.HpTo)) * math.min(1, dt * 5)
+		MB.Mend.Position = MB.At(MB.HpA, 79.3)
+		if MB.InDial then MB.Hammer.Rotation = -26 * math.max(0, math.sin(now * 11)) end
+	else MB.HpA = nil end
+	-- the amount counts up to where it is
+	local to = MB.CashTo
+	if to and MB.Shown and MB.Shown ~= to then
+		local by = (to - MB.Shown) * math.min(1, dt * 7)
+		MB.Shown = math.abs(to - MB.Shown) < 1 and to or MB.Shown + by
+		MB.Amount.Text = "$" .. MB.Comma(MB.Shown)
+	end
+	if MB.CashStar.Visible then
+		local z = 18 + 3 * math.sin(now * 5)
+		MB.CashStar.Size = UDim2.fromOffset(z, z)
+	end
+	local g = MB.G
+	if g and g.Ring and MB.InGuide then
+		g.Turn = ((g.Turn or 0) + 16 * dt) % 360
+		g.Ring.Stars.Rotation = g.Turn
+		g.Arrows.Position = UDim2.fromOffset(-17 + (now * 26) % 17, 1)
+	end
+end
 
 --// ==========================================================
 --// PAGE: SETUP  (one card per tower, folded: replacing, upgrades, targeting and abilities in one place)
@@ -22732,6 +23176,7 @@ App.TickParts[1] = function()
 		SR.WaveSure = SR.WaveNow ~= nil
 		SR.WaveNow, SR.WaveAt = wNow, now
 	end
+	U.Safe("match board", App.MB.Note)
 	if #App.Goals > 0 then U.Safe("cash goals", App.CheckGoals, exact or App.Data.Cash) end
 	U.Safe("the game's build", App.GV.Tick)
 end

@@ -18,7 +18,7 @@ Run it in the TDX lobby or in a match. Wspr only runs in Tower Defense X: in any
 
 The sidebar has five entries. The pages that belong together are **tabs** of one entry, in a row at the top, and an entry opens on the tab you used last.
 
-- **Overview**: wave, cash, base health and your towers at a glance, every automation with its switch (replacing, abilities, upgrades, targeting, wave skip) and what it's doing, recent activity, and whether Wspr found the game's tower list and remotes.
+- **Overview**: a live match board. A big dial with the waves and your base, your cash as a line with what you earn in a minute, the guide's next step, every automation with its switch (replacing, upgrades, targeting, abilities, wave skip) and what it did, what just happened, and whether Wspr found the game's tower list and remotes.
 - **Towers**
   - **My towers**: a card for every kind of tower you have, with its picture, levels, health and what Wspr does with it. Click one to see every single tower of that kind and to switch things for all of them. **One by one** shows the list: sort by hash, name, level or stats, search by name or `#hash`, and click a row to open the inspector.
   - **Setup**: one card for each of your towers, folded until you click it. The card has everything Wspr does with that tower: replace it when it dies (and the least money to have first), the levels to upgrade it to, which enemies it goes for, and its abilities, their keys and where they're aimed. The line under a folded tower says what's set up. The four main switches are at the top.
@@ -59,6 +59,19 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.46.0
+The Overview is a live match board now.
+
+**New**
+- **The big dial.** The outer ring shows how far you are in the waves, with a light that runs round it when a new wave begins. The inner one is your base: it shakes and turns red when something gets through.
+- **Your cash as a line**, over the last waves, with where each wave began, and how much you earn in a minute.
+- **The guide's next step** on its own card: the tower's picture, what to do and what it costs, and how much is still missing.
+- **The five helpers in one row**: replace, upgrades, targeting, abilities and wave skip. Each has its switch and says what it's doing or what it did. Click one to open its page.
+- **What just happened**: replacements, upgrades, abilities and hits on the base, the newest on top.
+
+**Changed**
+- What happened earlier, and whether Wspr found the game's tower list and remotes, is below the board.
 
 ### 1.45.0
 My towers shows cards now: one for every kind of tower, with its picture in a rune ring.
