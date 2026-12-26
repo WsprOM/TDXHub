@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.48.4"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.49.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -1060,6 +1060,13 @@ App.Art8 = { Wait = {}, Pre = "r4_", Names = { "end" }, Kit = "end", KIT = {
 	w4 = { 877, 0, 45, 155 }, wg4 = { 877, 200, 95, 205 }, crack = { 0, 504, 120, 260 }, line = { 124, 504, 600, 12 }
 } }
 App.Art9 = { Wait = {}, Pre = "r4_", Names = { "stripe" }, KIT = {} }   -- (a tile that repeats: it can't be on a sheet)
+-- the star seal: the minimized Wspr. Drawn at exactly twice the size it's shown at, like the stone (Art3), which stands in when this one is missing
+App.Art10 = { Wait = {}, Pre = "r5_", Names = { "seal" }, Kit = "seal", KIT = {
+	sWG = { 0, 0, 152, 152 }, sRingG = { 156, 0, 144, 144 }, sWD = { 304, 0, 144, 144 }, sHalo = { 452, 0, 128, 128 }, sStars = { 0, 156, 124, 124 },
+	sGems = { 128, 156, 124, 124 }, sWS = { 256, 156, 120, 120 }, sWC = { 380, 156, 120, 120 }, sWH = { 504, 156, 120, 120 }, sWM = { 0, 284, 120, 120 },
+	sPlate = { 124, 284, 112, 112 }, sArcR = { 240, 284, 112, 112 }, sArcL = { 356, 284, 112, 112 }, sComet = { 472, 284, 112, 112 }, sBladeG = { 0, 408, 56, 88 },
+	sSpark = { 60, 408, 60, 60 }, sBladeS = { 124, 408, 28, 60 }, sBladeC = { 156, 408, 28, 60 }, sBladeH = { 188, 408, 28, 60 }
+} }
 function App.Art.Load(A)
 	if A.Left then return end
 	A.Left = #A.Names
@@ -1096,6 +1103,7 @@ function App.Art.Need(f, A)
 end
 App.Art.Load(App.Art)
 App.Art.Load(App.Art2)
+App.Art.Load(App.Art10)
 App.Art.Load(App.Art3)
 App.Art.Load(App.Art4)
 App.Art.Load(App.Art5)
@@ -1105,7 +1113,7 @@ App.Art.Load(App.Art8)
 App.Art.Load(App.Art9)
 -- the set a small picture is in
 function App.Art.Of(name)
-	for _, n in ipairs({ "Art2", "Art3", "Art5", "Art6", "Art7", "Art8" }) do
+	for _, n in ipairs({ "Art2", "Art3", "Art5", "Art6", "Art7", "Art8", "Art10" }) do
 		local A = App[n]
 		if A and A.KIT[name] then return A end
 	end
@@ -20266,7 +20274,7 @@ function W.OverGui(x, y)
 end
 
 -- ---------- the toolbar ----------
--- It comes out of Wspr's stone, which you can drag it by: the tools, the colours, Undo and Done. Under that what goes with the tool,
+-- It comes out of Wspr's seal, which you can drag it by: the tools, the colours, Undo and Done. Under that what goes with the tool,
 -- or with the drawing you've picked
 W.BAR_W, W.TOP = 700, 60
 W.RAILS = { "select", "area", "arrow", "pen", "text", "tower" }
@@ -20332,7 +20340,7 @@ function W.BarTop(f)
 	for _, c in ipairs(f:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
 	local X = { F = f, Tools = {} }
 	W.BT = X
-	-- the stone. Its runes light up one by one with what you draw; without its picture six dots
+	-- the seal. Its ring fills up with what you draw; without its picture six dots
 	local grip = U.Frame({ Parent = f, Name = "Grip", Active = true, Size = UDim2.fromOffset(W.TOP, W.TOP), ZIndex = 4 })
 	local dots = U.Frame({ Parent = grip, Size = UDim2.fromScale(1, 1) })
 	for i = 0, 5 do
@@ -20346,7 +20354,7 @@ function W.BarTop(f)
 		App.Stone.Paint(X.Stone, "guide", T.Accent)
 		X.Stone.Light.Visible = false
 		W.BarRunes()
-	end, App.Art3)
+	end, App.Art10.On and App.Art10 or App.Art3)
 	W.Handle(grip, f, "Bar")
 	U.Hint(grip, "Drag to move the bar")
 	X.Lit = PL.NewLit(f)
@@ -22727,7 +22735,7 @@ do
 		Theme.Apply()   -- the cards are a little see-through while it's there
 	end)
 	U.Divider(look, 12)
-	App.OptionSwitch(look, "Animations", "Pages that slide, buttons that react, the window folding into its stone. Off: everything is instant.", "Motion", 13)
+	App.OptionSwitch(look, "Animations", "Pages that slide, buttons that react, the window folding into its seal. Off: everything is instant.", "Motion", 13)
 
 	local world = App.Fold(sc, 4, "In the world", "Tags and glow on your towers, pop-ups, the voting screen")
 	App.OptionSwitch(world, "Floating tags", "Hash, name and level above each of your towers.", "Tags", 1, function() App.Layout() end)
@@ -23282,7 +23290,7 @@ function App.Flash(text, col, undo, label)   -- (label: what the button says, in
 end
 
 --// ==========================================================
---// MINIMISE -> a small rune stone (App.Stone). Drag it anywhere; click it (or press the show / hide key) to open the
+--// MINIMISE -> a small star seal (App.Seal; the rune stone, App.Stone, where that can't be shown). Drag it anywhere; click it (or press the show / hide key) to open the
 --// window again. Its light says what's going on. While auto join is taught or joining it opens into a
 --// bar with the step to do, and folds back into the stone afterwards
 --// ==========================================================
@@ -23292,7 +23300,7 @@ end
 App.Stone = { R = 30, N = 0, Kind = "rest", Col = T.Accent }
 App.Stone.AT = { { 0, -42 }, { 30, -30 }, { 42, 0 }, { 30, 30 }, { 0, 42 }, { -30, 30 }, { -42, 0 }, { -30, -30 } }   -- where its runes are: points of the picture, from the middle
 -- one stone in a frame, and its layers. r: half of its width. (Every edge falls on a whole point of the screen: that keeps it sharp)
-function App.Stone.New(parent, r, props)
+function App.Stone.Rock(parent, r, props)
 	local mid, half, k = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), r / 60
 	props = props or {}
 	props.Parent, props.Name, props.Size = parent, "Stone", UDim2.fromOffset(r * 2, r * 2)
@@ -23327,8 +23335,25 @@ function App.Stone.New(parent, r, props)
 	B.WG = U.New("UIGradient", { Parent = B.W, Rotation = 90 })
 	return B
 end
+-- the seal, or the stone where it can't be made. What works with it doesn't have to know which
+function App.Stone.New(parent, r, props)
+	if App.Seal.Ready() then
+		local ok, B = pcall(App.Seal.New, parent, r, props)
+		if ok then return B end
+		App.Seal.Note(B)
+	end
+	return App.Stone.Rock(parent, r, props)
+end
 -- one rune: lit, softly glowing (all of them do while there's nothing to show), or only carved. wait: seconds until it changes, nil = now
 function App.Stone.Rune(B, i, on, kind, col, wait)
+	if B.Seal then   -- (a seal has a ring: as far round as there are runes lit)
+		B.Drawn[i] = on
+		if i < #App.Stone.AT then return end
+		local n = 0
+		for _, v in ipairs(B.Drawn) do if v then n += 1 end end
+		App.Seal.Show(B, kind, n / i, not wait)
+		return
+	end
 	local want = tostring(on) .. kind .. T.Hex(col)
 	if B.Want[i] == want then return end
 	B.Want[i] = want
@@ -23356,6 +23381,7 @@ App.Stone.GLOW = {
 	vote = { 0, 0.40, 0, 0.45, 0.12, 0.7 },
 }
 function App.Stone.Paint(B, kind, col)
+	if B.Seal then App.Seal.Paint(B, kind, col) return end
 	local g, hi = App.Stone.GLOW[kind], col:Lerp(T.White, 0.55)
 	B.WG.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, T.White), ColorSequenceKeypoint.new(0.45, hi), ColorSequenceKeypoint.new(0.8, col), ColorSequenceKeypoint.new(1, col) })
 	B.W.ImageTransparency, B.Glow.ImageColor3, B.Rim.ImageColor3, B.Halo.ImageColor3, B.Light.ImageColor3 = g[1], col, col, col, T.White
@@ -23368,7 +23394,7 @@ function App.Stone.Breathe()
 	for _, t in ipairs(X.Moves or {}) do t:Cancel() end
 	X.Moves = {}
 	local B, g = X.B, X.GLOW[X.Kind]
-	if not (B and g) then return end
+	if not (B and g) or B.Seal then return end
 	B.Glow.ImageTransparency, B.Rim.ImageTransparency, B.HaloS.Scale, B.LightG.Rotation = g[2], g[4], 1, -60
 	B.Light.Visible = Cfg.Motion ~= false
 	if Cfg.Motion == false then B.Glow.ImageTransparency, B.Rim.ImageTransparency = (g[2] + g[3]) / 2, (g[4] + g[5]) / 2 return end
@@ -23380,11 +23406,17 @@ function App.Stone.Breathe()
 		if ok then t:Play() table.insert(X.Moves, t) end
 	end
 end
--- what it tells: the look, its colour, how many runes are lit, and the words for its hint
+-- what it tells: the look, its colour, how many runes are lit, the words for its hint, and how far round the ring is (nil: all of it)
 function App.Stone.State()
 	if Live.Lobby then return "rest", T.Accent, 0 end
 	local c = VS.Cur
-	if App.VT.On then return "vote", T.Warn, #App.Stone.AT, "The vote at the start is open" end
+	if not App.VT.On then App.Seal.Full = nil end
+	if App.VT.On then
+		-- (the game's own countdown, once it's clear which number that is)
+		local left = App.VT.Now
+		if left then App.Seal.Full = math.max(App.Seal.Full or left, left, 1) end
+		return "vote", T.Warn, #App.Stone.AT, "The vote at the start is open", left and left / App.Seal.Full or nil
+	end
 	-- (with wave skip on, Wspr votes, or leaves the wave alone as you picked)
 	if not Cfg.AutoSkip and c then
 		if VS.Look(c, os.clock()) and c.Asks > c.Voted and not c.No then return "vote", T.Warn, #App.Stone.AT, "The game asks: skip this wave?" end
@@ -23393,7 +23425,7 @@ function App.Stone.State()
 	if not (GD.On and C) then return "rest", T.Accent, 0 end
 	if st and C.Ready and not GD.Edit and not (GD.AutoOn() and (st.K == "upgrade" or st.Aim ~= nil)) then return "turn", T.Good, #App.Stone.AT, "Your turn: " .. GD.StepText(st) end
 	local n, all = GD.SettledN, math.max(1, #GD.Steps)
-	return "guide", T.Accent, math.clamp(math.floor(#App.Stone.AT * n / all), n > 0 and 1 or 0, #App.Stone.AT), st and string.format("Guide: %d of %d steps done", n, all) or "Guide: all done"
+	return "guide", T.Accent, math.clamp(math.floor(#App.Stone.AT * n / all), n > 0 and 1 or 0, #App.Stone.AT), st and string.format("Guide: %d of %d steps done", n, all) or "Guide: all done", n / all
 end
 -- it's up, but its picture doesn't show: then a plain glass button with a W stands there, so there's always something to click. (Only believed
 -- when Roblox says that the window's own picture is there)
@@ -23414,6 +23446,7 @@ function App.Stone.Look(now)
 	local X = App.Stone
 	local B = X.B
 	if not B then return end
+	if B.Seal then App.Seal.Try("Look", now) return end
 	local kind, col, n, say = X.State()
 	X.Say = say
 	local sig = kind .. T.Hex(col) .. tostring(Cfg.Motion) .. tostring(App.HudBar.Visible)
@@ -23435,6 +23468,384 @@ function App.Stone.Look(now)
 		X.Rune(B, i, on, kind, col, not now and (on and math.max(0, i - was - 1) * 0.05 or math.max(0, was - i) * 0.03) or nil)
 	end
 end
+--// THE STAR SEAL (brand/r5_seal.png): the minimized Wspr. Four blades behind a steel ring, stars that go round on it, and a W that stands out of it.
+-- Everything on it only slides, turns, grows or fades, and the engine does that by itself. In a guide the ring fills up and a blade slams into place with
+-- each quarter; green blades that beat: your turn; yellow: the game waits for your vote (the ring runs down when Wspr knows how long).
+-- When something in here fails it's made afresh, and after three times the rune stone (App.Stone.Rock) takes its place: minimizing never depends on it
+App.Seal = { Bad = 0, Moves = {}, Spins = {}, DIR = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } }, QUARTER = { 2, 3, 4, 1 } }   -- blades: up, right, down, left; and the order they come in
+-- W: its light at its weakest and brightest, T: seconds for one breath. Blade, Halo, Ring, Arc: how see-through. Comet, Stars: seconds for one round
+App.Seal.LOOK = {
+	rest = { W = { 0.74, 0.5 }, T = 3.4, Blade = 0.78, Halo = 0.66, Ring = 0.86, Arc = 0.5, Comet = 7, Stars = 26, Out = 0 },
+	guide = { W = { 0.6, 0.35 }, T = 2.4, Blade = 0.6, Halo = 0.6, Ring = 0.8, Arc = 0, Comet = 5, Stars = 22, Out = 0 },
+	turn = { W = { 0.4, 0.05 }, T = 0.6, Blade = 0.25, Halo = 0.4, Ring = 0.45, Arc = 0, Comet = 2.4, Stars = 9, Out = 3 },
+	vote = { W = { 0.45, 0.1 }, T = 0.7, Blade = 0.35, Halo = 0.42, Ring = 0.5, Arc = 0, Comet = 3, Stars = 12, Out = 1 },
+}
+function App.Seal.Ready() return App.Art10.On == true and App.Seal.Bad < 3 end
+function App.Seal.Note(err)
+	App.Seal.Bad += 1
+	App.Seal.Why = tostring(err)
+	if App.TR then App.TR.Trouble = true end   -- (saves a report; it can fail before that part of Wspr is there)
+	if Con.Log then Con.Log("WARN", "the star seal (" .. App.Seal.Bad .. "): " .. App.Seal.Why) end
+end
+-- everything the seal does goes through here: a fault never gets out
+function App.Seal.Try(name, ...)
+	local B = App.Stone.B
+	if not (B and B.Seal) then return end
+	local ok, err = pcall(App.Seal[name], B, ...)
+	if ok then return end
+	App.Seal.Note(err)
+	pcall(App.Stone.Put, true)
+end
+-- moves something there. wait: seconds before it sets off (the engine waits, so nothing can be left halfway). What was moving the same thing is
+-- stopped first, so it never depends on which of two moves Roblox lets win
+App.Seal.Now = setmetatable({}, { __mode = "k" })
+function App.Seal.To(o, t, goal, style, dir, wait)
+	local on = App.Seal.Now[o]
+	if not on then on = {} App.Seal.Now[o] = on end
+	for k in pairs(goal) do
+		if on[k] then on[k]:Cancel() on[k] = nil end
+	end
+	if Cfg.Motion == false or t <= 0 then
+		for k, v in pairs(goal) do o[k] = v end
+		return
+	end
+	local tw = S.TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out, 0, false, wait or 0), goal)
+	for k in pairs(goal) do on[k] = tw end
+	tw:Play()
+end
+-- where a blade is when it stands out this much further than usual
+function App.Seal.At(B, i, out)
+	local d = App.Seal.DIR[i]
+	return UDim2.new(0.5, d[1] * (26 + out) * B.K, 0.5, d[2] * (26 + out) * B.K)
+end
+-- one seal in a frame, and its layers. r: half the width it takes (the tips of the blades stand out a little). Every edge falls on a whole point of the
+-- screen, and each picture is shown at exactly half its size: that keeps it sharp. It's only put on the screen once all of it is there
+function App.Seal.New(parent, r, props)
+	local X, KIT, mid, half, k = App.Seal, App.Art10.KIT, Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), r / 60
+	local p = table.clone(props or {})
+	p.Name, p.Size = "Seal", UDim2.fromOffset(r * 2, r * 2)
+	local B = { F = U.Frame(p), Seal = true, K = r / 30, Kind = "rest", Runes = {}, Glows = {}, Drawn = {}, Blades = {}, ArcG = {} }
+	B.F:SetAttribute("WsprFixed", true)
+	local function box(host, name, z, w, h)
+		return U.Frame({ Parent = host, Name = name, AnchorPoint = mid, Position = half, Size = w and UDim2.fromOffset(w, h or w) or UDim2.fromScale(1, 1), ZIndex = z })
+	end
+	local function pic(host, name, z, size)
+		local c = KIT[name]
+		return (U.Pic(host, name, { Name = name, AnchorPoint = mid, Position = half, Size = UDim2.fromOffset(size or c[3] * k, size or c[4] * k), ZIndex = z }))
+	end
+	B.Shade = pic(B.F, "sHalo", 1, r * 3.2)
+	B.Shade.Position, B.Shade.ImageColor3, B.Shade.ImageTransparency = UDim2.new(0.5, 0, 0.5, 3 * B.K), Color3.new(0, 0, 0), 0.25
+	-- what lifts under the mouse
+	B.Up = box(B.F, "Up", 2)
+	B.Pop = U.New("UIScale", { Parent = B.Up })
+	B.Halo = pic(B.Up, "sHalo", 1, r * 4.4)
+	B.HaloS = U.New("UIScale", { Parent = B.Halo })
+	-- a ring of light that runs outwards when something happens
+	B.Wave = pic(B.Up, "sRingG", 2)
+	B.WaveS = U.New("UIScale", { Parent = B.Wave })
+	B.Wave.ImageTransparency = 1
+	for i = 1, 4 do
+		local f = box(B.Up, "Blade", 3, 28 * k, 60 * k)
+		f.Rotation, f.Position = (i - 1) * 90, X.At(B, i, 0)
+		local b = { F = f, In = box(f, "In", 1), Out = 0, On = true, Glow = 0.8 }   -- (In: what beats when it's your turn. A turned frame turns what's in it, so its own up is outwards)
+		b.G, b.S, b.C, b.H = pic(b.In, "sBladeG", 1), pic(b.In, "sBladeS", 2), pic(b.In, "sBladeC", 3), pic(b.In, "sBladeH", 4)
+		B.Blades[i] = b
+	end
+	pic(B.Up, "sPlate", 4)
+	B.Ring = pic(B.Up, "sRingG", 5)
+	-- the ring in two halves (they overlap a little, so there's no seam): the see-through half of each gradient turns away as it fills
+	B.Arcs = { pic(B.Up, "sArcR", 6), pic(B.Up, "sArcL", 6) }
+	for i, o in ipairs(B.Arcs) do
+		B.ArcG[i] = U.New("UIGradient", { Parent = o, Rotation = i * 180, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.508, 0), NumberSequenceKeypoint.new(0.511, 1), NumberSequenceKeypoint.new(1, 1) }) })
+	end
+	B.At = 360
+	-- what goes round: two sparks with a tail, and the stars the other way. Spin: the push it gets on top of that
+	B.Spin = box(B.Up, "Spin", 7, 112 * k)
+	B.Comet = pic(B.Spin, "sComet", 1)
+	for _, s in ipairs({ 1, -1 }) do pic(B.Comet, "sSpark", 1).Position = UDim2.new(0.5, s * 21.75 * B.K, 0.5, 0) end
+	B.Light = B.Comet
+	B.Stars = pic(B.Spin, "sStars", 2)
+	B.Gems = pic(B.Stars, "sGems", 1)
+	-- the spark at the end of a ring that isn't full
+	B.Tip = box(B.Up, "Tip", 8, 112 * k)
+	B.TipP = pic(B.Tip, "sSpark", 1)
+	B.TipP.Position, B.Tip.Visible = UDim2.new(0.5, 0, 0.5, -21.75 * B.K), false
+	B.Letter = box(B.Up, "W", 9)
+	B.LetterS = U.New("UIScale", { Parent = B.Letter })
+	pic(B.Letter, "sWD", 1).ImageTransparency = 0.2
+	B.WG, B.W, B.WC = pic(B.Letter, "sWG", 2), pic(B.Letter, "sWS", 3), pic(B.Letter, "sWC", 4)
+	pic(B.Letter, "sWH", 5)
+	-- a light that sweeps over the W
+	B.Sheen = pic(B.Letter, "sWM", 6)
+	B.SheenG = U.New("UIGradient", { Parent = B.Sheen, Rotation = 20, Offset = Vector2.new(-1.3, 0), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.38, 1), NumberSequenceKeypoint.new(0.5, 0.2), NumberSequenceKeypoint.new(0.62, 1), NumberSequenceKeypoint.new(1, 1) }) })
+	B.F.Parent = parent
+	return B
+end
+function App.Seal.Paint(B, kind, col)
+	local L = App.Seal.LOOK[kind]
+	B.Kind = kind
+	for _, o in ipairs({ B.Halo, B.Wave, B.Ring, B.Gems, B.WG, B.WC }) do o.ImageColor3 = col end
+	for _, o in ipairs(B.Arcs) do o.ImageColor3, o.ImageTransparency = col:Lerp(T.White, 0.1), L.Arc end
+	for _, b in ipairs(B.Blades) do b.G.ImageColor3, b.C.ImageColor3 = col, col end
+	B.Comet.ImageColor3 = col:Lerp(T.White, 0.65)
+	B.Ring.ImageTransparency, B.WG.ImageTransparency = L.Ring, (L.W[1] + L.W[2]) / 2
+	App.Seal.To(B.Halo, 0.3, { ImageTransparency = L.Halo - (B.Hot and 0.2 or 0) }, Enum.EasingStyle.Quad)
+end
+-- how far round the ring is lit (0 to 1, from the top and clockwise), in t seconds
+function App.Seal.Dial(B, frac, t)
+	local X, line = App.Seal, Enum.EasingStyle.Linear
+	local a, was = math.floor(math.clamp(frac, 0, 1) * 360 + 0.5), B.At
+	if a == was then
+		B.Arcs[1].Visible, B.Arcs[2].Visible = a > 0, a > 180   -- (an empty half would still show its overlap)
+		return
+	end
+	B.At = a
+	B.Arcs[1].Visible, B.Arcs[2].Visible = true, math.max(a, was) > 180
+	-- (past the bottom: one half first, then the other)
+	local cross = math.min(a, was) < 180 and math.max(a, was) > 180
+	local first = cross and t * math.abs(180 - was) / math.abs(a - was) or t
+	local lead = a > was and 1 or 2
+	local goal = { { Rotation = math.min(a, 180) }, { Rotation = math.max(a, 180) } }
+	X.To(B.ArcG[lead], first, goal[lead], line)
+	X.To(B.ArcG[3 - lead], cross and t - first or t, goal[3 - lead], line, nil, cross and first or nil)
+	X.To(B.Tip, t, { Rotation = a }, line)
+end
+-- a ring of light runs out of it
+function App.Seal.Ripple(B, far, wait)
+	if Cfg.Motion == false then return end
+	B.WaveS.Scale, B.Wave.ImageTransparency = 0.95, 0.05
+	App.Seal.To(B.WaveS, 0.75, { Scale = far or 1.7 }, nil, nil, wait)
+	App.Seal.To(B.Wave, 0.75, { ImageTransparency = 1 }, Enum.EasingStyle.Quad, nil, wait)
+end
+-- one blade: lit in the look's colour, or bare steel. slam: it strikes into place, with a flash
+function App.Seal.Blade(B, i, lit, now, slam)
+	local X, b, quad = App.Seal, B.Blades[i], Enum.EasingStyle.Quad
+	local glow = lit and X.LOOK[B.Kind].Blade or 1
+	if b.On == lit and b.Glow == glow then return end
+	b.On, b.Glow = lit, glow
+	local t = now and 0 or slam and 0.12 or 0.3
+	X.To(b.C, t, { ImageTransparency = lit and 0 or 1 }, quad)
+	X.To(b.H, t, { ImageTransparency = lit and 0 or 0.5 }, quad)
+	if slam and Cfg.Motion ~= false then
+		b.G.ImageTransparency, b.F.Position = 0, X.At(B, i, b.Out + 11)
+		X.To(b.F, 0.5, { Position = X.At(B, i, b.Out) }, Enum.EasingStyle.Back)
+		X.Ripple(B)
+	end
+	X.To(b.G, now and 0 or slam and 1 or 0.3, { ImageTransparency = glow }, quad)
+end
+-- the ring and the blades for a look. frac: how far it is (nil: full)
+function App.Seal.Show(B, kind, frac, now)
+	local X, guide = App.Seal, kind == "guide"
+	local f = frac or 1
+	X.Dial(B, f, now and 0 or kind == "vote" and 0.55 or 0.6)
+	B.Tip.Visible = f > 0.004 and f < 0.996
+	local q = guide and math.floor(f * 4 + 0.001) or 4
+	local slam = guide and not now and B.Quarter ~= nil and q > B.Quarter
+	for n, i in ipairs(X.QUARTER) do X.Blade(B, i, n <= q, now, slam and n <= q and n > B.Quarter) end
+	if guide then B.Quarter = q elseif kind == "rest" then B.Quarter = nil end
+end
+-- the blades where they belong now: further out under the mouse (most of all the one it's near), a little in beside the bar's text, drawn in while
+-- you drag it
+function App.Seal.Aim(B, t, style)
+	local X = App.Seal
+	for i, b in ipairs(B.Blades) do
+		local d = X.DIR[i]
+		local out = B.Held and -8 or X.LOOK[B.Kind].Out + (App.HudWideNow and -4 or 0) + (B.Hot and 4 or 0) + (B.Hot and B.MX and 4 * math.max(0, B.MX * d[1] + B.MY * d[2]) or 0)
+		if math.abs(b.Out - out) > 0.05 then
+			b.Out = out
+			X.To(b.F, t or 0.35, { Position = X.At(B, i, out) }, style or Enum.EasingStyle.Back)
+		end
+	end
+end
+-- ---------- what goes on by itself: only while it's on the screen ----------
+function App.Seal.Stop(list)
+	for _, l in ipairs(list and { list } or { App.Seal.Moves, App.Seal.Spins }) do
+		for _, t in ipairs(l) do t:Cancel() end
+		table.clear(l)
+	end
+end
+function App.Seal.Loop(list, o, t, goal, back)
+	local tw = S.TweenService:Create(o, TweenInfo.new(t, back and Enum.EasingStyle.Sine or Enum.EasingStyle.Linear, back and Enum.EasingDirection.InOut or Enum.EasingDirection.Out, -1, back == true), goal)
+	tw:Play()
+	table.insert(list, tw)
+end
+-- the round ones go on from where they are: faster under the mouse
+function App.Seal.Turn(B)
+	local X, L = App.Seal, App.Seal.LOOK[B.Kind]
+	X.Stop(X.Spins)
+	if Cfg.Motion == false or not App.HudBar.Visible then return end
+	local k = B.Hot and 0.3 or 1
+	for _, m in ipairs({ { B.Comet, L.Comet, 360 }, { B.Stars, L.Stars, -360 } }) do
+		local from = m[1].Rotation % 360
+		m[1].Rotation = from
+		X.Loop(X.Spins, m[1], m[2] * k, { Rotation = from + m[3] })
+	end
+	-- (the light is over the W in the first 0.7 seconds, then far beside it until the next time)
+	local t = B.Hot and 2 or 6
+	B.SheenG.Offset = Vector2.new(-1.3, 0)
+	X.Loop(X.Spins, B.SheenG, t, { Offset = Vector2.new(-1.3 + 3.7 * t, 0) })
+end
+-- a push that runs out: it hides the change to another speed
+function App.Seal.Push(B, deg, t)
+	if Cfg.Motion == false then return end
+	local from = B.Spin.Rotation % 360
+	B.Spin.Rotation = from
+	App.Seal.To(B.Spin, t, { Rotation = from + deg })
+end
+function App.Seal.Breathe(B)
+	local X, L, half = App.Seal, App.Seal.LOOK[B.Kind], UDim2.fromScale(0.5, 0.5)
+	X.Stop()
+	for _, b in ipairs(B.Blades) do b.In.Position = half end
+	B.HaloS.Scale = 1
+	B.Comet.Visible = Cfg.Motion ~= false and B.Kind ~= "guide" and not (B.Kind == "vote" and App.Seal.Full)   -- (never over a ring that shows how far something is)
+	if Cfg.Motion == false or not App.HudBar.Visible then return end
+	B.WG.ImageTransparency = L.W[1]
+	X.Loop(X.Moves, B.WG, L.T, { ImageTransparency = L.W[2] }, true)
+	X.Loop(X.Moves, B.HaloS, L.T, { Scale = 1.14 }, true)
+	if B.Kind == "turn" then for _, b in ipairs(B.Blades) do X.Loop(X.Moves, b.In, 0.42, { Position = UDim2.new(0.5, 0, 0.5, -3.5 * B.K) }, true) end end
+	X.Turn(B)
+end
+-- ---------- under the mouse ----------
+function App.Seal.Hover(B, on)
+	local X = App.Seal
+	if B.Hot == on then return end
+	B.Hot, B.MX, B.MY = on, nil, nil
+	X.Aim(B, on and 0.4 or 0.3, not on and Enum.EasingStyle.Quint or nil)
+	X.To(B.Halo, 0.25, { ImageTransparency = X.LOOK[B.Kind].Halo - (on and 0.2 or 0) }, Enum.EasingStyle.Quad)
+	X.To(B.LetterS, on and 0.45 or 0.3, { Scale = on and 1.07 or 1 }, on and Enum.EasingStyle.Back or nil)
+	if not on then X.To(B.Letter, 0.35, { Position = UDim2.fromScale(0.5, 0.5), Rotation = 0 }) end
+	X.Push(B, on and 260 or 80, on and 1.2 or 0.9)
+	X.Turn(B)
+end
+-- the W leans towards the mouse, and so do the blades on that side
+function App.Seal.Lean(B, pos)
+	local now = os.clock()
+	if not B.Hot or B.Held or Cfg.Motion == false or App.HudWideNow or now - (B.LeanAt or 0) < 0.03 then return end
+	B.LeanAt = now
+	local p, s = App.HudBarGrip.AbsolutePosition, App.HudBarGrip.AbsoluteSize
+	local x, y = (pos.X - p.X) / math.max(1, s.X), (pos.Y - p.Y) / math.max(1, s.Y)
+	-- (a position may or may not count the top bar)
+	if y < -0.2 or y > 1.2 then
+		pcall(function() y = (pos.Y + S.GuiService:GetGuiInset().Y - p.Y) / math.max(1, s.Y) end)
+		if y < -0.2 or y > 1.2 then y = 0.5 end
+	end
+	B.MX, B.MY = math.clamp(x * 2 - 1, -1, 1), math.clamp(y * 2 - 1, -1, 1)
+	App.Seal.To(B.Letter, 0.18, { Position = UDim2.new(0.5, B.MX * 2.2 * B.K, 0.5, B.MY * 1.8 * B.K), Rotation = B.MX * 6 }, Enum.EasingStyle.Quad)
+	App.Seal.Aim(B, 0.18, Enum.EasingStyle.Quad)
+end
+-- the button goes down on it, and up again
+function App.Seal.Press(B, down)
+	App.Seal.To(B.Pop, down and 0.1 or 0.35, { Scale = down and 0.9 or 1 }, down and Enum.EasingStyle.Quad or Enum.EasingStyle.Back)
+end
+-- you drag it: the blades fold in, and strike out again where you let go
+function App.Seal.Carry(B, on)
+	B.Held = on or nil
+	if on then
+		App.Seal.Press(B, false)
+		App.Seal.Aim(B, 0.2, Enum.EasingStyle.Quint)
+		App.Seal.To(B.Letter, 0.2, { Position = UDim2.fromScale(0.5, 0.5), Rotation = 0 })
+	else
+		App.Seal.Land(B)
+	end
+end
+-- the blades strike into place, one after the other
+function App.Seal.Land(B)
+	local X, quad = App.Seal, Enum.EasingStyle.Quad
+	B.Held = nil
+	X.Aim(B, 0)
+	if Cfg.Motion == false then return end
+	for i, b in ipairs(B.Blades) do
+		local wait = (i - 1) * 0.09
+		b.F.Position = X.At(B, i, b.Out + 20)
+		X.To(b.F, 0.42, { Position = X.At(B, i, b.Out) }, Enum.EasingStyle.Back, nil, wait)
+		for o, tr in pairs({ [b.S] = 0, [b.C] = b.On and 0 or 1, [b.H] = b.On and 0 or 0.5, [b.G] = b.Glow }) do
+			o.ImageTransparency = 1
+			X.To(o, 0.16, { ImageTransparency = tr }, quad, nil, wait)
+		end
+	end
+	X.Ripple(B, 1.8, 0.32)
+	X.Push(B, 200, 1.1)
+end
+-- ---------- between the window and the seal ----------
+-- the one that flies there while the window folds up: its blades are in, its ring spins
+function App.Seal.Ride(B)
+	local X = App.Seal
+	X.Show(B, App.Stone.Kind, App.Stone.Frac, true)
+	B.Held = true
+	X.Aim(B, 0)
+	X.Push(B, 420, 0.8)
+end
+-- opening: the blades shoot out, the ring bursts open, and the window grows out of it. at: its middle on the screen
+function App.Seal.Burst(at)
+	local X, KIT, mid, half, col, quad = App.Seal, App.Art10.KIT, Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), App.Stone.Col, Enum.EasingStyle.Quad
+	if Cfg.Motion == false or not X.Ready() then return end
+	local f = U.Frame({ Name = "Burst", AnchorPoint = mid, Position = UDim2.fromOffset(at.X, at.Y), Size = UDim2.fromOffset(60, 60), ZIndex = 32 })
+	App.Ghosts[f] = true   -- (whatever happens, it's cleared away like the shape that flies)
+	local ok, err = pcall(function()
+		f:SetAttribute("WsprFixed", true)
+		local function pic(host, name, z, c)
+			return (U.Pic(host, name, { Name = name, AnchorPoint = mid, Position = half, Size = UDim2.fromOffset(KIT[name][3] / 2, KIT[name][4] / 2), ZIndex = z, ImageColor3 = c or T.White }))
+		end
+		local function gone(o, t, wait) X.To(o, t, { ImageTransparency = 1 }, quad, nil, wait) end
+		local ring = pic(f, "sRingG", 1, col)
+		X.To(U.New("UIScale", { Parent = ring, Scale = 0.9 }), 0.6, { Scale = 3.2 })
+		gone(ring, 0.5)
+		local spin = pic(f, "sComet", 2, col:Lerp(T.White, 0.6))
+		X.To(spin, 0.55, { Rotation = 260 })
+		X.To(U.New("UIScale", { Parent = spin }), 0.55, { Scale = 2.4 })
+		gone(spin, 0.45)
+		for i = 1, 4 do
+			local d = X.DIR[i]
+			local b = U.Frame({ Parent = f, Name = "Blade", AnchorPoint = mid, Position = UDim2.new(0.5, d[1] * 28, 0.5, d[2] * 28), Size = UDim2.fromOffset(14, 30), Rotation = (i - 1) * 90, ZIndex = 3 })
+			for z, n in ipairs({ "sBladeG", "sBladeS", "sBladeC", "sBladeH" }) do gone(pic(b, n, z, (z == 1 or z == 3) and col or nil), 0.34, 0.12) end
+			X.To(b, 0.5, { Position = UDim2.new(0.5, d[1] * 92, 0.5, d[2] * 92) })
+		end
+		local w = U.Frame({ Parent = f, Name = "W", Size = UDim2.fromScale(1, 1), AnchorPoint = mid, Position = half, ZIndex = 4 })
+		X.To(U.New("UIScale", { Parent = w }), 0.4, { Scale = 1.7 })
+		for z, n in ipairs({ "sWG", "sWS", "sWC", "sWH" }) do gone(pic(w, n, z, (z == 1 or z == 3) and col or nil), 0.3) end
+		f.Parent = App.Root
+	end)
+	local function clear()
+		App.Ghosts[f] = nil
+		f:Destroy()
+	end
+	if not ok then
+		clear()
+		Con.Log("WARN", "the star seal's burst: " .. tostring(err))
+		return
+	end
+	task.delay(0.65, clear)
+end
+-- twice a second while it's there. now: at once, without anything moving
+function App.Seal.Look(B, now)
+	local X, Y, up = App.Seal, App.Stone, App.HudBar.Visible
+	local kind, col, n, say, frac = Y.State()
+	Y.Say, Y.N, Y.Frac = say, n, frac
+	local sig = kind .. T.Hex(col) .. tostring(Cfg.Motion) .. tostring(up) .. tostring(X.Full ~= nil) .. tostring(App.HudWideNow)
+	if Y.Sig ~= sig then
+		local new = Y.Kind ~= kind
+		Y.Sig, Y.Kind, Y.Col = sig, kind, col
+		if not up then   -- (it went away under the mouse: nothing stays lifted)
+			B.Hot, B.Held, B.MX = nil, nil, nil
+			B.Letter.Position, B.Letter.Rotation = UDim2.fromScale(0.5, 0.5), 0
+			for _, m in ipairs({ { B.Pop, 1 }, { B.LetterS, 1 } }) do X.To(m[1], 0, { Scale = m[2] }) end
+			-- (these two are moved by the button itself: a tween of no length takes the place of one that's still running)
+			U.Tween(B.Up, 0, { Position = UDim2.fromScale(0.5, 0.5) })
+			U.Tween(B.Shade, 0, { ImageTransparency = 0.25 })
+			B.Up.Position, B.Shade.ImageTransparency = UDim2.fromScale(0.5, 0.5), 0.25
+		end
+		X.Paint(B, kind, col)
+		X.Breathe(B)
+		X.Aim(B, (now or not up) and 0 or nil)
+		if new and not now and up and (kind == "turn" or kind == "vote") then
+			B.Pop.Scale = 1.2
+			X.To(B.Pop, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
+			X.Push(B, 300, 1.1)
+			X.Ripple(B, 2)
+		end
+	end
+	X.Show(B, kind, frac, now)
+end
 App.MINI, App.MINI_R = 60, 16
 App.HudBar = U.Frame({ Parent = App.Root, BackgroundColor3 = T.White, BackgroundTransparency = 0.04, Size = UDim2.fromOffset(App.MINI, App.MINI), Visible = false, ZIndex = 20 })
 App.HudBar:SetAttribute("WsprFixed", true)
@@ -23455,7 +23866,8 @@ do
 	-- the whole of it is the handle (the buttons sit above)
 	App.HudBarGrip = U.Text({ Class = "TextButton", Parent = App.HudBar, Name = "Open", Text = "", Size = UDim2.fromScale(1, 1), ZIndex = 21 })
 	U.Hint(App.HudBarGrip, function() return App.Stone.Say and App.Stone.Say .. "  ·  click opens Wspr" or "Open Wspr" end)
-	local logo = U.Logo(App.HudBar, App.MINI, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, App.MINI / 2, 0.5, 0), ZIndex = 20 })
+	local function logo() App.HudLogo = U.Logo(App.HudBar, App.MINI, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, App.MINI / 2, 0.5, 0), ZIndex = 20 }) end
+	logo()
 	App.HudDot = U.Frame({ Parent = App.HudBar, BackgroundColor3 = T.Good, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(App.MINI - 6, 6), Size = UDim2.fromOffset(13, 13), Visible = false, ZIndex = 22 })
 	U.New("UICorner", { Parent = App.HudDot, CornerRadius = UDim.new(1, 0) })
 	U.New("UIStroke", { Parent = App.HudDot, Color = Color3.fromRGB(12, 13, 18), Thickness = 2, Transparency = 0 })
@@ -23476,28 +23888,56 @@ do
 		U.Tween(st, 0.2, { Transparency = 0, Thickness = 2.4 })
 		local B = App.Stone.B
 		if B then U.Tween(B.Up, 0.25, { Position = UDim2.new(0.5, 0, 0.5, -3) }) U.Tween(B.Shade, 0.25, { ImageTransparency = 0.5 }) end
+		App.Seal.Try("Hover", true)
 		if not App.MiniDrag then U.Tween(App.HudBarScale, 0.3, { Scale = App.HudWideNow and 1.01 or 1.1 }, Enum.EasingStyle.Back) end
 	end)
 	App.HudBarGrip.MouseLeave:Connect(function()
 		U.Tween(st, 0.25, { Transparency = 0.25, Thickness = 1.6 })
 		local B = App.Stone.B
 		if B then U.Tween(B.Up, 0.25, { Position = UDim2.fromScale(0.5, 0.5) }) U.Tween(B.Shade, 0.25, { ImageTransparency = 0.25 }) end
+		App.Seal.Try("Hover", false)
 		if not App.MiniDrag then U.Tween(App.HudBarScale, 0.25, { Scale = 1 }) end
 	end)
-	-- the stone takes the square's place once its picture is there
-	App.Art.Need(function()
-		if not App.HudBar.Parent then return end
-		logo:Destroy()
-		App.MINI_R = App.MINI / 2
-		App.HudBarC.CornerRadius = UDim.new(0, App.MINI_R)
-		App.HudDot.Position = UDim2.fromOffset(App.MINI - 8, 9)
-		App.Stone.B = App.Stone.New(App.HudBar, App.Stone.R, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, App.MINI / 2, 0.5, 0), ZIndex = 20 })
-		App.Stone.B.Fit = U.New("UIScale", { Parent = App.Stone.B.F })
-		App.Stone.Letter = U.Text({ Parent = App.HudBar, Text = "W", Font = T.Black, TextSize = 24, TextColor3 = T.White, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(App.MINI, App.MINI), Visible = false, ZIndex = 20 })
-		App.HudBar:GetPropertyChangedSignal("Visible"):Connect(function() App.Stone.Look(true) end)
-		pcall(function() App.HudBar.Destroying:Connect(function() for _, t in ipairs(App.Stone.Moves or {}) do t:Cancel() end end) end)
+	App.HudBarGrip.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement then App.Seal.Try("Lean", input.Position) end
+	end)
+	-- the seal takes the square's place once its picture is there: until then, and where it doesn't work, the stone. again: what's there broke
+	function App.Stone.Put(again)
+		local was, B = App.Stone.B, nil
+		if not App.HudBar.Parent or was and not again and (was.Seal or not App.Seal.Ready()) then return end
+		local place = { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, App.MINI / 2, 0.5, 0), ZIndex = 20 }
+		while not B and App.Seal.Ready() do
+			local ok, made = pcall(App.Seal.New, App.HudBar, App.Stone.R, place)
+			if ok then B = made else App.Seal.Note(made) end
+		end
+		if not B and App.Art3.On then B = App.Stone.Rock(App.HudBar, App.Stone.R, place) end
+		if was then pcall(function() was.F:Destroy() end) end   -- (first of all: there's never a second one)
+		pcall(function() for _, t in ipairs(App.Stone.Moves or {}) do t:Cancel() end end)
+		pcall(App.Seal.Stop)
+		App.Stone.Moves, App.Seal.Moves, App.Seal.Spins = {}, {}, {}
+		App.Stone.B, App.Stone.Sig = B, nil
+		if B then
+			if App.HudLogo then App.HudLogo:Destroy() App.HudLogo = nil end
+			App.MINI_R = App.MINI / 2
+			App.HudBarC.CornerRadius = UDim.new(0, App.MINI_R)
+			App.HudDot.Position = UDim2.fromOffset(App.MINI - 8, 9)
+			B.Fit = U.New("UIScale", { Parent = B.F })
+			App.Stone.Letter = App.Stone.Letter or U.Text({ Parent = App.HudBar, Text = "W", Font = T.Black, TextSize = 24, TextColor3 = T.White, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(App.MINI, App.MINI), Visible = false, ZIndex = 20 })
+		else
+			App.HudBar.BackgroundTransparency, App.HudRing.Enabled = 0.04, true
+			if not App.HudLogo then logo() end
+		end
 		if App.UpdateMiniHud then App.UpdateMiniHud(true) end
-	end, App.Art3)
+	end
+	App.HudBar:GetPropertyChangedSignal("Visible"):Connect(function() App.Stone.Look(true) end)
+	pcall(function()
+		App.HudBar.Destroying:Connect(function()
+			for _, t in ipairs(App.Stone.Moves or {}) do t:Cancel() end
+			pcall(App.Seal.Stop)
+		end)
+	end)
+	App.Art.Need(function() pcall(App.Stone.Put) end, App.Art3)
+	App.Art.Need(function() pcall(App.Stone.Put) end, App.Art10)
 end
 -- where it goes: where you left it, else the left side of the screen (always on screen). w, h: how big it's about to be
 function App.MiniHudHome(w, h)
@@ -23561,6 +24001,7 @@ function App.FoldSay()
 		local B = App.Stone.B
 		said = string.format("minimised=%s  window %s  stone %s  shapes on their way %d  stone picture %s", tostring(App.Minimized or false), at(App.Holder), at(App.HudBar), n,
 			B and (App.Stone.Blank and "not showing" or "there") or "not there yet")
+			.. (B and B.Seal and "  drawn as the seal" or B and "  drawn as the rune stone" or "") .. (App.Seal.Bad > 0 and "  the seal failed " .. App.Seal.Bad .. "x: " .. tostring(App.Seal.Why) or "")
 	end)
 	return said
 end
@@ -23592,13 +24033,16 @@ function App.Fly(fromPos, fromSize, toPos, toSize, fromR, toR, t, arrive, logo)
 	local st = U.Stroke(0.35, T.Accent, 1.5)
 	st.Parent = gh
 	local spot
-	if logo then
+	if logo == "out" and App.Stone.B and App.Stone.B.Seal then
+		App.Seal.Burst(fromPos + fromSize / 2)
+	elseif logo then
 		spot = U.Frame({ Parent = gh, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(40, 40), ZIndex = 31 })
 		local z = U.New("UIScale", { Parent = spot, Scale = 0.1 })
 		if App.Stone.B then
 			local B = App.Stone.New(spot, App.Stone.R, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
 			App.Stone.Paint(B, App.Stone.Kind, App.Stone.Col)
 			for i = 1, #B.Runes do App.Stone.Rune(B, i, i <= App.Stone.N, App.Stone.Kind, App.Stone.Col) end
+			if B.Seal then App.Seal.Ride(B) end
 			if logo ~= "out" and not App.HudWideNow then
 				task.delay(t * 0.3, function()
 					U.Tween(gh, t * 0.5, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
@@ -23672,7 +24116,8 @@ function App.Minimize()
 	App.Morph(ap, as, Vector2.new(x, y), Vector2.new(App.HudBar.Size.X.Offset, App.HudBar.Size.Y.Offset), U.RADIUS.Window, App.MINI_R, 0.42, function()
 		if not App.Minimized then return end
 		App.HudBar.Visible = true
-		App.HudBarScale.Scale = App.Stone.B and 1 or 0.86   -- (the stone that flew here is as big already)
+		App.HudBarScale.Scale = App.Stone.B and 1 or 0.86   -- (the one that flew here is as big already)
+		if not App.HudWideNow then App.Seal.Try("Land") end
 		U.Tween(App.HudBarScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
 		pcall(App.UpdateHud)
 	end, true)
@@ -23683,6 +24128,9 @@ function App.Restore()
 	App.JoinMin = nil
 	App.Minimized, App.FoldAt = false, os.clock()
 	App.MiniDrag = nil
+	-- opened by its key with the mouse on it: no MouseLeave comes, so its label is put away here
+	U.HintFor = nil
+	if U.HintF then U.HintF.Visible = false end
 	local bp, bs = App.HudBar.AbsolutePosition - App.ToastTop.AbsolutePosition, App.HudBar.AbsoluteSize
 	local wasBar = App.HudBar.Visible and bs.X > 0
 	App.HudBar.Visible = false
@@ -23716,6 +24164,7 @@ function App.MiniDragEnd()
 	App.MiniDrag = nil
 	if not d then return end
 	if not d.Moved then App.Restore() return end
+	App.Seal.Try("Carry", false)
 	U.Tween(App.HudBarScale, 0.2, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 	-- settle where the pointer let go (kept on screen), and remember it
 	local vp = App.Root.AbsoluteSize
@@ -23730,6 +24179,7 @@ function App.MiniDragBegin(input)
 	if App.MiniDrag then return end
 	local from = Vector2.new(input.Position.X, input.Position.Y)
 	App.MiniDrag = { From = from, Pos = App.HudBar.Position, Moved = false }
+	App.Seal.Try("Press", true)
 	local c
 	c = input.Changed:Connect(function()
 		if input.UserInputState ~= Enum.UserInputState.End then return end
@@ -23750,12 +24200,13 @@ On(S.UserInputService.InputChanged, function(input)
 	if not d.Moved then
 		if delta.Magnitude < 4 then return end
 		d.Moved = true
+		App.Seal.Try("Carry", true)
 		U.Tween(App.HudBarScale, 0.18, { Scale = 1.12 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 	end
 	d.Target = UDim2.fromOffset(d.Pos.X.Offset + delta.X, d.Pos.Y.Offset + delta.Y)
 	U.Tween(App.HudBar, 0.08, { Position = d.Target }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 end)
--- the stone's light and dot, or the bar with what to do now
+-- the seal's light and dot, or the bar with what to do now
 function App.UpdateMiniHud(force)
 	if not (force or App.HudBar.Visible) then return end
 	local function col(c) return '<font color="' .. T.Hex(c) .. '">' end
@@ -24287,7 +24738,8 @@ function VT.Step()
 			for o in pairs(table.clone(VT.Held)) do VT.Release(o) end
 		end
 		VT.Clear(hide)
-		VT.Bar(hide and VT.Left(ups) or nil)
+		VT.Now = VT.On and #ups > 0 and (hide or App.Minimized) and VT.Left(ups) or nil
+		VT.Bar(hide and VT.Now or nil)
 	end)
 	VT.Busy = false
 	if not ok then

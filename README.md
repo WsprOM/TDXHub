@@ -36,7 +36,7 @@ The sidebar has five entries. The pages that belong together are **tabs** of one
   - **Profiles**: a setup per strategy, switched in one click.
   - **About**: version, what your executor supports, and **Copy report**.
 
-**Minimise** (–) folds the window into a small rune stone. Drag it anywhere, click it to open Wspr again. In a guide its runes light up one by one, it turns green when it's your turn and yellow when the game waits for your vote. A red dot means it's recording, an amber one that a tower waits to be replaced.
+**Minimise** (–) folds the window into a small star seal. Drag it anywhere, click it to open Wspr again. In a guide its ring fills up and its blades light up one by one, it turns green when it's your turn and yellow when the game waits for your vote. A red dot means it's recording, an amber one that a tower waits to be replaced.
 
 **Search Wspr**, at the top of the sidebar, finds any page, switch or section: type "skip" or "tags" and click the result (or press Enter), and Wspr goes there and lights it up.
 
@@ -50,7 +50,7 @@ In the lobby the window only has what makes sense there: **Auto join**, **Strate
 - **Battle log**: your last matches, to look through or save as strategies.
 - **Theme**, **Settings** and **About**.
 
-The buttons at the top right work like a Windows window: **–** folds Wspr into a small rune stone, **⛶** makes the window bigger, and **×** closes Wspr (click it twice). Drag the window by the strip along the top, the sidebar or any page header.
+The buttons at the top right work like a Windows window: **–** folds Wspr into a small star seal, **⛶** makes the window bigger, and **×** closes Wspr (click it twice). Drag the window by the strip along the top, the sidebar or any page header.
 
 ## Changelog
 
@@ -59,6 +59,25 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.49.0
+The minimized Wspr is a star seal now: a steel ring with four blades, stars that go round on it, and a big W that stands out of it.
+
+**New**
+- **It moves.** Minimizing: the window shrinks into it and the blades strike into place one after the other. Opening: the blades shoot out, the ring bursts open and the window grows out of it.
+- **It answers the mouse.** The blades come out, the ring speeds up and a light runs over the W. The W leans towards the mouse, and the blade on that side reaches out further. While you drag it the blades are folded in; they strike out again where you let go.
+- **It shows how far the guide is.** The ring fills up with every step, and a blade slams into place with each quarter.
+- **Your turn:** everything turns green and the blades beat until you've done the step.
+- **The game waits for a vote:** yellow. At the vote before a match the ring runs down with the game's own countdown, once Wspr can read it.
+- **The drawing bar in a match** has a small one. Its ring fills up with what you draw.
+
+**Changed**
+- The W is much bigger than on the rune stone, and there are no tiny symbols any more. Everything is drawn at twice the size it's shown at, so it's sharp on a 4K screen.
+- It takes the colour of your theme, and it stands still when Animations is off.
+- The rune stone is still there as a stand-in: if the seal's picture can't be loaded or something in it fails, Wspr goes on with the stone.
+
+**Fixed**
+- Opening Wspr with its key while the mouse was on the minimized button left the small "Open Wspr" label hanging on the screen.
 
 ### 1.48.4
 What a test in a real match showed.
