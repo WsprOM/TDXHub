@@ -60,6 +60,15 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
 
+### 1.49.1
+The newest maps and the newest tower.
+
+**New**
+- **Four more maps in the list:** Cyber Quarters, Midnight Road, Space 303 and Xenon Invasion.
+- **Space 303 has its picture from above** in the planner, in the sharp version too. The other three don't have one yet: you plan those on a grid.
+- **Eradicator II+ (Eradicator MK 2+)** has its picture, and it's in the tower list of the planner and the strategy maker. The game calls it "Eradicator II" in a match, so that's the name Wspr shows.
+- When you write a plan or a strategy you can call it Eradicator II, Eradicator II+, Eradicator MK 2+ or just Eradicator.
+
 ### 1.49.0
 The minimized Wspr is a star seal now: a steel ring with four blades, stars that go round on it, and a big W that stands out of it.
 

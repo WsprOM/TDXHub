@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.49.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.49.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -3821,7 +3821,7 @@ App.Maps = {
 		-- simple
 		"Anchor", "Coastal Defense", "Fort Summit", "Highrise", "Oil Field", "Oil Rig", "Outpost Forge", "Research Base",
 		-- easy
-		"Ancient Sky Island", "Apocalypse", "Blox Out", "Junction", "Moon Outpost", "R&D", "Singularity", "Treasure Cove",
+		"Ancient Sky Island", "Apocalypse", "Blox Out", "Junction", "Moon Outpost", "R&D", "Singularity", "Space 303", "Treasure Cove",
 		-- normal
 		"Assembly Line", "Castle Valley", "Chalet", "Danger Beach", "GDI Port City", "Hakurei Shrine", "Headquarters", "Limbo",
 		"Military Harbor", "Purgatory", "Route", "Vapor City", "Vinland",
@@ -3836,10 +3836,10 @@ App.Maps = {
 		"Santa's Stronghold", "Baseplate Toilet", "Lava World", "Super Secret Forest", "Toilet City", "The Really Long Map",
 		"Western", "Borderlands", "Military Base", "Pond", "Grasslands", "Calamity", "Factorium", "Hellspire", "Ragnarok",
 		"Arctic Research Base", "Fortress Snowlyn", "Retro Road", "Cart Ride Into A Zombie", "Evil Obby", "Slime City",
-		"Shattered Moon", "Robot Contingency", "Northforge",
-		-- new (not on the wiki's list yet)
-		"Crossroads",
-		-- removed
+		"Shattered Moon", "Robot Contingency", "Northforge", "Xenon Invasion",
+		-- new (in the game's own list, not on the wiki's yet)
+		"Crossroads", "Cyber Quarters", "Midnight Road",
+		-- was gone for a while, back in the lobby in December 2026
 		"Carrier",
 	},
 	-- other ways a map has been called (old names, the wiki's page names)
@@ -11519,7 +11519,7 @@ App.IMG_KEYS = {}
 for _, k in ipairs(string.split([[
 aaturret,armoredfactory,artillery,aviator,barracks,behemothfactory,bubbleblower,chickenhouse,
 combatdrone,combatmedic,commander,commando,cryoblaster,cryohelicopter,cryomortar,cryoranger,edj,
-farm,flametrooper,ghost,goldenjuggernaut,goldenminelayer,goldenmobster,goldenranger,goldenwarship,googunner,
+eradicatorii,farm,flametrooper,ghost,goldenjuggernaut,goldenminelayer,goldenmobster,goldenranger,goldenwarship,googunner,
 grenadier,hangar,helicopter,hotdogstand,icebreaker,jettrooper,john,juggernaut,lasergunner,machinegunner,medic,
 minelayer,missiletrooper,mlrs,mobster,noobtuber,oilderrick,operator,patrolboat,phaser,psychoslayer,
 railgunner,ranger,refractor,relic,scarecrow,scout,scouthelicopter,sentry,shieldtower,shocktrooper,
@@ -11531,10 +11531,11 @@ xwm,zed
 end
 -- the ones that also come in more detail (towers/hd), for where they're shown big
 App.IMG_HD = {}
-for k in string.gmatch([[armoredfactory,artillery,behemothfactory,bubbleblower,combatdrone,combatmedic,commander,commando,farm,flametrooper,ghost,goldenjuggernaut,goldenminelayer,goldenranger,googunner,hangar,hotdogstand,icebreaker,jettrooper,machinegunner,medic,mlrs,operator,phaser,railgunner,refractor,scout,shieldtower,shotgunner,slammerbase,sniper,stinger,warmachinefactory,zed]], "%w+") do App.IMG_HD[k] = true end
+for k in string.gmatch([[armoredfactory,artillery,behemothfactory,bubbleblower,combatdrone,combatmedic,commander,commando,eradicatorii,farm,flametrooper,ghost,goldenjuggernaut,goldenminelayer,goldenranger,googunner,hangar,hotdogstand,icebreaker,jettrooper,machinegunner,medic,mlrs,operator,phaser,railgunner,refractor,scout,shieldtower,shotgunner,slammerbase,sniper,stinger,warmachinefactory,zed]], "%w+") do App.IMG_HD[k] = true end
 App.Img = { Cache = {}, Wait = {}, Pending = {}, FailAt = {}, Busy = 0, Got = 0, Failed = 0 }
 -- other names for the same tower
-App.IMG_ALIAS = { antiair = "aaturret", antiairturret = "aaturret", antiairtower = "aaturret", aa = "aaturret", encomiumdj = "edj" }
+App.IMG_ALIAS = { antiair = "aaturret", antiairturret = "aaturret", antiairtower = "aaturret", aa = "aaturret", encomiumdj = "edj",
+	eradicatormkii = "eradicatorii", eradicatormk2 = "eradicatorii" }
 -- "Cryo Blaster" -> "cryoblaster"; "Slammer" -> "slammerbase", "Shield Tower" -> "shieldtower", "XWM Turret" -> "xwm"
 App.Img.Missed = {}
 function App.ImgKey(name)
@@ -16272,7 +16273,7 @@ PL.SIDE, PL.MAX_ITEMS, PL.MAX_PLANS, PL.MAX_POINTS, PL.MAX_UNDO, PL.MAX_PEN = 20
 PL.Plans, PL.Loaded = {}, false
 -- width / height of every map picture there is (the maps not in here are planned on a grid)
 PL.ASPECT = {}
-for k, v in string.gmatch([[anchor=1.888,ancientskyisland=1.269,apocalypse=1.567,arcticresearchbase=1.172,assemblyline=1.888,asteroid=1.888,baseplate=1.888,baseplatetoilet=1.058,bladeworks=1.888,bloxout=1.888,borderlands=1.888,calamity=1.888,carrier=1.778,cartrideintoazombie=1.778,castellanreach=2.048,castlevalley=1.834,cathedral=1.834,chalet=1.888,coastaldefense=1.834,cowannoyance=0.868,dangerbeach=1.888,deadendvalley=1.888,desertedisland=1.857,evilobby=1.778,factorium=0.272,finality=2.048,fortresssnowlyn=2.098,fortsummit=1.888,gasstation=1.888,gdiportcity=1.888,grasslands=1.888,gunfacility=1.778,hakureishrine=1.888,headquarters=1.714,hellspire=1.667,highrise=1.716,junction=1.888,limbo=1.888,militarybase=1.888,militaryharbor=1.567,misleadingpond=1.888,moonoutpost=1.888,northforge=2.013,obscureisland=1.888,oilfield=1.716,oilrig=1.497,outpostforge=1.888,pacificaruins=2.048,pond=1.888,purgatory=1.888,ragnarok=1.778,rd=1.778,researchbase=1.888,retroroad=1.778,robotcontingency=2.013,route=1.888,santasstronghold=1.888,scorchedpassage=1.888,secretforest=1.888,sfoth=1.925,shatteredmoon=2.029,simulation=1.888,singularity=1.888,slimecity=1.823,sorrowsharbor=1.888,supersecretforest=1.836,supremacyprime=1.778,survival202=1.888,treasurecove=1.888,tutorial=1.741,unforgivingwinter=1.888,vaporcity=1.888,vinland=1.888,volcanicmishap=1.888,western=1.888,winterfort=1.888]], "(%w+)=([%d%.]+)") do PL.ASPECT[k] = tonumber(v) end
+for k, v in string.gmatch([[anchor=1.888,ancientskyisland=1.269,apocalypse=1.567,arcticresearchbase=1.172,assemblyline=1.888,asteroid=1.888,baseplate=1.888,baseplatetoilet=1.058,bladeworks=1.888,bloxout=1.888,borderlands=1.888,calamity=1.888,carrier=1.778,cartrideintoazombie=1.778,castellanreach=2.048,castlevalley=1.834,cathedral=1.834,chalet=1.888,coastaldefense=1.834,cowannoyance=0.868,dangerbeach=1.888,deadendvalley=1.888,desertedisland=1.857,evilobby=1.778,factorium=0.272,finality=2.048,fortresssnowlyn=2.098,fortsummit=1.888,gasstation=1.888,gdiportcity=1.888,grasslands=1.888,gunfacility=1.778,hakureishrine=1.888,headquarters=1.714,hellspire=1.667,highrise=1.716,junction=1.888,limbo=1.888,militarybase=1.888,militaryharbor=1.567,misleadingpond=1.888,moonoutpost=1.888,northforge=2.013,obscureisland=1.888,oilfield=1.716,oilrig=1.497,outpostforge=1.888,pacificaruins=2.048,pond=1.888,purgatory=1.888,ragnarok=1.778,rd=1.778,researchbase=1.888,retroroad=1.778,robotcontingency=2.013,route=1.888,santasstronghold=1.888,scorchedpassage=1.888,secretforest=1.888,sfoth=1.925,shatteredmoon=2.029,simulation=1.888,singularity=1.888,space303=1.484,slimecity=1.823,sorrowsharbor=1.888,supersecretforest=1.836,supremacyprime=1.778,survival202=1.888,treasurecove=1.888,tutorial=1.741,unforgivingwinter=1.888,vaporcity=1.888,vinland=1.888,volcanicmishap=1.888,western=1.888,winterfort=1.888]], "(%w+)=([%d%.]+)") do PL.ASPECT[k] = tonumber(v) end
 PL.COLORS = {
 	{ "Red", rgb(239, 68, 68) }, { "Orange", rgb(249, 115, 22) }, { "Yellow", rgb(250, 204, 21) }, { "Green", rgb(34, 197, 94) },
 	{ "Blue", rgb(59, 130, 246) }, { "Purple", rgb(168, 85, 247) }, { "White", rgb(245, 245, 250) }, { "Grey", rgb(120, 124, 140) },
@@ -16285,7 +16286,7 @@ PL.SIZE_MIN = { tower = 30, icon = 24, text = 16, arrow = 3, pen = 2 }
 PL.SIZE_MAX = { tower = 600, icon = 400, text = 300, arrow = 60, pen = 50 }
 PL.REACH = { 30, 1400 }   -- a tower's range on the picture: the least and the most
 PL.TOWERS = string.split("AA Turret,Armored Factory,Artillery,Aviator,Barracks,Behemoth Factory,Bubble Blower,Chicken House,Combat Drone,"
-	.. "Combat Medic,Commander,Commando,Cryo Blaster,Cryo Helicopter,Cryo Mortar,Cryo Ranger,EDJ,Farm,Flame Trooper,Ghost,Golden Juggernaut,"
+	.. "Combat Medic,Commander,Commando,Cryo Blaster,Cryo Helicopter,Cryo Mortar,Cryo Ranger,EDJ,Eradicator II,Farm,Flame Trooper,Ghost,Golden Juggernaut,"
 	.. "Golden Mine Layer,Golden Mobster,Golden Ranger,Golden Warship,Goo Gunner,Grenadier,Hangar,Helicopter,Hotdog Stand,Ice Breaker,Jet Trooper,"
 	.. "John,Juggernaut,Laser Gunner,Machine Gunner,Medic,Mine Layer,Missile Trooper,MLRS,Mobster,Noob Tuber,Oil Derrick,Operator,Patrol Boat,"
 	.. "Phaser,Psycho Slayer,Railgunner,Ranger,Refractor,Relic,Scarecrow,Scout,Scout Helicopter,Sentry,Shield Tower,Shock Trooper,Shotgunner,"
@@ -16699,7 +16700,7 @@ PL.MAP_DIR = "Wspr/maps1"   -- bump the number when pictures change, so everyone
 -- the maps that also come in more detail: maps/hd/<name>-1.jpg and on, in rows ("3x2": 3 across, 2 down). In parts,
 -- because Roblox shrinks a picture that's more than 1024 pixels wide or high
 PL.HD = {}
-for k, c, r in string.gmatch([[anchor=2x1,assemblyline=2x1,asteroid=2x1,baseplate=2x1,bladeworks=2x1,bloxout=2x1,borderlands=2x1,calamity=2x1,carrier=3x2,cartrideintoazombie=2x2,castellanreach=3x2,castlevalley=3x2,cathedral=3x2,chalet=2x1,coastaldefense=3x2,dangerbeach=2x1,deadendvalley=2x1,evilobby=2x2,factorium=1x3,finality=3x2,fortresssnowlyn=3x2,fortsummit=2x1,gasstation=2x1,gdiportcity=2x1,grasslands=2x1,gunfacility=2x2,hakureishrine=2x1,headquarters=2x1,highrise=2x1,junction=2x1,limbo=2x1,militarybase=2x1,misleadingpond=2x1,moonoutpost=2x1,northforge=3x2,obscureisland=2x1,oilfield=2x1,oilrig=2x1,outpostforge=2x1,pacificaruins=3x2,pond=2x1,purgatory=2x1,ragnarok=2x2,rd=2x2,researchbase=2x1,retroroad=2x2,robotcontingency=3x2,route=2x1,santasstronghold=2x1,scorchedpassage=2x1,secretforest=2x1,sfoth=2x1,shatteredmoon=3x2,simulation=2x1,singularity=2x1,slimecity=3x2,sorrowsharbor=2x1,supersecretforest=2x2,supremacyprime=2x2,survival202=2x1,treasurecove=2x1,unforgivingwinter=2x1,vaporcity=2x1,vinland=2x1,volcanicmishap=2x1,western=2x1,winterfort=2x1]], "(%w+)=(%d+)x(%d+)") do PL.HD[k] = { tonumber(c), tonumber(r) } end
+for k, c, r in string.gmatch([[anchor=2x1,assemblyline=2x1,asteroid=2x1,baseplate=2x1,bladeworks=2x1,bloxout=2x1,borderlands=2x1,calamity=2x1,carrier=3x2,cartrideintoazombie=2x2,castellanreach=3x2,castlevalley=3x2,cathedral=3x2,chalet=2x1,coastaldefense=3x2,dangerbeach=2x1,deadendvalley=2x1,evilobby=2x2,factorium=1x3,finality=3x2,fortresssnowlyn=3x2,fortsummit=2x1,gasstation=2x1,gdiportcity=2x1,grasslands=2x1,gunfacility=2x2,hakureishrine=2x1,headquarters=2x1,highrise=2x1,junction=2x1,limbo=2x1,militarybase=2x1,misleadingpond=2x1,moonoutpost=2x1,northforge=3x2,obscureisland=2x1,oilfield=2x1,oilrig=2x1,outpostforge=2x1,pacificaruins=3x2,pond=2x1,purgatory=2x1,ragnarok=2x2,rd=2x2,researchbase=2x1,retroroad=2x2,robotcontingency=3x2,route=2x1,santasstronghold=2x1,scorchedpassage=2x1,secretforest=2x1,sfoth=2x1,shatteredmoon=3x2,simulation=2x1,singularity=2x1,space303=2x2,slimecity=3x2,sorrowsharbor=2x1,supersecretforest=2x2,supremacyprime=2x2,survival202=2x1,treasurecove=2x1,unforgivingwinter=2x1,vaporcity=2x1,vinland=2x1,volcanicmishap=2x1,western=2x1,winterfort=2x1]], "(%w+)=(%d+)x(%d+)") do PL.HD[k] = { tonumber(c), tonumber(r) } end
 PL.Pic = { Cache = {}, Wait = {}, FailAt = {}, Busy = 0, Got = 0, Failed = 0 }
 function PL.HasPic(map) return PL.ASPECT[App.Maps.Norm(map)] ~= nil end
 -- the picture's content id, or nil for now: cb(id) once it's there, cb(nil) when it can't be loaded
@@ -19055,6 +19056,13 @@ function PL.Close(again)
 end
 
 -- ---------- the written strategy: plain text, one step per line, "Wave 5" starts a wave ----------
+-- the shop calls it "Eradicator II+", the game itself "Eradicator II", and people write "Eradicator Mk 2+": one tower. ("mk 2-1" is a level, not a name)
+function PL.Spelled(text)
+	text = string.gsub(text .. " ", "([Ee][Rr][Aa][Dd][Ii][Cc][Aa][Tt][Oo][Rr])%s*[Mm][Kk]%.?%s*2%+?([^%d%+%-/])", "%1 II%2")
+	text = string.gsub(text, "([Ee][Rr][Aa][Dd][Ii][Cc][Aa][Tt][Oo][Rr])%s*[Mm][Kk]%.?%s*[Ii][Ii]%+?([^%w%+])", "%1 II%2")
+	text = string.gsub(text, "([Ee][Rr][Aa][Dd][Ii][Cc][Aa][Tt][Oo][Rr])%s*2%+([^%d%-/])", "%1 II%2")
+	return string.sub(text, 1, -2)
+end
 PL.TOWER_WORDS = {}
 for _, n in ipairs(PL.TOWERS) do table.insert(PL.TOWER_WORDS, { n, (string.gsub(string.lower(n), "[^%w]+", " ")) }) end
 table.sort(PL.TOWER_WORDS, function(a, b) return #a[2] > #b[2] end)   -- "Golden Ranger" before "Ranger"
@@ -19062,7 +19070,7 @@ PL.Found = {}
 -- the towers named in a line, in the order they're written ("2 farms" too)
 function PL.TowersIn(text)
 	if PL.Found[text] then return PL.Found[text] end
-	local s, hits = " " .. string.gsub(string.lower(text), "[^%w]", " ") .. " ", {}
+	local s, hits = " " .. string.gsub(string.lower(PL.Spelled(text)), "[^%w]", " ") .. " ", {}
 	for _, w in ipairs(PL.TOWER_WORDS) do
 		local from = 1
 		while true do
@@ -32292,7 +32300,7 @@ function SM.Read(m, text, at, keep)
 	if kept and kept.K == "keep" then R.L[1] = kept return R end
 	local plainNote = string.match(text, "^[Nn][Oo][Tt][Ee]%s*:%s*(.+)$") or string.match(text, "^//%s*(.+)$") or string.match(text, "^#%s+(.+)$")
 	if plainNote then note(plainNote) return R end
-	text = string.gsub(text, "(%d)%s*[%-/]%s*(%d)", "%1_%2")
+	text = string.gsub(PL.Spelled(text), "(%d)%s*[%-/]%s*(%d)", "%1_%2")
 	local function newPin(name)
 		local p = { I = nid, N = name, Own = true }
 		nid += 1
