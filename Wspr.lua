@@ -20,7 +20,7 @@
 ]]
 
 local REPO = "WsprOM/TDXHub"   -- your GitHub repo: name/repo
-local VERSION = "1.49.1"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
+local VERSION = "1.50.0"   -- bump on every release (major.minor.patch[-alpha|-beta]) and note it in the README changelog
 local G = (typeof(getgenv) == "function" and getgenv()) or _G
 -- one copy at a time: auto-execute and the copy queued for a teleport can both start Wspr in the same server.
 -- The second one to arrive while the first is still starting leaves it alone
@@ -113,12 +113,12 @@ local Cfg = {
 	Dust = "Calm", RuneCircle = true, Motion = true, Intro = true, GuideSmall = false,
 	TestReport = false,
 	AbilityKeys = {}, AbilityBar = true, AbilityBarPos = false, AimCalls = {}, AimRules = {}, SpotCalls = {}, SpotRules = {}, MySpots = {}, AbilitySeen = {}, AimAuto = true, AimPicks = {}, Profile = "Default", Profiles = {},
-	GameBuild = {}, LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, LobbyPage = "Auto join", JoinMinimize = true, AutoLobby = false, EquipCall = false, UnequipCall = false, InvOpen = false,
+	GameBuild = {}, LobbyWindow = true, AutoJoin = false, JoinPick = "Matchmaking · Easy", JoinDelay = 10, JoinCalls = false, JoinEvents = false, LobbyPage = "Auto join", JoinMinimize = true, AutoLobby = false, EquipCall = false, UnequipCall = false, InvOpen = false,
 }
 local DEFAULTS = {}
 for k, v in pairs(Cfg) do DEFAULTS[k] = type(v) == "table" and table.clone(v) or v end
 -- options whose "off" value is false but whose real value is a table or a string
-local FLEX = { KeyReplace = "string", KeyAbility = "string", KeySkip = "string", KeyGuideAuto = "string", KeyDraw = "string", KeyHide = "string", KeyVote = "string", EquipCall = "table", UnequipCall = "table", InvOpen = "table", AbilityBarPos = "table", GuidePos = "table", PlanPos = "table", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
+local FLEX = { KeyReplace = "string", KeyAbility = "string", KeySkip = "string", KeyGuideAuto = "string", KeyDraw = "string", KeyHide = "string", KeyVote = "string", EquipCall = "table", UnequipCall = "table", InvOpen = "table", AbilityBarPos = "table", GuidePos = "table", PlanPos = "table", LastJoin = "table", SpeedFormat = "table", WaveSource = "string", PlaceFormat = "table", SellFormat = "table", SkipFormat = "table", JoinCalls = "table", JoinEvents = "table", HudPos = "table", MiniHudPos = "table", Pinned = "table", WinPos = "table" }
 local LISTS = { RepairSkip = true, HudHide = true, AbilityOff = true, ARSkip = true, LoadoutExtra = true }
 -- options that map a name to a number
 local MAPS = { ARMinCash = true }
@@ -6159,8 +6159,9 @@ end
 --// ----------------------------------------------------------
 --// AUTO JOIN  (lobby)
 --// ----------------------------------------------------------
--- Wspr never clicks through the game's menus. You teach it once: pick what you're about to join, press Teach,
--- and do it by hand. While teaching, the remote hook sees every call the game sends.
+-- Every mode is built in: see "the game's PLAY screens" below. Teaching is the way out when TDX changes its screens again:
+-- pick what you're about to join, press Teach, and do it by hand. While teaching, the remote hook sees every call the game sends.
+-- (the two ways below are the ones from before December 2026; what was taught then is still understood)
 --  * Play Solo (Survival · Easy): the one call that starts the match is kept, as before.
 --  * Play Group (Matchmaking · Easy, Party · Easy): taught step by step - PLAY GROUP, the Matchmaking / Party tab,
 --    Change mode, the mode, Start Game. Each step keeps the button you pressed and the calls the game sent for it.
@@ -6171,9 +6172,15 @@ end
 -- What you taught can be copied as a code (WSPRJOIN1:...). Codes pasted into AJ.BUILTIN ship with Wspr, so
 -- players don't have to teach anything.
 AJ.DIFFS = { "Easy", "Intermediate", "Elite", "Expert" }
-AJ.PRESETS = { "Survival · Easy", "Survival · Intermediate", "Survival · Elite", "Survival · Expert" }   -- Play Solo
 AJ.WAYS = { "Matchmaking", "Party", "Solo" }
-AJ.MODES = { "Easy", "Intermediate", "Elite", "Expert", "Tower Battles Part 2" }   -- Play Group -> Change mode
+-- the game's Survival modes and what it calls them (the first is what Wspr would send)
+AJ.ORDER = { "Easy", "Intermediate", "Elite", "Expert", "Nightmare", "Endless" }
+AJ.SURVIVAL = { Easy = { "Easy" }, Intermediate = { "Intermediate" }, Elite = { "Elite" }, Expert = { "Expert" }, Nightmare = { "NightmareWithMapVoting", "Nightmare" }, Endless = { "Endless" } }
+-- its Events page, the newest first (others are added when Wspr sees them there)
+AJ.EVENTS = { "Xenon Invasion", "Calamity Mines", "Tower Battles Part 2", "Easter Night", "Easter Day", "Assault Mode", "Robot Invasion", "Shattered Moon", "Slime Event",
+	"Christmas Part 2", "Christmas Part 1", "Halloween Part 4", "Halloween Part 3", "Halloween Part 2", "Halloween Part 1", "Tower Battles" }
+AJ.EVENTID = { ["Xenon Invasion"] = "Christmas26", ["Tower Battles Part 2"] = "TBPart2" }
+AJ.PRESETS, AJ.MODES = {}, {}   -- the rows for Solo, and the modes for the other two: filled by AJ.BuildPlay
 AJ.WAIT = { Matchmaking = 180, Party = 30, Solo = 30 }    -- seconds without a teleport before trying again
 AJ.TEACH = { Matchmaking = 120, Party = 120, Solo = 60 }  -- seconds to do it by hand
 AJ.Teaching, AJ.Why, AJ.Tries = nil, "off", 0
@@ -6208,7 +6215,7 @@ function AJ.ModeOf(label)
 end
 function AJ.LabelFor(way, mode)
 	mode = tostring(mode or "Easy")
-	if way == "Solo" then return table.find(AJ.DIFFS, mode) and ("Survival · " .. mode) or mode end
+	if way == "Solo" then return AJ.SURVIVAL[mode] and ("Survival · " .. mode) or table.find(AJ.Events(), mode) and ("Events · " .. mode) or mode end
 	return way .. " · " .. mode
 end
 -- the rows the Auto join page lists for a way: the usual ones, then anything else taught (or built in) for it
@@ -6309,7 +6316,7 @@ function AJ.Calls()
 	for k, v in pairs(AJ.Built) do out[k] = v end
 	for k, v in pairs(AJ.Mine()) do
 		local b = out[k]
-		if not (type(v) == "table" and v.From and b and not b.From) then out[k] = v end
+		if not (type(v) == "table" and (v.From and b and not b.From or b and b.Play and not v.New)) then out[k] = v end
 	end
 	return out
 end
@@ -6323,6 +6330,7 @@ end
 function AJ.Get(label)
 	local c = AJ.Calls()[label]
 	if type(c) ~= "table" then return nil, "not taught yet" end
+	if c.Play then return { { Key = "play" }, { Key = "party" }, { Key = "group" }, { Key = "pick" } }, c end
 	if c.Guided then
 		if type(c.Stages) ~= "table" or #c.Stages == 0 then return nil, "not taught yet" end
 		return c.Stages, c
@@ -6398,7 +6406,8 @@ function AJ.Teach(label, opts)
 	local snap = {}
 	for k, v in pairs(AJ.Mine()) do snap[k] = v end
 	local t = { Label = label, Way = AJ.WayOf(label), Started = os.clock(), Calls = {}, Best = nil, Snap = snap }
-	if t.Way ~= "Solo" then
+	t.New = AJ.PlayHere() or nil
+	if t.Way ~= "Solo" or t.New then
 		t.Guided, t.Cur, t.Pre, t.LastAct, t.Stages = true, 1, {}, os.clock(), {}
 		t.Events = opts and opts.Events and true or false
 		for i, st in ipairs(AJ.StagesFor(t.Events)) do t.Stages[i] = { Key = st.Key, Calls = {} } end
@@ -6680,9 +6689,18 @@ AJ.STAGES = {
 }
 -- a mode from the Events tab (past event modes): one more step, after Change mode
 AJ.EVENTS_STAGE = { Key = "events", Say = "pick the EVENTS tab" }
+-- the same on the game's new screens
+AJ.NEWSTAGES = {
+	{ Key = "play", Say = "press PLAY" },
+	{ Key = "party", Say = "pick %s" },
+	{ Key = "group", Say = "pick Survival or Events" },
+	{ Key = "pick", Say = "pick %s" },
+	{ Key = "go", Say = "press Start, if the game asks for it" },
+}
 -- the steps for one teach
 function AJ.StagesFor(events)
 	local out = {}
+	if AJ.PlayHere() then return table.clone(AJ.NEWSTAGES) end
 	for _, st in ipairs(AJ.STAGES) do
 		table.insert(out, st)
 		if events and st.Key == "change" then table.insert(out, AJ.EVENTS_STAGE) end
@@ -6699,10 +6717,12 @@ end
 function AJ.StageSay(st, label)
 	local spec
 	for _, s in ipairs(AJ.STAGES) do if s.Key == st.Key then spec = s end end
+	for _, s in ipairs(AJ.NEWSTAGES) do if s.Key == st.Key then spec = s end end
 	if st.Key == AJ.EVENTS_STAGE.Key then spec = AJ.EVENTS_STAGE end
 	if not spec then return tostring(st.Key) end
 	if st.Key == "tab" then return string.format(spec.Say, string.upper(AJ.WayOf(label))) end
-	if st.Key == "mode" then return string.format(spec.Say, AJ.ModeOf(label)) end
+	if st.Key == "mode" or st.Key == "pick" then return string.format(spec.Say, AJ.ModeOf(label)) end
+	if st.Key == "party" then return string.format(spec.Say, AJ.WayOf(label) == "Matchmaking" and "Find A Team" or "Solo") end
 	return spec.Say
 end
 function AJ.Short(text)
@@ -6876,6 +6896,8 @@ function AJ.TeachClick(b)
 	local id = AJ.ButtonId(b)
 	if not id then return false end
 	t.LastBtn, t.LastClick, t.LastAct = b, now, now
+	local title = t.New and b:FindFirstChild("Title", true)
+	if title and title:IsA("TextLabel") and title.Text ~= "" then id.Title = title.Text end
 	-- a button that acts on mouse down sends its call a moment before Wspr sees the click: it's this step's
 	local from = t.Cur > 1 and t.Stages[t.Cur - 1].Calls or t.Pre
 	local st = t.Stages[t.Cur]
@@ -6987,11 +7009,11 @@ function AJ.SaveGuided(t, final)
 		if st.Button or #stages[i].Calls > 0 then any = true end
 	end
 	if not any then return false end
-	if not AJ.SaveGuidedEntry(t.Label, stages, nil, nil) then
+	if not AJ.SaveGuidedEntry(t.Label, stages, nil, t.New and { New = true } or nil) then
 		Con.Log("WARN", "auto join: couldn't save " .. t.Label)
 		return false
 	end
-	if final then t.Derived = AJ.DeriveGuided(t.Label, stages) end
+	if final and not t.New then t.Derived = AJ.DeriveGuided(t.Label, stages) end
 	t.Saved = true
 	Store.Save()
 	pcall(Store.Flush)
@@ -7017,6 +7039,10 @@ function AJ.RunGuided(entry, label, run)
 			table.insert(calls, { I = gi, S = s, Remote = AJ.FindRemote(s.Remote) })
 		end
 		local want = (st.Key == "tab" and way) or (st.Key == "mode" and mode) or nil
+		if entry.New and type(st.Button) == "table" then   -- the new screens' cards all have the same name: only the text tells them apart
+			local first = st.Button.Title or string.match(tostring(st.Button.Text or ""), "^%s*([^·]-)%s*·") or string.match(tostring(st.Button.Text or ""), "^%s*(.-)%s*$")
+			want = type(first) == "string" and first ~= "" and first or nil
+		end
 		local done = false
 		if type(st.Button) == "table" then
 			local btn = AJ.FindButton(st.Button, want)
@@ -7075,7 +7101,7 @@ end
 function AJ.Finish()
 	local t = AJ.StopTeach()
 	if not t then return false end
-	if t.Way == "Solo" then return t.Best ~= nil, t end
+	if t.Way == "Solo" and not t.Guided then return t.Best ~= nil, t end
 	if t.Guided then
 		local ok = AJ.SaveGuided(t, true)
 		if not ok and t.Snap then Cfg.JoinCalls = next(t.Snap) and t.Snap or false Store.Save() end
@@ -7115,6 +7141,10 @@ end
 function AJ.Describe(label)
 	local c = AJ.Calls()[label]
 	if type(c) ~= "table" then return "not taught yet" end
+	if c.Play then
+		local mode = AJ.ModeOf(label)
+		return "PLAY, " .. (c.Way == "Matchmaking" and "Find A Team" or "Solo") .. ", " .. (AJ.SURVIVAL[mode] and "Survival" or "Events") .. ", " .. mode
+	end
 	if c.Guided and type(c.Stages) == "table" then
 		local bits = {}
 		for _, st in ipairs(c.Stages) do
@@ -7135,7 +7165,8 @@ function AJ.Join(label)
 	local steps, why = AJ.Get(label)
 	if not steps then return false, why end
 	AJ.Sent, AJ.SentLabel = os.clock(), label
-	Cfg.LastJoin = { Pick = label, At = os.time() }   -- the battle log uses it as the mode when the game doesn't say
+	AJ.Trail, AJ.TrailT = {}, os.clock()
+	Cfg.LastJoin = { Pick = label, At = os.time(), L = AJ.Trail }   -- the battle log uses it as the mode when the game doesn't say
 	Store.Save()
 	AJ.Tries += 1
 	AJ.Why = AJ.WayOf(label) == "Matchmaking" and "looking for players" or "sent - waiting for the teleport"
@@ -7146,12 +7177,13 @@ function AJ.Join(label)
 	AJ.Doing = nil
 	if App.JoinStarted then pcall(App.JoinStarted) end   -- fold the window into the bar to watch
 	local _, entry = AJ.Get(label)
-	if entry and entry.Guided then
+	if entry and (entry.Guided or entry.Play) then
 		task.spawn(function()
-			local ok, err = pcall(AJ.RunGuided, entry, label, run)
+			local ok, err
+			if entry.Play then ok, err = pcall(AJ.RunPlay, label, run) else ok, err = pcall(AJ.RunGuided, entry, label, run) end
 			G.WsprJoinWatch = nil
 			if AJ.Run == run then AJ.Doing = nil end
-			if not ok then Con.Log("WARN", "auto join: " .. tostring(err)) end
+			if not ok then AJ.Note(tostring(err), "WARN") end
 		end)
 		return true
 	end
@@ -7185,6 +7217,7 @@ end
 function AJ.OnTeleport(state)
 	local n = typeof(state) == "EnumItem" and state.Name or tostring(state)
 	if n == "Started" or n == "WaitingForServer" or n == "InProgress" then
+		if not AJ.Teleporting and AJ.Sent and not AJ.Cancelled then AJ.Note("teleporting") pcall(Store.Flush) end
 		AJ.Teleporting = true
 		local t = AJ.Teaching
 		if t then
@@ -7208,6 +7241,8 @@ end
 -- twice a second in the lobby
 function AJ.Step()
 	local now = os.clock()
+	if not AJ.Heard then pcall(AJ.Listen) end
+	pcall(AJ.Harvest)
 	local t = AJ.Teaching
 	if t and t.Guided then
 		local left = math.ceil(120 - (now - t.LastAct))
@@ -7247,6 +7282,11 @@ function AJ.Step()
 		return
 	end
 	if AJ.Teleporting then AJ.Why = "teleporting..." return end
+	if AJ.Sent and not AJ.Cancelled and AJ.Searching() then   -- the game is looking for players: that takes as long as it takes
+		AJ.Sent = now
+		AJ.Why = "looking for players (" .. AJ.Clock(now - AJ.Party.Since) .. ")"
+		return
+	end
 	if App.EQ and App.EQ.Busy then AJ.Why = "equipping the strategy's towers first" return end
 	local label = Cfg.JoinPick
 	local way = AJ.WayOf(label)
@@ -7273,8 +7313,8 @@ function AJ.Step()
 			AJ.Cancelled = true
 			AJ.StopWhy = "stopped - the game didn't teleport after 3 tries"
 			AJ.Why = AJ.StopWhy
-			Con.Event("warn", "Auto join stopped: the game didn't teleport after 3 tries. Teach it again?")
-			App.Flash("Auto join stopped: the game didn't teleport after 3 tries. Try teaching it again.", T.Warn)
+			Con.Event("warn", "Auto join stopped: the game didn't teleport after 3 tries")
+			App.Flash("Auto join stopped: the game didn't teleport after 3 tries. Join by hand this time; Copy report on the About page shows what happened.", T.Warn)
 			return
 		end
 		AJ.Join(label)
@@ -7359,7 +7399,400 @@ function AJ.LoadBuiltIn()
 		local got = AJ.Decode(code)
 		if got then for label, e in pairs(got) do e.Built = true AJ.Built[label] = e end end
 	end
+	AJ.BuildPlay()
 end
+-- ---------- the game's PLAY screens (new in TDX in December 2026) ----------
+-- PLAY -> Solo or Find A Team -> Survival or Events -> the difficulty or the event. Every mode is built in, so nobody
+-- has to teach anything. Wspr presses the game's own cards, which it finds by their title, and the game sends its own
+-- calls. After each change the server says what the party is set to (PartyDataUpdate): Wspr waits for that, and it never
+-- starts a match itself unless the server has confirmed the mode. A join taught by hand on these screens goes before this one.
+AJ.WAYCARD = { Matchmaking = { "findateam", "findteam", "matchmaking" }, Party = { "solo", "party", "privatelobby", "friends" } }
+AJ.WAYCARD.Solo = AJ.WAYCARD.Party
+AJ.PAGES = { "PartyTypeCards", "GameModeCards", "DifficultyCards", "MatchSizeCards", "EventCards", "EventInfo" }
+AJ.STARTWORDS = { start = true, startgame = true, startmatch = true, startmatchmaking = true, play = true, playnow = true, playevent = true, findmatch = true, findateam = true, findteam = true, findgame = true }
+AJ.Trail = {}
+function AJ.Norm(s) return (string.gsub(string.lower(tostring(s or "")), "[^%w]", "")) end
+-- what happened, for the test report (it's saved: the teleport ends this session)
+function AJ.Note(text, level)
+	Con.Log(level or "INFO", "auto join: " .. text)
+	if #AJ.Trail < 24 then table.insert(AJ.Trail, string.format("%.1fs  %s", os.clock() - (AJ.TrailT or os.clock()), text)) end
+	if type(Cfg.LastJoin) == "table" then Cfg.LastJoin.L = AJ.Trail Store.Save() end
+end
+function AJ.Report(out)
+	local j = Cfg.LastJoin
+	if type(j) ~= "table" or type(j.Pick) ~= "string" then return end
+	table.insert(out, "LAST JOIN  " .. j.Pick .. "  " .. (tonumber(j.At) and os.date("%Y-%m-%d %H:%M:%S", j.At) or "?"))
+	for _, l in ipairs(type(j.L) == "table" and j.L or {}) do table.insert(out, "  " .. tostring(l)) end
+end
+
+-- the events: the ones Wspr knows, and any other it has seen on the game's Events page
+function AJ.Events()
+	local out, seen = {}, {}
+	local function add(n)
+		local k = AJ.Norm(n)
+		if type(n) == "string" and k ~= "" and #n <= 60 and not seen[k] then seen[k] = true table.insert(out, n) end
+	end
+	for _, n in ipairs(AJ.EVENTS) do add(n) end
+	for _, n in ipairs(type(Cfg.JoinEvents) == "table" and Cfg.JoinEvents or {}) do add(n) end
+	return out
+end
+function AJ.BuildPlay()
+	table.clear(AJ.MODES)
+	table.clear(AJ.PRESETS)
+	for _, m in ipairs(AJ.ORDER) do table.insert(AJ.MODES, m) end
+	for _, m in ipairs(AJ.Events()) do table.insert(AJ.MODES, m) end
+	for _, m in ipairs(AJ.MODES) do
+		table.insert(AJ.PRESETS, AJ.LabelFor("Solo", m))
+		for _, w in ipairs(AJ.WAYS) do AJ.Built[AJ.LabelFor(w, m)] = { Play = true, Built = true, Way = w } end
+	end
+end
+
+function AJ.PlayRoot()
+	local pg = LP:FindFirstChildOfClass("PlayerGui")
+	local sg = pg and pg:FindFirstChild("PlayGui")
+	if not sg or (sg:IsA("LayerCollector") and not sg.Enabled) then return nil end
+	local f = sg:FindFirstChild("PlayGui") or sg
+	local c = f:FindFirstChild("Content")
+	if f:IsA("GuiObject") and not f.Visible or c and c:IsA("GuiObject") and not c.Visible then return nil end
+	return c
+end
+-- the page that's open -> its name and its frame
+function AJ.PlayPage()
+	local c = AJ.PlayRoot()
+	if not c then return nil end
+	for _, n in ipairs(AJ.PAGES) do
+		local f = c:FindFirstChild(n)
+		if f and f:IsA("GuiObject") and f.Visible then return n, f end
+	end
+	return nil
+end
+-- the big PLAY button at the bottom of the lobby, and what it says ("play")
+function AJ.PlayBar()
+	local o = LP:FindFirstChildOfClass("PlayerGui")
+	for _, n in ipairs({ "GUI", "PlayHUD", "PlayBar", "Middle" }) do o = o and o:FindFirstChild(n) end
+	local b = o and o:FindFirstChildWhichIsA("GuiButton")
+	return b, b and AJ.Norm(AJ.TextOf(b)) or ""
+end
+function AJ.PlayHere() return AJ.PlayBar() ~= nil or AJ.PlayRoot() ~= nil end
+-- the card with this title (exactly: "Tower Battles" isn't "Tower Battles Part 2")
+function AJ.PlayCard(box, names)
+	for _, d in ipairs(box:GetDescendants()) do
+		if d.Name == "Title" and d:IsA("TextLabel") and table.find(names, AJ.Norm(d.Text)) then
+			local b = d:FindFirstAncestorWhichIsA("GuiButton")
+			if b and b:IsDescendantOf(box) then return b end
+		end
+	end
+	return nil
+end
+-- a card the game has locked -> why
+function AJ.PlayLocked(card)
+	local o = card:FindFirstChild("DisabledOverlay", true)
+	if not (o and o:IsA("GuiObject") and o.Visible) then return nil end
+	local r = o:FindFirstChild("DisabledReason", true)
+	local t = r and r:IsA("TextLabel") and string.gsub(string.gsub(r.Text, "<[^>]+>", ""), "%c", " ") or ""
+	return t ~= "" and t or "it's locked"
+end
+function AJ.PlaySlot(name)
+	local c = AJ.PlayRoot()
+	local s = c and c:FindFirstChild(name, true)
+	if not (s and s:IsA("GuiObject") and s.Visible) then return nil end
+	return s:FindFirstChildWhichIsA("GuiButton")
+end
+-- events the game shows that Wspr doesn't know yet go in the list, for next time
+function AJ.Harvest()
+	local page, box = AJ.PlayPage()
+	if page ~= "EventCards" then return end
+	local known, new = {}, {}
+	for _, n in ipairs(AJ.MODES) do known[AJ.Norm(n)] = true end
+	for _, d in ipairs(box:GetDescendants()) do
+		if d.Name == "Title" and d:IsA("TextLabel") and d:FindFirstAncestorWhichIsA("GuiButton") then
+			local k = AJ.Norm(d.Text)
+			local t = string.gsub(string.gsub(d.Text, "<[^>]+>", ""), "[%c·]", " ")
+			if k ~= "" and not known[k] and #t <= 60 and #new < 20 then known[k] = true table.insert(new, t) end
+		end
+	end
+	if #new == 0 then return end
+	local list = type(Cfg.JoinEvents) == "table" and Cfg.JoinEvents or {}
+	for _, n in ipairs(new) do if #list < 40 then table.insert(list, n) end end
+	Cfg.JoinEvents = list
+	Store.Save()
+	AJ.BuildPlay()
+	AJ.Rev = (AJ.Rev or 0) + 1
+	Con.Log("INFO", "auto join: new on the Events page: " .. table.concat(new, ", "))
+end
+
+-- what the server says about your party (you're a party of one when you're alone)
+function AJ.OnParty(d)
+	if type(d) ~= "table" then AJ.Party = nil return end
+	local was, n = AJ.Party, 0
+	for _ in pairs(type(d.Players) == "table" and d.Players or {}) do n += 1 end
+	local st = type(d.Matchmaking) == "table" and d.Matchmaking.State or nil
+	local p = { Type = d.PartyType, Map = d.Map, State = st, N = n, At = os.clock(), Since = os.clock() }
+	p.Follow = typeof(d.Leader) == "Instance" and d.Leader ~= LP or nil   -- someone else leads
+	if was and was.State == st then p.Since = was.Since end
+	AJ.Party = p
+	if AJ.Sent and not AJ.Cancelled and (not was or was.Type ~= p.Type or was.Map ~= p.Map or was.State ~= p.State) then
+		AJ.Note("the server says: " .. tostring(p.Type) .. ", " .. tostring(p.Map) .. ", " .. tostring(p.State))
+	end
+end
+function AJ.Listen()
+	local net = S.ReplicatedStorage:FindFirstChild("Network")
+	local r = net and net:FindFirstChild("PartyDataUpdate")
+	if not (r and r:IsA("RemoteEvent")) then return end
+	AJ.Heard = true
+	On(r.OnClientEvent, function(d) pcall(AJ.OnParty, d) end)
+end
+function AJ.Searching()
+	local st = AJ.Party and AJ.Party.State
+	return type(st) == "string" and st ~= "" and st ~= "Inactive"
+end
+-- is a match on its way since then?
+function AJ.PlayGoing(t0)
+	if AJ.Teleporting or AJ.Searching() then return true end
+	for r, v in pairs(AJ.Seen or {}) do
+		if v.T >= t0 and (r.Name == "ClientStartGameRequest" or r.Name == "ClientRequestSoloGame") then return true end
+	end
+	return false
+end
+-- one of the game's own party calls, only used when a press didn't do it
+function AJ.Send(name, ...)
+	local r = AJ.FindRemote("ReplicatedStorage.Network." .. name)
+	if not (r and r:IsA("RemoteEvent")) then AJ.Note("the game has no " .. name .. " any more", "WARN") return false end
+	local args = table.pack(...)
+	Perf.Sent()
+	AR.MarkOwn(r, args, "join")
+	local ok, err = pcall(r.FireServer, r, ...)
+	AR.OwnDone(args)
+	AJ.Note("sent " .. name .. "(" .. (args.n > 0 and tostring(args[1]) or "") .. ")" .. (ok and "" or ": " .. tostring(err)))
+	return ok
+end
+-- a real click in the middle of a button that's on screen
+function AJ.RealClick(b)
+	return (pcall(function()
+		local vim = game:GetService("VirtualInputManager")
+		local p, sz = b.AbsolutePosition, b.AbsoluteSize
+		local inset = S.GuiService:GetGuiInset()
+		local x, y = p.X + sz.X / 2, p.Y + sz.Y / 2 + inset.Y
+		vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
+		task.wait(0.05)
+		vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
+	end))
+end
+
+-- one join. run: stops when a newer one (or Cancel) took over
+function AJ.RunPlay(label, run)
+	local way, mode = AJ.WayOf(label), AJ.ModeOf(label)
+	local ids = AJ.SURVIVAL[mode]
+	local group = ids and "Survival" or "Events"
+	local kind = way == "Matchmaking" and "Matchmaking" or "Party"
+	local wayName = way == "Matchmaking" and "Find A Team" or "Solo"
+	local function live() return AJ.Run == run and Live.Alive and not AJ.Teleporting end
+	local function wait(fn, secs)
+		local till = os.clock() + secs
+		repeat
+			if fn() then return true end
+			if not live() then return false end
+			task.wait(0.1)
+		until os.clock() > till
+		return fn() and true or false
+	end
+	-- it can't work now, and trying again won't help
+	local function stop(why)
+		AJ.Note("stopped: " .. why, "WARN")
+		AJ.Cancelled, AJ.StopWhy, AJ.Why = true, why, why
+		Con.Event("warn", "Auto join stopped: " .. why)
+		App.Flash("Can't join " .. label .. ": " .. why, T.Warn)
+	end
+	local function doing(i, text) AJ.Doing = "step " .. i .. " of 4: " .. text end
+	-- the card with this title; the game may still be filling the page
+	local function find(box, names)
+		local b
+		wait(function() b = AJ.PlayCard(box, names) return b ~= nil end, 2)
+		return b
+	end
+	local function mark(b) if App.PressMark then pcall(App.PressMark, b) end end
+	-- press until done() says it worked: first the button's own handler, then a real click if it's still there
+	local function press(b, name, done)
+		for try = 1, 2 do
+			if not live() then return false end
+			if try == 2 and not VS.Shown(b) then break end
+			mark(b)
+			AJ.Note("pressed " .. name .. (try == 2 and " (a real click)" or ""))
+			if try == 1 then AJ.Press(b) else AJ.RealClick(b) end
+			if wait(done, 2.5) then
+				task.wait(0.35)   -- the page slides in
+				return live()
+			end
+		end
+		return done() and live()
+	end
+	AJ.Seen = {}
+	G.WsprJoinWatch = true
+	if AJ.Party and AJ.Party.N > 1 and AJ.Party.Follow then return stop("only the leader of your party can start a match") end
+	local bar, says = AJ.PlayBar()
+	if AJ.Searching() then AJ.Note("the game is already looking for players") return end
+	if not AJ.PlayHere() then
+		doing(1, "waiting for the PLAY button")
+		wait(AJ.PlayHere, 8)
+		if not live() then return end
+		if not AJ.PlayHere() then
+			local old = AJ.Mine()[label]
+			if type(old) == "table" and old.Guided then
+				AJ.Note("no PLAY button: using what was taught before")
+				return AJ.RunGuided(old, label, run)
+			end
+			AJ.Note("no PLAY button on screen", "WARN")
+		end
+	end
+
+	-- 1 to 3: walk through the pages, from whichever one is open
+	local tp, group1, card, t1 = false, false, nil, nil
+	for _ = 1, 14 do
+		if not live() then return end
+		local page, box = AJ.PlayPage()
+		local function moved() return AJ.PlayPage() ~= page end
+		if not page then
+			doing(1, "press PLAY")
+			bar, says = AJ.PlayBar()
+			if not bar then break end
+			if says ~= "play" then AJ.Note("the PLAY button says \"" .. says .. "\"") if says ~= "" then break end end
+			if not press(bar, "PLAY", moved) then break end
+		elseif page == "PartyTypeCards" then
+			doing(2, "pick " .. wayName)
+			local b = find(box, AJ.WAYCARD[way])
+			local why = b and AJ.PlayLocked(b)
+			if why then return stop(wayName .. ": " .. why) end
+			if not b then AJ.Note("no card for " .. wayName, "WARN") break end
+			if not press(b, wayName, moved) then break end
+			tp = true
+		elseif tp and page == "GameModeCards" then
+			doing(3, "pick " .. group)
+			local b = find(box, { string.lower(group) })
+			local why = b and AJ.PlayLocked(b)
+			if why then return stop(group .. ": " .. why) end
+			if not b then AJ.Note("no card for " .. group, "WARN") break end
+			if not press(b, group, moved) then break end
+			group1 = true
+		elseif group1 and page == (ids and "DifficultyCards" or "EventCards") then
+			doing(4, "pick " .. mode)
+			card = find(box, { AJ.Norm(mode) })
+			local why = card and AJ.PlayLocked(card)
+			if why then return stop(mode .. ": " .. why) end
+			if not live() then return end
+			if not card and not ids then return stop("the game's Events page doesn't have " .. mode .. " now") end
+			break
+		else
+			local b = AJ.PlaySlot("BackSlot") or AJ.PlaySlot("CloseSlot")   -- it was left open somewhere else
+			if not b or not press(b, "Back", moved) then break end
+		end
+	end
+	if not live() then return end
+	if not card and not ids then AJ.Note("couldn't reach the Events page: trying again later", "WARN") return end
+
+	-- the party must be the right kind before a mode is picked: that press can start the match
+	local function kindOk() return AJ.Party ~= nil and AJ.Party.Type == kind end
+	if card and AJ.Party and not wait(kindOk, 1.5) or not card then
+		if not live() then return end
+		if not kindOk() then
+			AJ.Send("ClientChangePartyTypeRequest", kind)
+			if not wait(kindOk, 2.5) then
+				if live() then AJ.Note("the server didn't confirm " .. kind .. ": not starting", "WARN") end
+				return
+			end
+		end
+	end
+	if not live() then return end
+
+	-- 4: the mode
+	local before = AJ.Party
+	t1 = os.clock()
+	local page = AJ.PlayPage()
+	local function going() return AJ.PlayGoing(t1) end
+	local function mapOk()
+		if not AJ.Party then return false end
+		if ids then return table.find(ids, AJ.Party.Map) ~= nil end
+		return AJ.Party ~= before or AJ.Party.Map == AJ.EVENTID[mode]   -- an event: its card was pressed and the server answered
+	end
+	if card then
+		doing(4, "pick " .. mode)
+		AJ.PickedAt = t1
+		mark(card)
+		AJ.Note("pressed " .. mode)
+		AJ.Press(card)
+		local function some() return going() or AJ.PlayPage() ~= page or AJ.Party ~= before end
+		if not wait(some, 3) and live() and VS.Shown(card) then
+			mark(card)
+			AJ.Note("pressed " .. mode .. " (a real click)")
+			AJ.RealClick(card)
+			wait(some, 3)
+		end
+	end
+	-- 5: does the match start by itself? If not: the game's start button, and last its start call
+	AJ.Doing = live() and "starting the match" or AJ.Doing
+	for try = 1, 3 do
+		if wait(going, try == 1 and card and 2.5 or 1.5) then AJ.Note("the match is starting") return end
+		if not live() then return end
+		if ids and AJ.Party and not mapOk() then break end   -- the wrong mode is set: don't start that one
+		local b, name = AJ.PlayStart()
+		if not b then break end
+		mark(b)
+		AJ.Note("pressed " .. name)
+		AJ.PickedAt = os.clock()
+		AJ.Press(b)
+	end
+	if wait(going, 0.5) then AJ.Note("the match is starting") return end
+	if not live() then return end
+	if ids and not mapOk() then
+		AJ.Send("ClientChangePartyMapRequest", ids[1])
+		wait(mapOk, 2.5)
+	end
+	if not live() then return end
+	if not (mapOk() and kindOk()) then
+		AJ.Note("the server didn't confirm " .. mode .. ": not starting", "WARN")
+		return
+	end
+	AJ.PickedAt = os.clock()
+	AJ.Send("ClientStartGameRequest")
+end
+-- a button that starts the match, on the screens that can follow the last pick
+function AJ.PlayStart()
+	local pg = LP:FindFirstChildOfClass("PlayerGui")
+	if not pg then return nil end
+	local spots = {}
+	local c = AJ.PlayRoot()
+	local info = c and c:FindFirstChild("EventInfo")
+	if info and info:IsA("GuiObject") and info.Visible then table.insert(spots, info) end
+	for _, n in ipairs({ "PartyGui", "PartyMain" }) do
+		local w = pg:FindFirstChild(n) or (pg:FindFirstChild("GUI") and pg.GUI:FindFirstChild(n))
+		if w then table.insert(spots, w) end
+	end
+	for _, w in ipairs(spots) do
+		for _, d in ipairs(w:GetDescendants()) do
+			if d:IsA("GuiButton") and AJ.STARTWORDS[AJ.Norm(AJ.TextOf(d))] and VS.Shown(d) then return d, AJ.TextOf(d) end
+		end
+	end
+	local bar, says = AJ.PlayBar()
+	if bar and says ~= "play" and AJ.STARTWORDS[says] and VS.Shown(bar) then return bar, AJ.TextOf(bar) end
+	return nil
+end
+-- Cancel: closes the game's screen, and stops its search for players. false: Wspr can't tell
+function AJ.PlayStop()
+	local x = AJ.PlaySlot("CloseSlot")
+	if x then AJ.Press(x) end
+	-- the mode was picked a moment ago: the game's search may be about to start
+	while AJ.Party and not AJ.Searching() and AJ.PickedAt and os.clock() - AJ.PickedAt < 4 and not AJ.Teleporting do task.wait(0.1) end
+	if AJ.Party and not AJ.Searching() then return true end
+	if not AJ.Party and AJ.WayOf(AJ.SentLabel) ~= "Matchmaking" then return false end
+	local bar, says = AJ.PlayBar()
+	if bar and (string.find(says, "^cancel") or string.find(says, "^stop") or string.find(says, "^leave")) then
+		AJ.Press(bar)
+		for _ = 1, 15 do if AJ.Party and not AJ.Searching() then return true end task.wait(0.1) end
+	end
+	AJ.Send("ClientStopMatchmakingRequest")
+	for _ = 1, 25 do if AJ.Party and not AJ.Searching() then return true end task.wait(0.1) end
+	return false
+end
+
 pcall(AJ.LoadBuiltIn)
 
 function AR.Flat(a, b) return Vector2.new(a.X - b.X, a.Z - b.Z).Magnitude end
@@ -21221,7 +21654,7 @@ if Live.Lobby then
 		App.Flash(ok and ("Joining " .. pickNow) or ("Can't join: " .. tostring(why)), ok and T.Good or T.Warn)
 		pcall(App.PageUpdate["Auto join"])
 	end, 100, 2)
-	local _, wslot = U.OptionRow(hero, "Play", "Play Group (Matchmaking or Party), or Play Solo.", 2, 300)
+	local _, wslot = U.OptionRow(hero, "Play", "Matchmaking finds a team for you. Solo starts your own private match. Party is the same, with the friends in your party.", 2, 300)
 	U.Glow(App.AJJoin, function() return T.Accent end, 12, 0.5)
 	App.AJWaySet = U.Segmented(wslot, AJ.WAYS, AJ.WayOf(Cfg.JoinPick), function(way) App.AJWay(way) end, 300)
 	App.OptionSwitch(hero, "Join automatically", "In the lobby, Wspr joins what you picked below after the countdown. Switching it off stops a join under way (the game's Cancel too).", "AutoJoin", 3,
@@ -21230,7 +21663,7 @@ if Live.Lobby then
 			AJ.Reset()
 			pcall(App.PageUpdate["Auto join"])
 		end)
-	App.OptionSwitch(hero, "Minimise while joining", "Wspr folds into its small bar so you can watch it press the game's menus. The bar shows each step and has Cancel.", "JoinMinimize", 5)
+	App.OptionSwitch(hero, "Minimise while joining", "Wspr folds into its small button so you can watch it press the game's PLAY screens. It shows each step and has Cancel.", "JoinMinimize", 5)
 	local _, dslot = U.OptionRow(hero, "Countdown", "Time to cancel before it joins.", 4, 180)
 	local cur = tostring(tonumber(Cfg.JoinDelay) or 10) .. "s"
 	local dset, dseg = U.Segmented(dslot, { "5s", "10s", "30s" }, cur, function(v)
@@ -21247,15 +21680,13 @@ if Live.Lobby then
 	U.List(Enum.FillDirection.Vertical, 4).Parent = App.AJList
 
 	local teach, _, teachSt = App.TeachCard(10, "Game modes",
-		"A mode Wspr can't join yet (a new or event mode): do it once in the game's menus while Wspr watches.",
-		"Pick how you join it (Matchmaking, Party or Solo) and where the mode is (the Modes tab, or Events for past event modes). Type its name as the game shows it and press Teach, then follow the steps in Wspr's bar. Teaching it for Matchmaking also works out Party, and the other way round. The modes in What to join on the Auto join page have their own Teach button in developer mode.")
+		"You don't need this: every mode is built in. It's for when TDX changes its screens and Wspr can't find its way.",
+		"Is a new event missing in What to join? Open PLAY, Solo, Events in the game once: Wspr adds what it sees there.\n\nTo teach a mode by hand: pick how you join it (Matchmaking, Party or Solo), type its name as the game shows it and press Teach, then follow the steps Wspr shows. What you teach goes before what's built in. In developer mode the modes in What to join on the Auto join page have their own Teach button.")
 	teachSt.Visible = false
 	App.AJTeachWay = (AJ.WayOf(Cfg.JoinPick))
 	App.AJTeachEvents = false
-	local _, wslot2 = U.OptionRow(teach, "Join it with", "Play Group's Matchmaking or Party tab, or Play Solo.", 5, 300)
+	local _, wslot2 = U.OptionRow(teach, "Join it with", "Matchmaking: Find A Team. Party or Solo: the game's Solo card.", 5, 300)
 	U.Segmented(wslot2, AJ.WAYS, App.AJTeachWay, function(v) App.AJTeachWay = v end, 300)
-	local _, eslot = U.OptionRow(teach, "The mode is on", "After Change mode: MODES (the usual ones) or EVENTS (past event modes).", 6, 200)
-	U.Segmented(eslot, { "Modes", "Events" }, "Modes", function(v) App.AJTeachEvents = v == "Events" end, 200)
 	App.AJHow = U.Text({ Parent = teach, Text = "", RichText = true, Font = T.Regular, TextSize = 12, TextColor3 = T.Sub, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 11 })
 	App.AJHow2 = U.Text({ Parent = teach, Text = "", Font = T.Regular, TextSize = 12, TextColor3 = T.Muted, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 12 })
 	local other = U.Frame({ Parent = teach, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 13 })
@@ -21327,12 +21758,12 @@ function App.AJStartTeach(label, opts)
 	Store.Save()
 	App.AJSig = nil
 	local way = AJ.WayOf(label)
-	if way == "Solo" then
+	if way == "Solo" and not AJ.Teaching.Guided then
 		App.Flash("Watching. Now do Play Solo, then " .. string.gsub(label, " · ", ", then ") .. " in the game's menus.", T.Accent)
 	else
 		-- out of the way of the game's menus: the steps show in the small bar (click it to open Wspr)
 		if not App.Minimized then App.TeachMin = true App.Minimize() end
-		App.Flash("Teaching " .. label .. (opts.Events and " (Events tab)" or "") .. ": follow the steps in Wspr's bar. Start with PLAY GROUP.", T.Accent)
+		App.Flash("Teaching " .. label .. (opts.Events and " (Events tab)" or "") .. ": follow the steps Wspr shows. Start with " .. (AJ.Teaching.New and "PLAY." or "PLAY GROUP."), T.Accent)
 	end
 	pcall(App.PageUpdate["Auto join"])
 	return true
@@ -21367,6 +21798,14 @@ function App.LeaveButton()
 	return best
 end
 function App.LeaveQueue()
+	local okH, here = pcall(AJ.PlayHere)
+	if okH and here then
+		local ok, done = pcall(AJ.PlayStop)
+		if ok and done then
+			App.Flash("Wspr stopped joining", T.Sub)
+			return true
+		end
+	end
 	for _ = 1, 6 do
 		if not (Live.Alive and Live.Lobby) or AJ.Teleporting then return false end
 		local b = App.LeaveButton()
@@ -21469,7 +21908,7 @@ end
 function App.AJWay(way)
 	local mode = AJ.ModeOf(Cfg.JoinPick)
 	local from = AJ.WayOf(Cfg.JoinPick)
-	if (way == "Solo" or from == "Solo") and not table.find(AJ.DIFFS, mode) then mode = "Easy" end
+	if (way == "Solo" or from == "Solo") and not table.find(AJ.MODES, mode) then mode = "Easy" end
 	Cfg.JoinPick = AJ.LabelFor(way, mode)
 	Store.Save()
 	AJ.Reset()
@@ -21524,10 +21963,8 @@ function App.AJRender()
 	U.FilterRows(App.AJList, App.Filters.Join)
 end
 App.AJHOW = {
-	Group = { "1. Pick Matchmaking or Party above, then press Teach next to the mode. Wspr shrinks to a small bar so you can reach the game's menus.\n2. Press what the bar asks, in order: PLAY GROUP, the Matchmaking or Party tab, Change mode, the mode, then Start Game. Wspr remembers each button and what it sends.\n3. It saves by itself after Start Game. Once is enough.",
-		"One teach usually covers every mode and both tabs: Wspr finds the Party tab or the Elite row by its text. Those are marked \"worked out\" - teach one by hand if it doesn't work. For another mode, type its name as the game shows it." },
-	Solo = { "1. Press Teach next to what you're about to join.\n2. Within a minute, do it in the game's menus: Play Solo, then Survival, then Easy.\n3. Wspr saves what the game sends, even if the teleport starts straight away. Once is enough.",
-		"Teaching one difficulty is usually enough: if the game sends the difficulty by name, Wspr works out the other three." },
+	"1. Type the mode's name as the game shows it and press Teach. Wspr shrinks so you can reach the game's screens.\n2. Press what Wspr asks, in order: PLAY, Solo or Find A Team, Survival or Events, the mode. If the match starts by itself after that, you're done; if the game shows a Start button, press it too.\n3. It saves by itself. Once is enough.",
+	"Wspr remembers each button by its text. Forget (in developer mode, next to the mode) brings back what's built in.",
 }
 App.PageUpdate["Auto join"] = function()
 	if not App.PAJ then return end
@@ -21563,7 +22000,7 @@ App.PageUpdate["Auto join"] = function()
 			table.insert(lines, line)
 		end
 		App.AJHow.Text = table.concat(lines, "\n")
-		App.AJHow2.Text = "Press each one in the game, in this order. Already on the right tab? Press it anyway, or Skip step."
+		App.AJHow2.Text = "Press each one in the game, in this order. Something the game doesn't show? Skip step."
 		App.AJSig = nil   -- back to the instructions when teaching ends
 		return
 	end
@@ -21571,7 +22008,7 @@ App.PageUpdate["Auto join"] = function()
 	if sig ~= App.AJSig then
 		App.AJSig = sig
 		App.AJWaySet(way)
-		local how = App.AJHOW[way == "Solo" and "Solo" or "Group"]
+		local how = App.AJHOW
 		App.AJHow.Text, App.AJHow2.Text = how[1], how[2]
 		App.AJRender()
 	end
@@ -25355,6 +25792,7 @@ function App.ReportLines(out, rest)
 	for _, l in ipairs(VS.Log) do table.insert(out, "  " .. l) end
 	rest("wave skip")
 	pcall(App.RP.Report, out)
+	pcall(AJ.Report, out)
 	rest("auto repair")
 	for i, g in ipairs(VS.PromptList or {}) do
 		if i <= 8 then

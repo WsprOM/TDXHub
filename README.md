@@ -44,7 +44,7 @@ Saved strategies, plans and battles have their own **search** and a **map** butt
 
 In the lobby the window only has what makes sense there: **Auto join**, **Strategy** and **Settings**.
 
-- **Auto join** (beta): pick Matchmaking, Party or Solo and a mode, and Wspr joins for you after a short countdown. Teach it once, step by step, or use a join someone shared as a code.
+- **Auto join** (beta): pick Matchmaking, Party or Solo and a mode, and Wspr joins for you after a short countdown. Every mode is built in.
 - **Strategy** (beta): look at, share and import strategies, and **Equip** a strategy's towers. Recording and the guide need a match.
 - **Planner** (beta): the same as in a match, except drawing on the real map.
 - **Battle log**: your last matches, to look through or save as strategies.
@@ -59,6 +59,21 @@ Versions are `major.minor.patch`, with `-alpha` or `-beta` while Wspr isn't stab
 - **alpha**: every feature is written, but it hasn't been proven in real matches. Expect things to be detected wrong.
 - **beta**: it has run in real matches and mostly works; only bug fixes left before 1.0.
 - **1.0**: stable.
+
+### 1.50.0
+Auto join knows TDX's new PLAY screens, and nobody has to teach it anything. Tested in a test copy of the new lobby. What TDX does after the very last press wasn't seen in the live game yet, so Wspr handles each way it could go.
+
+**New**
+- **Every mode is built in,** for Matchmaking, Party and Solo: Easy, Intermediate, Elite, Expert, Nightmare, Endless, Xenon Invasion and the 15 past events. Pick one on the Auto join page and press **Join now**, also right after loading Wspr for the first time.
+- **Wspr presses the game's own cards:** PLAY, Solo or Find A Team, Survival or Events, and the mode. If the match doesn't start after that, it presses the game's Start button, and only when there is none it asks the server itself, after the server has confirmed the mode.
+- **New events are added by themselves** when you open PLAY, Solo, Events in the game.
+- **It says why it can't join:** a locked card (with the game's reason), an event that isn't there, or someone else leading your party.
+- The test report has **LAST JOIN**: each step of the last join, with its time.
+
+**Changed**
+- What you taught on the old screens stays saved, but no longer goes before what's built in, because those screens are gone. What you teach on the new screens does.
+- While the game is looking for players, Wspr waits as long as it takes instead of trying again after 3 minutes.
+- **Cancel** also closes the PLAY screen and stops the search, even right after the last press.
 
 ### 1.49.1
 The newest maps and the newest tower.
